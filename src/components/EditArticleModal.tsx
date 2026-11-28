@@ -917,7 +917,12 @@ const STARTER_TEMPLATES: Record<
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
   const { user, profile } = useAuth();
   const isCreate = article === null;
-  const moduleKey = lockedArticleType === 'utmutatok' ? 'guides' : 'articles';
+  const moduleKey =
+    profile?.role === 'editor'
+      ? 'articles'
+      : lockedArticleType === 'utmutatok'
+      ? 'guides'
+      : 'articles';
   const canPublish = hasModuleActionPermission(profile?.role, moduleKey, 'publish');
   const allowedStatusOptions = canPublish
     ? STATUS_OPTIONS
@@ -935,7 +940,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     return {
       ...EMPTY_FORM,
       author: defaultAuthor,
-      article_type: lockedArticleType || 'utmutatok',
+      article_type: lockedArticleType || (profile?.role === 'editor' ? 'hirek' : 'utmutatok'),
     };
   });
   
@@ -977,7 +982,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     } else {
       setForm({
         ...EMPTY_FORM,
-        article_type: lockedArticleType || 'utmutatok',
+        article_type: lockedArticleType || (profile?.role === 'editor' ? 'hirek' : 'utmutatok'),
       });
       setBlocks(STARTER_TEMPLATES.blank.getBlocks());
       setSeo({ ...DEFAULT_SEO });

@@ -811,9 +811,14 @@ export async function duplicateArticle(id: string): Promise<Article | null> {
     }
   }
 
+  const { id: _ignoredId, categories: _ignoredCategories, ...sourceFields } = source as Article & {
+    categories?: unknown;
+  };
+  void _ignoredId;
+  void _ignoredCategories;
+
   const duplicatedPayload: Record<string, unknown> = {
-    ...source,
-    id: `art-dup-${Date.now()}`,
+    ...sourceFields,
     title: `${source.title} (Másolat)`,
     slug: `${source.slug}-masolat-${Date.now().toString().slice(-4)}`,
     status: 'draft',
