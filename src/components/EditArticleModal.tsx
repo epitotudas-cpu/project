@@ -1522,7 +1522,9 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       >
                         <option value="hirek">Hír</option>
                         <option value="ujdonsagok">Újdonság</option>
-                        <option value="utmutatok">Útmutató</option>
+                        {profile?.role !== 'editor' && (
+                          <option value="utmutatok">Útmutató</option>
+                        )}
                       </select>
                       {lockedArticleType && (
                         <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] text-amber-400 font-bold pointer-events-none bg-black/80 px-2 py-0.5 rounded border border-amber-500/30">

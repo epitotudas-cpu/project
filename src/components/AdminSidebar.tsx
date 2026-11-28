@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Wrench, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, Compass, ShieldAlert, Layers, BookMarked } from 'lucide-react';
+import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Wrench, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, Compass, ShieldAlert, Layers, BookMarked, MessageSquare } from 'lucide-react';
 import { useSiteSettings, adjustColorBrightness, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
@@ -21,6 +21,7 @@ export type AdminView =
   | 'roles'
   | 'partners'
   | 'ads'
+  | 'support'
   | 'audit'
   | 'settings';
 
@@ -49,6 +50,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'dashboard', label: 'Áttekintés', icon: LayoutDashboard },
       { id: 'moderation', label: 'Moderáció', icon: CheckSquare },
+      { id: 'support', label: 'Editor Support', icon: MessageSquare },
     ],
   },
   {

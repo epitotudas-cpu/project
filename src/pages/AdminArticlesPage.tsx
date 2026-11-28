@@ -30,7 +30,9 @@ import {
   Clock,
   Calendar,
   User,
+  MessageSquare,
 } from 'lucide-react';
+import { ArticleSupportModal } from '../components/ArticleSupportModal';
 import type { Article, Category } from '../lib/supabase';
 import * as articleService from '../services/articleService';
 import { listCategories } from '../services/categoryService';
@@ -89,6 +91,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   const canEditArticle = hasModuleActionPermission(profile?.role, 'articles', 'edit');
   const canPublishArticle = hasModuleActionPermission(profile?.role, 'articles', 'publish');
   const canDeleteArticle = hasModuleActionPermission(profile?.role, 'articles', 'delete');
+  const canViewGuides = hasModuleActionPermission(profile?.role, 'guides', 'view');
   const canViewCategories = hasModuleActionPermission(profile?.role, 'categories', 'view');
   const canCreateCategory = hasModuleActionPermission(profile?.role, 'categories', 'create');
   const canEditCategory = hasModuleActionPermission(profile?.role, 'categories', 'edit');
@@ -117,6 +120,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   >(undefined);
 
   const [previewArticle, setPreviewArticle] = useState<Article | null>(null);
+  const [supportArticle, setSupportArticle] = useState<Article | null>(null);
 
   const [typeSettingsModalType, setTypeSettingsModalType] = useState<'hirek' | 'ujdonsagok' | null>(null);
   const [editingTypeSettings, setEditingTypeSettings] = useState<TypePageSettings | null>(null);
@@ -570,27 +574,29 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           {/* SECONDARY TILES: ÖSSZES CIKK, ÚTMUTATÓK ÖNÁLLÓ MENU & EGYÉB MODULOK */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-gray-800">
             {/* KIVITELEZÉSI ÚTMUTATÓK DEDICATED MENU LINK */}
-            <div
-              onClick={() => onNavigateView?.('utmutatok')}
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="group cursor-pointer p-5 border rounded-2xl hover:border-emerald-400/50 transition-all flex items-center justify-between"
-            >
-              <div className="flex items-center gap-4">
-                <div className="p-3 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl">
-                  <BookOpen size={24} />
+            {canViewGuides && (
+              <div
+                onClick={() => onNavigateView?.('utmutatok')}
+                style={{ backgroundColor: cardBg, borderColor: cardBorder }}
+                className="group cursor-pointer p-5 border rounded-2xl hover:border-emerald-400/50 transition-all flex items-center justify-between"
+              >
+                <div className="flex items-center gap-4">
+                  <div className="p-3 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl">
+                    <BookOpen size={24} />
+                  </div>
+                  <div>
+                    <h4 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">
+                      <span>Kivitelezési Útmutatók</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">Új önálló menü</span>
+                    </h4>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Ugrás a különálló Kivitelezési Útmutatók kezelőfelületére.
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">
-                    <span>Kivitelezési Útmutatók</span>
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">Új önálló menü</span>
-                  </h4>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Ugrás a különálló Kivitelezési Útmutatók kezelőfelületére.
-                  </p>
-                </div>
+                <ChevronRight size={20} className="text-gray-500 group-hover:text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
               </div>
-              <ChevronRight size={20} className="text-gray-500 group-hover:text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
-            </div>
+            )}
             {/* ÖSSZES CIKK SECONDARY CARD */}
             <div
               onClick={() => setSubTab('list-all')}
@@ -966,7 +972,11 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                 {canEditArticle && (
                                   <button
                                     onClick={() => {
-                                      setLockedArticleTypeForModal((art.article_type as typeof lockedArticleTypeForModal) || undefined);
+                                      setLockedArticleTypeForModal(
+                                        profile?.role === 'editor' && art.article_type === 'utmutatok'
+                                          ? undefined
+                                          : ((art.article_type as typeof lockedArticleTypeForModal) || undefined)
+                                      );
                                       setEditingArticle(art);
                                       setEditorOpen(true);
                                     }}
@@ -1007,6 +1017,17 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                     className="p-1.5 bg-gray-800 hover:bg-red-900/50 text-red-400 rounded-lg transition-colors"
                                   >
                                     <Trash2 size={15} />
+                                  </button>
+                                )}
+
+                                {/* SUPPORT MESSAGE */}
+                                {profile?.role === 'editor' && (
+                                  <button
+                                    onClick={() => setSupportArticle(art)}
+                                    title="Üzenet a Supportnak"
+                                    className="p-1.5 bg-gray-800 hover:bg-cyan-900/40 text-cyan-300 rounded-lg transition-colors"
+                                  >
+                                    <MessageSquare size={15} />
                                   </button>
                                 )}
                               </>
@@ -1566,6 +1587,13 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       )}
 
       {/* EDIT ARTICLE MODAL */}
+      {supportArticle && (
+        <ArticleSupportModal
+          article={supportArticle}
+          onClose={() => setSupportArticle(null)}
+        />
+      )}
+
       {editorOpen && (
         <EditArticleModal
           article={editingArticle}

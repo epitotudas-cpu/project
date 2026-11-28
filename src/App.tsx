@@ -77,6 +77,7 @@ const AdminModerationPage = lazy(() => import('./pages/AdminModerationPage'));
 const AdminRolesPage = lazy(() => import('./pages/AdminRolesPage'));
 const AdminPartnersPage = lazy(() => import('./pages/AdminPartnersPage'));
 const AdminAdsPage = lazy(() => import('./pages/AdminAdsPage'));
+const AdminSupportPage = lazy(() => import('./pages/AdminSupportPage'));
 const AdminAuditPage = lazy(() => import('./pages/AdminAuditPage'));
 const AdminSettingsPage = lazy(() => import('./pages/AdminSettingsPage'));
 const AdminKnowledgeHubPage = lazy(() => import('./pages/AdminKnowledgeHubPage'));
@@ -1590,6 +1591,7 @@ function AppContent() {
               if (view === 'roles') return <AdminRolesPage />;
               if (view === 'partners') return <AdminPartnersPage initialSearchQuery={searchQuery} />;
               if (view === 'ads') return <AdminAdsPage onNavigate={navigate} onNavigateView={onNavigateView} />;
+              if (view === 'support') return <AdminSupportPage />;
               if (view === 'knowledge-hub') return <AdminKnowledgeHubPage initialSearchQuery={searchQuery} />;
               if (view === 'materials') return <AdminMaterialsPage initialSearchQuery={searchQuery} />;
               if (view === 'audit') return <AdminAuditPage />;

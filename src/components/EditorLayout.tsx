@@ -4,6 +4,7 @@ import AccessDeniedPage from '../pages/AccessDeniedPage';
 import { canAccessEditorPanel } from '../lib/permissions';
 import { canRoleAccessModule } from '../services/permissionService';
 import { useEditorTheme } from '../services/editorThemeService';
+import { EditorNotificationsBell } from './EditorNotificationsBell';
 import {
   LayoutDashboard,
   FileText,
@@ -239,6 +240,7 @@ export default function EditorLayout({ onNavigate, activeView, onNavigateView, c
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <EditorNotificationsBell />
             <button
               onClick={() => onNavigate('home')}
               className="p-2 text-slate-300 hover:text-white bg-slate-800/80 rounded-xl border border-slate-700/80 transition-colors text-xs font-medium flex items-center gap-1"
@@ -264,6 +266,7 @@ export default function EditorLayout({ onNavigate, activeView, onNavigateView, c
           </div>
 
           <div className="flex items-center gap-4 text-xs text-slate-400">
+            <EditorNotificationsBell />
             <span>Aktív szerepkör: <strong className={theme.textAccent}>{profile?.role}</strong></span>
           </div>
         </header>
