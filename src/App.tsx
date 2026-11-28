@@ -3,6 +3,7 @@ import type { PartnerView } from './components/PartnerLayout';
 import { useState, useEffect, lazy, Suspense } from 'react';
 import Header from './components/Header';
 import Footer from './components/Footer';
+import ConstructionLoader from './components/ConstructionLoader';
 import HomePage from './pages/HomePage';
 import CookieBanner from './components/CookieBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -362,12 +363,7 @@ function getInitialPartnerSlug(): string | null {
 }
 
 function PageFallback() {
-  return (
-    <div className="min-h-[50vh] bg-background flex flex-col items-center justify-center p-8">
-      <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-accent border-r-transparent mb-3" />
-      <p className="text-xs text-gray-400 font-medium">Betöltés...</p>
-    </div>
-  );
+  return <ConstructionLoader />;
 }
 
 function EditorPanelContent({ onNavigate }: { onNavigate: (page: string) => void }) {
@@ -1553,12 +1549,20 @@ function AppContent() {
     }
   }, [user, loading, currentPage]);
 
+  // Smoothly dismiss the initial HTML preloader once auth/app is ready
+  useEffect(() => {
+    if (loading) return;
+    const preloader = document.getElementById('app-preloader');
+    if (!preloader) return;
+    preloader.classList.add('is-hidden');
+    const timer = window.setTimeout(() => {
+      preloader.remove();
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#0A0A0A] flex items-center justify-center">
-        <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-accent border-r-transparent" />
-      </div>
-    );
+    return <ConstructionLoader fullScreen />;
   }
 
   // Full-screen routes (no shared Header/Footer)

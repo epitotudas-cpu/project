@@ -153,9 +153,125 @@
   <meta name="twitter:title" content="ÉpítőTudás – Építőipari tudásbázis és szakmai képzések" />
   <meta name="twitter:description" content="Építőipari tudásbázis szakembereknek, tanulóknak és kivitelezőknek. Szakmai fogalmak, technológiák, szakmák, számítások és gyakorlati tudás egy helyen." />
   <meta name="twitter:image" content="https://www.epitotudas.hu/site-tile.png?v=20260912_v5" />
+
+  <style>
+    #app-preloader {
+      position: fixed;
+      inset: 0;
+      z-index: 99999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background:
+        radial-gradient(circle at 50% 35%, rgba(65, 101, 180, 0.28), transparent 60%),
+        linear-gradient(180deg, #052558 0%, #081f44 55%, #0b1b33 100%);
+      color: #ffffff;
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+      overflow: hidden;
+    }
+    #app-preloader.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+    #app-preloader::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+      background-size: 32px 32px;
+      pointer-events: none;
+    }
+    .et-loader-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .et-brick {
+      transform-origin: center;
+      animation: et-build 1.6s ease-in-out infinite;
+    }
+    .et-brick-2 { animation-delay: 0.18s; }
+    .et-brick-3 { animation-delay: 0.36s; }
+    .et-roof {
+      animation: et-roof-float 1.6s ease-in-out infinite;
+    }
+    .et-progress-track {
+      width: 180px;
+      height: 4px;
+      margin-top: 18px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+    .et-progress-bar {
+      width: 45%;
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--color-accent, #4165b4), #f59e0b);
+      animation: et-slide 1.25s ease-in-out infinite;
+    }
+    @keyframes et-build {
+      0%, 100% { transform: translateY(0); opacity: 0.85; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+    @keyframes et-roof-float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+    @keyframes et-slide {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
+  </style>
 </head>
 
 <body>
+  <div id="app-preloader" role="status" aria-label="ÉpítőTudás betöltése">
+    <div class="et-loader-card">
+      <svg width="80" height="80" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <line x1="10" y1="58" x2="62" y2="58" stroke="rgba(255,255,255,0.28)" stroke-width="2.5" stroke-linecap="round" />
+        <rect x="14" y="42" width="20" height="12" rx="2.5" fill="var(--color-accent, #4165b4)" class="et-brick" />
+        <rect x="38" y="42" width="20" height="12" rx="2.5" fill="rgba(255,255,255,0.9)" class="et-brick et-brick-2" />
+        <rect x="24" y="27" width="24" height="12" rx="2.5" fill="#f59e0b" class="et-brick et-brick-3" />
+        <path d="M22 22L36 12L50 22" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="et-roof" />
+      </svg>
+      <div style="margin-top: 14px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em;">ÉpítőTudás</div>
+      <div id="app-preloader-tip" style="margin-top: 6px; font-size: 12px; color: rgba(219, 234, 254, 0.8); font-weight: 500;">
+        Tudás, ami épít...
+      </div>
+      <div class="et-progress-track">
+        <div class="et-progress-bar"></div>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function() {
+      var tips = [
+        'Tudás, ami épít...',
+        'Műszaki szabványok előkészítése...',
+        'Kivitelezési útmutatók betöltése...'
+      ];
+      var el = document.getElementById('app-preloader-tip');
+      if (el) {
+        el.textContent = tips[Math.floor(Math.random() * tips.length)];
+      }
+      // Safety fallback if React fails to mount within 12s
+      setTimeout(function() {
+        var preloader = document.getElementById('app-preloader');
+        if (preloader && !preloader.classList.contains('is-hidden')) {
+          preloader.classList.add('is-hidden');
+        }
+      }, 12000);
+    })();
+  </script>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
