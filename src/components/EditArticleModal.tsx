@@ -928,8 +928,13 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       if (lockedArticleType) f.article_type = lockedArticleType;
       return f;
     }
+    const defaultAuthor =
+      profile?.role === 'editor'
+        ? profile.full_name?.trim() || ''
+        : EMPTY_FORM.author;
     return {
       ...EMPTY_FORM,
+      author: defaultAuthor,
       article_type: lockedArticleType || 'utmutatok',
     };
   });
@@ -946,6 +951,18 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (
+      isCreate &&
+      profile?.role === 'editor' &&
+      !dirty &&
+      profile.full_name?.trim() &&
+      (form.author === '' || form.author === EMPTY_FORM.author)
+    ) {
+      setForm((prev) => ({ ...prev, author: profile.full_name!.trim() }));
+    }
+  }, [isCreate, profile?.role, profile?.full_name, dirty, form.author]);
 
   useEffect(() => {
     if (article) {
@@ -1599,7 +1616,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       className={fieldClass}
                       value={form.author}
                       onChange={(e) => updateForm('author', e.target.value)}
-                      placeholder="ÉpítőTudás Szerkesztőség"
+                      placeholder={profile?.role === 'editor' ? (profile.full_name?.trim() || 'Szerző neve') : 'ÉpítőTudás Szerkesztőség'}
                     />
                   </div>
                 </div>
