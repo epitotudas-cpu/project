@@ -124,7 +124,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   komuves: {
     id: 'komuves',
     name: 'Kőműves',
-    iconName: 'Hammer',
+    iconName: 'BrickWall',
     tagline: 'Az építmények vázának, teherhordó és elválasztó falainak mestere',
     categoryLabel: 'Szerkezetépítés',
     
@@ -336,7 +336,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   acs: {
     id: 'acs',
     name: 'Ács és Zsaluzó ács',
-    iconName: 'HomeIcon',
+    iconName: 'Hammer',
     tagline: 'Faszerkezetek, tetők és ipari zsalurendszerek formálója',
     categoryLabel: 'Szerkezetépítés',
 
@@ -784,7 +784,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   epuletgepesz: {
     id: 'epuletgepesz',
     name: 'Épületgépész',
-    iconName: 'Flame',
+    iconName: 'Wrench',
     tagline: 'A víz, gáz, fűtés, hűtés és szellőztetés éltető rendszereinek megépítője',
     categoryLabel: 'Épületgépészet',
 
@@ -931,7 +931,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   tetofedo: {
     id: 'tetofedo',
     name: 'Tetőfedő és Bádogos',
-    iconName: 'Building',
+    iconName: 'HomeIcon',
     tagline: 'A vízhatlan védőernyő és a precíz fémlemez-szegélyek mestere',
     categoryLabel: 'Szerkezetépítés',
 
@@ -1078,7 +1078,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   gipszkartonozo: {
     id: 'gipszkartonozo',
     name: 'Gipszkartonozó / Szárazépítő',
-    iconName: 'Maximize2',
+    iconName: 'PencilRuler',
     tagline: 'A modern, gyors és precíz belső terek formálója',
     categoryLabel: 'Befejező Munkák',
 
@@ -1225,7 +1225,7 @@ export const TRADE_DETAILS: Record<string, TradeDetail> = {
   festo: {
     id: 'festo',
     name: 'Festő, Mázoló és Tapétázó',
-    iconName: 'Sparkles',
+    iconName: 'PaintRoller',
     tagline: 'A felületek végső színeinek, védelmének és dekorációjának művésze',
     categoryLabel: 'Befejező Munkák',
 

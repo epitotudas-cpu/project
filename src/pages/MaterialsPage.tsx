@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
-  Layers,
   Search,
   ChevronRight,
   FileText,
@@ -14,10 +13,11 @@ import {
   Tag,
   ExternalLink,
   Award,
-  Package,
   Wrench,
-  Sparkles,
   Library,
+  BrickWall,
+  DraftingCompass,
+  Scale,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
@@ -156,9 +156,9 @@ export default function MaterialsPage({ onNavigate }: MaterialsPageProps) {
         onNavigate={onNavigate}
         items={[
           { label: 'Eszközök & gépek enciklopédiája', page: 'tool', icon: <Wrench size={14} className="text-accent" />, active: false },
-          { label: 'Anyagok', page: 'materials', icon: <Layers size={14} className="text-accent" />, active: true },
-          { label: 'Szoftverek', page: 'software', icon: <Package size={14} className="text-accent" />, active: false },
-          { label: 'Eszközválasztó Modul', page: 'valaszto', icon: <Sparkles size={14} className="text-accent" />, active: false },
+          { label: 'Anyagok', page: 'materials', icon: <BrickWall size={14} className="text-accent" />, active: true },
+          { label: 'Szoftverek', page: 'software', icon: <DraftingCompass size={14} className="text-accent" />, active: false },
+          { label: 'Eszközválasztó Modul', page: 'valaszto', icon: <Scale size={14} className="text-accent" />, active: false },
           { label: 'Szakmai Könyvek', page: 'books', icon: <Library size={14} className="text-accent" />, active: false },
         ]}
       />

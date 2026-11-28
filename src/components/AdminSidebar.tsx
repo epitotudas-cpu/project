@@ -1,4 +1,4 @@
-import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Wrench, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, Compass, ShieldAlert, Layers, BookMarked, MessageSquare } from 'lucide-react';
+import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare } from 'lucide-react';
 import { useSiteSettings, adjustColorBrightness, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
@@ -57,19 +57,19 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'TARTALOM',
     items: [
       { id: 'articles', label: 'Hírek & Újdonságok', icon: FileText },
-      { id: 'utmutatok', label: 'Kivitelezési útmutatók', icon: BookMarked },
+      { id: 'utmutatok', label: 'Kivitelezési útmutatók', icon: Construction },
       { id: 'learning', label: 'Tanulási Rendszer & Kvízek', icon: GraduationCap },
       { id: 'categories', label: 'Kategóriák', icon: FolderTree },
       { id: 'glossary', label: 'Szakmai Kislexikon', icon: BookOpen },
-      { id: 'knowledge-hub', label: 'Munkavédelem & Szabványok', icon: ShieldAlert },
-      { id: 'tools', label: 'Eszközök & gépek enciklopédiája', icon: Wrench },
+      { id: 'knowledge-hub', label: 'Munkavédelem & Szabványok', icon: HardHat },
+      { id: 'tools', label: 'Eszközök & gépek enciklopédiája', icon: Drill },
       { id: 'books', label: 'Szakmai Könyvek', icon: Library },
     ],
   },
   {
     title: 'SZAKMÁK & KARRIER',
     items: [
-      { id: 'trades', label: 'Építőipari Szakmák & Karrierútvonalak', icon: Compass },
+      { id: 'trades', label: 'Építőipari Szakmák & Karrierútvonalak', icon: Hammer },
       { id: 'jobs', label: 'Állásajánlatok', icon: Briefcase },
     ],
   },
@@ -84,7 +84,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: 'partners', label: 'Partnerek & Jelentkezések', icon: Building2 },
       { id: 'partner-learning', label: 'Partneri Tananyagok', icon: BookOpen },
-      { id: 'materials', label: 'Partneri termékek kezelése', icon: Layers },
+      { id: 'materials', label: 'Partneri termékek kezelése', icon: BrickWall },
     ],
   },
   {

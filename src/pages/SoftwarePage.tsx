@@ -5,13 +5,15 @@ import {
   ArrowRight,
   CheckCircle2,
   Wrench,
-  Sparkles,
   Layers,
   Library,
   Search,
   ExternalLink,
   Calculator,
   Compass,
+  DraftingCompass,
+  BrickWall,
+  Scale,
   ClipboardCheck,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
@@ -285,19 +287,19 @@ export default function SoftwarePage({ onNavigate }: SoftwarePageProps) {
           {
             label: 'Anyagok',
             page: 'materials',
-            icon: <Layers size={14} className="text-accent" />,
+            icon: <BrickWall size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Szoftverek',
             page: 'software',
-            icon: <Laptop size={14} className="text-accent" />,
+            icon: <DraftingCompass size={14} className="text-accent" />,
             active: true,
           },
           {
             label: 'Eszközválasztó',
             page: 'valaszto',
-            icon: <Sparkles size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: false,
           },
           {

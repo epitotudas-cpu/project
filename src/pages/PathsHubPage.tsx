@@ -8,12 +8,13 @@ import {
   CheckCircle2,
   HardHat,
   Hammer,
+  BrickWall,
+  PaintRoller,
+  PencilRuler,
   Building,
-  Zap,
-  Flame,
-  Home as HomeIcon,
-  Maximize2,
   Sparkles,
+  Zap,
+  Home as HomeIcon,
   Check,
   X,
   AlertCircle,
@@ -43,14 +44,14 @@ interface PathsHubPageProps {
 }
 
 const TRADE_CARDS = [
-  { id: 'komuves', name: 'Kőműves', icon: Hammer, color: 'bg-amber-50 border-amber-200 text-amber-800' },
-  { id: 'acs', name: 'Ács és Zsaluzó ács', icon: HomeIcon, color: 'bg-yellow-50 border-yellow-200 text-yellow-800' },
+  { id: 'komuves', name: 'Kőműves', icon: BrickWall, color: 'bg-amber-50 border-amber-200 text-amber-800' },
+  { id: 'acs', name: 'Ács és Zsaluzó ács', icon: Hammer, color: 'bg-yellow-50 border-yellow-200 text-yellow-800' },
   { id: 'burkolo', name: 'Burkoló', icon: Layers, color: 'bg-indigo-50 border-indigo-200 text-indigo-800' },
   { id: 'villanyszerelo', name: 'Villanyszerelő', icon: Zap, color: 'bg-amber-100 border-amber-300 text-amber-900' },
-  { id: 'epuletgepesz', name: 'Épületgépész', icon: Flame, color: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
-  { id: 'tetofedo', name: 'Tetőfedő és Bádogos', icon: Building, color: 'bg-red-50 border-red-200 text-red-800' },
-  { id: 'gipszkartonozo', name: 'Gipszkartonozó / Szárazépítő', icon: Maximize2, color: 'bg-teal-50 border-teal-200 text-teal-800' },
-  { id: 'festo', name: 'Festő, Mázoló és Tapétázó', icon: Sparkles, color: 'bg-purple-50 border-purple-200 text-purple-800' },
+  { id: 'epuletgepesz', name: 'Épületgépész', icon: Wrench, color: 'bg-emerald-50 border-emerald-200 text-emerald-800' },
+  { id: 'tetofedo', name: 'Tetőfedő és Bádogos', icon: HomeIcon, color: 'bg-red-50 border-red-200 text-red-800' },
+  { id: 'gipszkartonozo', name: 'Gipszkartonozó / Szárazépítő', icon: PencilRuler, color: 'bg-teal-50 border-teal-200 text-teal-800' },
+  { id: 'festo', name: 'Festő, Mázoló és Tapétázó', icon: PaintRoller, color: 'bg-purple-50 border-purple-200 text-purple-800' },
 ];
 
 export default function PathsHubPage({ onNavigate }: PathsHubPageProps) {

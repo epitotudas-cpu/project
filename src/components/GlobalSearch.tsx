@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Search, Loader2, FileText, FolderTree, BookOpen, Wrench, BookMarked, Users, X, Calculator, Layers } from 'lucide-react';
+import { Search, Loader2, FileText, FolderTree, BookOpen, Drill, BrickWall, BookMarked, Users, X, Calculator } from 'lucide-react';
 import { searchAll } from '../services/searchService';
 import type { AdminView } from './AdminSidebar';
 
@@ -83,7 +83,7 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
         next.push({
           view: 'tools',
           title: 'Szerszámok & Gépek',
-          icon: Wrench,
+          icon: Drill,
           items: toolsData.map((t) => ({ id: t.id, label: t.name, sublabel: t.type ?? undefined })),
         });
       }
@@ -94,7 +94,7 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
         next.push({
           view: 'materials',
           title: 'Építőanyagok',
-          icon: Layers,
+          icon: BrickWall,
           items: matsData.map((m) => ({ id: m.id, label: m.name, sublabel: m.brand || m.category_name })),
         });
       }

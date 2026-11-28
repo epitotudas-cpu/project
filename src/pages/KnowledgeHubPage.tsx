@@ -1,4 +1,4 @@
-import { BookOpen, Calculator, Library, ArrowRight, ChevronRight, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { BookOpen, Calculator, Library, ArrowRight, ChevronRight, HardHat, Construction, Scale } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 
 interface KnowledgeHubPageProps {
@@ -38,7 +38,7 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
                 onClick={() => onNavigate('safety')}
                 className="px-4 py-2.5 bg-accent hover:bg-accent-hover text-white text-xs font-bold rounded-xl transition-all shadow-md flex items-center gap-2"
               >
-                <ShieldAlert size={15} />
+                <HardHat size={15} />
                 Munkavédelem Megnyitása
               </button>
             </div>
@@ -54,7 +54,7 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
           {
             label: 'Kivitelezési útmutatók',
             page: 'category?type=utmutatok',
-            icon: <BookOpen size={14} className="text-accent" />,
+            icon: <Construction size={14} className="text-accent" />,
             active: false,
           },
           {
@@ -72,13 +72,13 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
           {
             label: 'Munkavédelem',
             page: 'safety',
-            icon: <ShieldAlert size={14} className="text-accent" />,
+            icon: <HardHat size={14} className="text-accent" />,
             active: activeSubTab === 'safety',
           },
           {
             label: 'Szabályok, szabványok',
             page: 'standards',
-            icon: <ShieldCheck size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: activeSubTab === 'standards',
           },
         ]}
@@ -92,7 +92,7 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl w-fit">
-                <ShieldAlert size={24} />
+                <HardHat size={24} />
               </div>
               <h3 className="text-xl font-extrabold text-gray-900">Munkavédelem</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
@@ -113,7 +113,7 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl w-fit">
-                <ShieldCheck size={24} />
+                <Scale size={24} />
               </div>
               <h3 className="text-xl font-extrabold text-gray-900">Szabályok, szabványok</h3>
               <p className="text-gray-600 text-sm leading-relaxed">

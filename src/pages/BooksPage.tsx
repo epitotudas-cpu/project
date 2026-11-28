@@ -17,9 +17,9 @@ import {
   Tag,
   ExternalLink,
   Wrench,
-  Layers,
-  Laptop,
-  Sparkles,
+  BrickWall,
+  DraftingCompass,
+  Scale,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
@@ -283,19 +283,19 @@ export default function BooksPage({ onNavigate }: BooksPageProps) {
           {
             label: 'Anyagok',
             page: 'materials',
-            icon: <Layers size={14} className="text-accent" />,
+            icon: <BrickWall size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Szoftverek',
             page: 'software',
-            icon: <Laptop size={14} className="text-accent" />,
+            icon: <DraftingCompass size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Eszközválasztó',
             page: 'valaszto',
-            icon: <Sparkles size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: false,
           },
           {

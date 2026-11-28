@@ -9,8 +9,7 @@ import {
   ExternalLink,
   FileText,
   Download,
-  ShieldCheck,
-  Sparkles,
+  HardHat,
   Calendar,
   Building2,
 } from 'lucide-react';
@@ -438,7 +437,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
       {featuredSpotlightArticle && (
         <section className="mx-auto max-w-[1440px] px-4 pt-12 pb-4 sm:px-6 lg:px-8">
           <div className="mb-5 flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-accent">
-            <Sparkles size={15} />
+            <HardHat size={15} />
             Kiemelt szakmai tartalom
           </div>
           <button
@@ -680,7 +679,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                         />
                       ) : (
                         <div className="w-full h-full bg-gradient-to-br from-primary to-primary-800 flex items-center justify-center">
-                          <ShieldCheck size={36} className="text-white/40" />
+                          <HardHat size={36} className="text-white/40" />
                         </div>
                       )}
                       <span className="absolute top-3 left-3 rounded-full bg-black/70 backdrop-blur px-2.5 py-0.5 text-[11px] font-bold text-white">

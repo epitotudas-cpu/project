@@ -6,14 +6,14 @@ import {
   Sparkles,
   ArrowRight,
   RefreshCw,
-  Laptop,
-  Layers,
   Library,
   Search,
   X,
   Building2,
   Check,
   Scale,
+  BrickWall,
+  DraftingCompass,
 } from 'lucide-react';
 import {
   fetchMaterialsFromCloud,
@@ -289,19 +289,19 @@ export default function ToolSelectorPage({ onNavigate }: ToolSelectorPageProps) 
           {
             label: 'Anyagok',
             page: 'materials',
-            icon: <Layers size={14} className="text-accent" />,
+            icon: <BrickWall size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Szoftverek',
             page: 'software',
-            icon: <Laptop size={14} className="text-accent" />,
+            icon: <DraftingCompass size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Eszközválasztó',
             page: 'valaszto',
-            icon: <Sparkles size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: true,
           },
           {

@@ -2,6 +2,12 @@ import { useState, useEffect, useMemo } from 'react';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   Wrench,
+  Hammer,
+  Drill,
+  Construction,
+  DraftingCompass,
+  BrickWall,
+  Scale,
   Search,
   ChevronRight,
   Home,
@@ -15,12 +21,10 @@ import {
   Cpu,
   Ruler,
   HardHat,
-  Compass,
   ArrowRight,
   RotateCcw,
   X,
   SearchX,
-  Laptop,
   Library,
   ShieldCheck,
   ShieldAlert,
@@ -75,7 +79,7 @@ const CATEGORIES_CONFIG = [
   {
     id: 'Kéziszerszámok',
     name: 'Kéziszerszámok',
-    icon: Wrench,
+    icon: Hammer,
     color: 'from-amber-50 via-amber-50/70 to-orange-100/80 border-amber-200/90 text-amber-950',
     badgeBg: 'bg-amber-100 text-amber-900 border border-amber-200',
     iconBg: 'bg-amber-500 text-white',
@@ -98,7 +102,7 @@ const CATEGORIES_CONFIG = [
   {
     id: 'Gépek és kisgépek',
     name: 'Gépek és kisgépek',
-    icon: Cpu,
+    icon: Drill,
     color: 'from-blue-50 via-sky-50/70 to-cyan-100/80 border-blue-200/90 text-blue-950',
     badgeBg: 'bg-blue-100 text-blue-900 border border-blue-200',
     iconBg: 'bg-blue-600 text-white',
@@ -130,7 +134,7 @@ const CATEGORIES_CONFIG = [
   {
     id: 'Állványok és segédeszközök',
     name: 'Állványok és segédeszközök',
-    icon: Layers,
+    icon: Construction,
     color: 'from-purple-50 via-indigo-50/70 to-purple-100/80 border-purple-200/90 text-purple-950',
     badgeBg: 'bg-purple-100 text-purple-900 border border-purple-200',
     iconBg: 'bg-purple-600 text-white',
@@ -152,7 +156,7 @@ const CATEGORIES_CONFIG = [
   {
     id: 'Digitális eszközök és szoftverek',
     name: 'Digitális szoftverek',
-    icon: Compass,
+    icon: DraftingCompass,
     color: 'from-cyan-50 via-blue-50/70 to-sky-100/80 border-cyan-200/90 text-cyan-950',
     badgeBg: 'bg-cyan-100 text-cyan-900 border border-cyan-200',
     iconBg: 'bg-cyan-600 text-white',
@@ -862,19 +866,19 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
           {
             label: 'Anyagok',
             page: 'materials',
-            icon: <Layers size={14} className="text-accent" />,
+            icon: <BrickWall size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Szoftverek',
             page: 'software',
-            icon: <Laptop size={14} className="text-accent" />,
+            icon: <DraftingCompass size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Eszközválasztó',
             page: 'valaszto',
-            icon: <Sparkles size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: activeViewTab === 'wizard',
           },
           {

@@ -8,12 +8,12 @@ import {
   Loader2,
   FileText,
   BookOpen,
-  Wrench,
+  Drill,
+  BrickWall,
   BookMarked,
   FolderTree,
   ArrowRight,
   Calculator,
-  Layers,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
@@ -882,7 +882,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                     {searchResults.tools.length > 0 && (
                       <div>
                         <div className="text-[11px] font-extrabold uppercase tracking-wider text-orange-400 px-2 py-1 flex items-center gap-1.5">
-                          <Wrench size={13} /> Szerszámok & Gépek ({searchResults.tools.length})
+                          <Drill size={13} /> Szerszámok & Gépek ({searchResults.tools.length})
                         </div>
                         <div className="flex flex-wrap gap-1.5 mt-1">
                           {searchResults.tools.map((tool) => (
@@ -905,7 +905,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                     {searchResults.materials && searchResults.materials.length > 0 && (
                       <div>
                         <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-400 px-2 py-1 flex items-center gap-1.5">
-                          <Layers size={13} /> Építőanyagok ({searchResults.materials.length})
+                          <BrickWall size={13} /> Építőanyagok ({searchResults.materials.length})
                         </div>
                         <div className="flex flex-wrap gap-1.5 mt-1">
                           {searchResults.materials.map((mat) => (

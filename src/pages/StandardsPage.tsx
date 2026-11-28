@@ -24,7 +24,9 @@ import {
   Calendar,
   Layers,
   SlidersHorizontal,
-  ChevronDown
+  ChevronDown,
+  Construction,
+  Scale,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
@@ -250,11 +252,11 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
         ariaLabel="Tudástár navigáció"
         onNavigate={onNavigate}
         items={[
-          { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', icon: <BookOpen size={14} className="text-accent" />, active: false },
+          { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', icon: <Construction size={14} className="text-accent" />, active: false },
           { label: 'Fogalomtár & Szótár', page: 'glossary', icon: <BookOpen size={14} className="text-accent" />, active: false },
           { label: 'Számítások & Kalkulátorok', page: 'calculations', icon: <Calculator size={14} className="text-accent" />, active: false },
-          { label: 'Munkavédelem', page: 'safety', icon: <ShieldAlert size={14} className="text-accent" />, active: false },
-          { label: 'Szabályok, szabványok', page: 'standards', icon: <FileCheck size={14} className="text-accent" />, active: true },
+          { label: 'Munkavédelem', page: 'safety', icon: <HardHat size={14} className="text-accent" />, active: false },
+          { label: 'Szabályok, szabványok', page: 'standards', icon: <Scale size={14} className="text-accent" />, active: true },
         ]}
       />
 

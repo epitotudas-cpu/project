@@ -32,8 +32,11 @@ import {
   Bookmark,
   BookmarkCheck,
   Calculator,
-  ShieldAlert,
-  ShieldCheck,
+  Construction,
+  BrickWall,
+  PencilRuler,
+  PaintRoller,
+  Scale,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import { getCategories, getArticles } from '../lib/api';
@@ -497,7 +500,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
                 {
                   label: 'Kivitelezési útmutatók',
                   page: 'category?type=utmutatok',
-                  icon: <BookOpen size={14} className="text-accent" />,
+                  icon: <Construction size={14} className="text-accent" />,
                   active: true,
                 },
                 {
@@ -515,13 +518,13 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
                 {
                   label: 'Munkavédelem',
                   page: 'safety',
-                  icon: <ShieldAlert size={14} className="text-accent" />,
+                  icon: <HardHat size={14} className="text-accent" />,
                   active: false,
                 },
                 {
                   label: 'Szabályok, szabványok',
                   page: 'standards',
-                  icon: <ShieldCheck size={14} className="text-accent" />,
+                  icon: <Scale size={14} className="text-accent" />,
                   active: false,
                 },
               ]
@@ -570,13 +573,13 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
 
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
               {[
-                { label: 'Szerkezetépítés', slug: 'szerkezetepites', icon: Building },
+                { label: 'Szerkezetépítés', slug: 'szerkezetepites', icon: BrickWall },
                 { label: 'Hőszigetelés', slug: 'hoszigeteles', icon: Thermometer },
                 { label: 'Tető', slug: 'tetofedes', icon: Home },
                 { label: 'Burkolás', slug: 'burkolas', icon: Grid },
-                { label: 'Szárazépítés', slug: 'szarazepites', icon: Layers },
-                { label: 'Felületképzés', slug: 'feluletkepzes', icon: Paintbrush },
-                { label: 'Épületgépészet', slug: 'epuletgepeszet', icon: Droplets },
+                { label: 'Szárazépítés', slug: 'szarazepites', icon: PencilRuler },
+                { label: 'Felületképzés', slug: 'feluletkepzes', icon: PaintRoller },
+                { label: 'Épületgépészet', slug: 'epuletgepeszet', icon: Wrench },
                 { label: 'Villanyszerelés', slug: 'villanyszereles', icon: Zap },
               ].map((wf) => {
                 const IconComp = wf.icon;

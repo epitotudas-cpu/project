@@ -16,8 +16,9 @@ import {
   LayoutList,
   LayoutGrid,
   Calculator,
-  ShieldAlert,
-  FileCheck,
+  Construction,
+  HardHat,
+  Scale,
   X,
   Bookmark,
   BookmarkCheck,
@@ -506,7 +507,7 @@ export default function GlossaryPage({ onNavigate }: GlossaryPageProps) {
           {
             label: 'Kivitelezési útmutatók',
             page: 'category?type=utmutatok',
-            icon: <BookOpen size={14} className="text-accent" />,
+            icon: <Construction size={14} className="text-accent" />,
             active: false,
           },
           {
@@ -524,13 +525,13 @@ export default function GlossaryPage({ onNavigate }: GlossaryPageProps) {
           {
             label: 'Munkavédelem',
             page: 'safety',
-            icon: <ShieldAlert size={14} className="text-accent" />,
+            icon: <HardHat size={14} className="text-accent" />,
             active: false,
           },
           {
             label: 'Szabályok, szabványok',
             page: 'standards',
-            icon: <FileCheck size={14} className="text-accent" />,
+            icon: <Scale size={14} className="text-accent" />,
             active: false,
           },
         ]}

@@ -12,9 +12,9 @@ import {
   CheckCircle2,
   RotateCcw,
   Hammer,
-  Maximize2,
+  BrickWall,
+  PencilRuler,
   Zap,
-  Building,
   HelpCircle,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
@@ -207,7 +207,7 @@ const TRADE_RECOMMENDATIONS: Record<TradeOption, TradeRecommendationInfo> = {
     strengths: ['Erős fizikai kitartás', 'Tökéletes vízszint- és függőzés', 'Hosszú távú teherhordó tartósságra törekvés'],
     courseSlug: 'szerkezetepitesi-alapok-es-zsaluzas',
     courseTitle: 'Kezdő kőművesből szerkezetépítő mester',
-    icon: Building,
+    icon: BrickWall,
   },
   burkolo: {
     tradeId: 'burkolo',
@@ -219,7 +219,7 @@ const TRADE_RECOMMENDATIONS: Record<TradeOption, TradeRecommendationInfo> = {
     strengths: ['Precíziós szemmérték', 'Fejlett esztétikai arányérzék', 'Részletgazdag, türelmes kivitelezés'],
     courseSlug: 'energiahatekony-es-fenntarthato-epites',
     courseTitle: 'Korszerű felületképzés és fenntartható építés',
-    icon: Maximize2,
+    icon: Layers,
   },
   villanyszerelo: {
     tradeId: 'villanyszerelo',
@@ -243,7 +243,7 @@ const TRADE_RECOMMENDATIONS: Record<TradeOption, TradeRecommendationInfo> = {
     strengths: ['Gyors és tiszta szárazépítési folyamatok', 'Kreatív belsőépítészeti formaalkotás', 'Akusztikai és szigetelési rétegrendek magas szintű ismerete'],
     courseSlug: 'gipszkartonozas-es-szarazepitesi-alapismeretek',
     courseTitle: 'Gipszkartonozás és szárazépítési alapismeretek',
-    icon: HardHat,
+    icon: PencilRuler,
   },
 };
 

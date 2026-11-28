@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FileText, FolderTree, BookOpen, Wrench, Users, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
+import { FileText, FolderTree, BookOpen, Drill, Users, ArrowRight, AlertCircle, RefreshCw } from 'lucide-react';
 import * as articleService from '../services/articleService';
 import * as categoryService from '../services/categoryService';
 import * as glossaryService from '../services/glossaryService';
@@ -25,7 +25,7 @@ const STAT_CARDS: {
   { key: 'articles', label: 'Cikkek', icon: FileText, view: 'articles' },
   { key: 'categories', label: 'Kategóriák', icon: FolderTree, view: 'categories' },
   { key: 'glossary', label: 'Fogalmak', icon: BookOpen, view: 'glossary' },
-  { key: 'tools', label: 'Eszközök', icon: Wrench, view: 'tools' },
+  { key: 'tools', label: 'Eszközök', icon: Drill, view: 'tools' },
   { key: 'users', label: 'Felhasználók', icon: Users, view: 'users' },
 ];
 
