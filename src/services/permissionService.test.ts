@@ -47,7 +47,10 @@ describe('permissionService', () => {
 
   it('checks default module view/edit permissions for editor and partner', () => {
     expect(canRoleAccessModule('editor', 'articles')).toBe(true);
-    expect(hasModuleActionPermission('editor', 'articles', 'delete')).toBe(false);
+    expect(hasModuleActionPermission('editor', 'articles', 'delete')).toBe(true);
+    expect(canRoleAccessModule('editor', 'guides')).toBe(false);
+    expect(hasModuleActionPermission('editor', 'guides', 'delete')).toBe(false);
+    expect(canRoleAccessModule('editor', 'moderation')).toBe(false);
     expect(canRoleAccessModule('partner', 'partner_offers')).toBe(true);
     expect(canRoleAccessModule('partner', 'moderation')).toBe(false);
   });

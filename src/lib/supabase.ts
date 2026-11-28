@@ -184,6 +184,7 @@ export interface Database {
           seo_title?: string | null;
           seo_description?: string | null;
           keywords?: string[];
+          created_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
@@ -218,6 +219,7 @@ export interface Database {
           seo_title?: string | null;
           seo_description?: string | null;
           keywords?: string[];
+          created_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };

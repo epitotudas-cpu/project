@@ -140,14 +140,32 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   const cardBorder = adjustColorBrightness(cardBg, 12);
   const headerBg = adjustColorBrightness(cardBg, 4);
 
+  const canManageArticle = (art: Article): boolean => {
+    if (profile?.role === 'admin') return true;
+    if (profile?.role === 'editor') {
+      return art.created_by === profile.id && !art.partner_id;
+    }
+    return false;
+  };
+
   const loadAllData = useCallback(async () => {
     setLoading(true);
     try {
       const cats = await listCategories();
       setCategories(cats);
 
-      const artsRes = await articleService.listArticles({ pageSize: 250 });
-      setArticles(artsRes.rows as unknown as Article[]);
+      const isEditorOnly = profile?.role === 'editor';
+      const artsRes = await articleService.listArticles(
+        isEditorOnly && profile?.id
+          ? { pageSize: 250, createdBy: profile.id }
+          : { pageSize: 250 }
+      );
+      const rows = artsRes.rows as unknown as Article[];
+      setArticles(
+        isEditorOnly
+          ? rows.filter((art) => art.created_by === profile?.id && !art.partner_id)
+          : rows
+      );
 
       setRedirects(getArticleRedirects());
       setArticleSettingsState(getArticleSettings());
@@ -156,7 +174,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, profile?.role, profile?.id]);
 
   useEffect(() => {
     loadAllData();
@@ -204,6 +222,11 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       toast.error('Nincs jogosultsága új cikk létrehozásához.');
       return;
     }
+    const target = articles.find((a) => a.id === articleId);
+    if (target && !canManageArticle(target)) {
+      toast.error('Csak saját, nem partneri cikk duplikálható.');
+      return;
+    }
     try {
       const dup = await articleService.duplicateArticle(articleId);
       if (dup) {
@@ -216,8 +239,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
 
   const handleTogglePublishStatus = async (art: Article) => {
-    if (!canPublishArticle) {
-      toast.error('Nincs jogosultsága cikk közzétételéhez vagy visszavonásához.');
+    if (!canPublishArticle || !canManageArticle(art)) {
+      toast.error('Nincs jogosultsága a cikk közzétételéhez vagy visszavonásához.');
       return;
     }
     try {
@@ -235,8 +258,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
 
   const handleToggleArchiveArticle = async (art: Article) => {
-    if (!canEditArticle) {
-      toast.error('Nincs jogosultsága cikk archiválásához.');
+    if (!canEditArticle || !canManageArticle(art)) {
+      toast.error('Nincs jogosultsága a cikk archiválásához.');
       return;
     }
     try {
@@ -251,8 +274,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
   const handleDeleteArticleConfirmed = async () => {
     if (!deletingArticle) return;
-    if (!canDeleteArticle) {
-      toast.error('Nincs jogosultsága cikk törléséhez.');
+    if (!canDeleteArticle || !canManageArticle(deletingArticle)) {
+      toast.error('Nincs jogosultsága a cikk törléséhez.');
       setDeletingArticle(null);
       return;
     }
@@ -924,56 +947,70 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                               <Eye size={15} />
                             </button>
 
-                            {/* PUBLISH TOGGLE */}
-                            <button
-                              onClick={() => handleTogglePublishStatus(art)}
-                              title={isPub ? 'Visszavonás piszkozatba' : 'Közzététel'}
-                              className={`p-1.5 rounded-lg transition-colors ${
-                                isPub ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30' : 'bg-gray-800 text-gray-400 hover:text-green-400'
-                              }`}
-                            >
-                              {isPub ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
-                            </button>
+                            {canManageArticle(art) && (
+                              <>
+                                {/* PUBLISH TOGGLE */}
+                                {canPublishArticle && (
+                                  <button
+                                    onClick={() => handleTogglePublishStatus(art)}
+                                    title={isPub ? 'Visszavonás piszkozatba' : 'Közzététel'}
+                                    className={`p-1.5 rounded-lg transition-colors ${
+                                      isPub ? 'bg-green-500/20 text-green-400 hover:bg-green-500/30' : 'bg-gray-800 text-gray-400 hover:text-green-400'
+                                    }`}
+                                  >
+                                    {isPub ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
+                                  </button>
+                                )}
 
-                            {/* EDIT */}
-                            <button
-                              onClick={() => {
-                                setLockedArticleTypeForModal((art.article_type as typeof lockedArticleTypeForModal) || undefined);
-                                setEditingArticle(art);
-                                setEditorOpen(true);
-                              }}
-                              title="Szerkesztés"
-                              className="p-1.5 bg-gray-800 hover:bg-gray-700 text-amber-400 rounded-lg transition-colors"
-                            >
-                              <Pencil size={15} />
-                            </button>
+                                {/* EDIT */}
+                                {canEditArticle && (
+                                  <button
+                                    onClick={() => {
+                                      setLockedArticleTypeForModal((art.article_type as typeof lockedArticleTypeForModal) || undefined);
+                                      setEditingArticle(art);
+                                      setEditorOpen(true);
+                                    }}
+                                    title="Szerkesztés"
+                                    className="p-1.5 bg-gray-800 hover:bg-gray-700 text-amber-400 rounded-lg transition-colors"
+                                  >
+                                    <Pencil size={15} />
+                                  </button>
+                                )}
 
-                            {/* DUPLICATE */}
-                            <button
-                              onClick={() => handleDuplicateArticle(art.id)}
-                              title="Duplikálás"
-                              className="p-1.5 bg-gray-800 hover:bg-gray-700 text-cyan-400 rounded-lg transition-colors"
-                            >
-                              <Copy size={15} />
-                            </button>
+                                {/* DUPLICATE */}
+                                {canCreateArticle && (
+                                  <button
+                                    onClick={() => handleDuplicateArticle(art.id)}
+                                    title="Duplikálás"
+                                    className="p-1.5 bg-gray-800 hover:bg-gray-700 text-cyan-400 rounded-lg transition-colors"
+                                  >
+                                    <Copy size={15} />
+                                  </button>
+                                )}
 
-                            {/* ARCHIVE */}
-                            <button
-                              onClick={() => handleToggleArchiveArticle(art)}
-                              title={art.status === 'archived' ? 'Visszaállítás' : 'Archiválás'}
-                              className="p-1.5 bg-gray-800 hover:bg-gray-700 text-purple-400 rounded-lg transition-colors"
-                            >
-                              <Archive size={15} />
-                            </button>
+                                {/* ARCHIVE */}
+                                {canEditArticle && (
+                                  <button
+                                    onClick={() => handleToggleArchiveArticle(art)}
+                                    title={art.status === 'archived' ? 'Visszaállítás' : 'Archiválás'}
+                                    className="p-1.5 bg-gray-800 hover:bg-gray-700 text-purple-400 rounded-lg transition-colors"
+                                  >
+                                    <Archive size={15} />
+                                  </button>
+                                )}
 
-                            {/* DELETE */}
-                            <button
-                              onClick={() => setDeletingArticle(art)}
-                              title="Törlés"
-                              className="p-1.5 bg-gray-800 hover:bg-red-900/50 text-red-400 rounded-lg transition-colors"
-                            >
-                              <Trash2 size={15} />
-                            </button>
+                                {/* DELETE */}
+                                {canDeleteArticle && (
+                                  <button
+                                    onClick={() => setDeletingArticle(art)}
+                                    title="Törlés"
+                                    className="p-1.5 bg-gray-800 hover:bg-red-900/50 text-red-400 rounded-lg transition-colors"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>

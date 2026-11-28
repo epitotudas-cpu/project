@@ -11,7 +11,6 @@ import {
   PlusCircle,
   Sparkles,
   ArrowRight,
-  UserCheck,
 } from 'lucide-react';
 import type { EditorView } from '../components/EditorLayout';
 
@@ -30,11 +29,25 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
 
   useEffect(() => {
     let cancelled = false;
+    const isEditorOnly = role === 'editor';
+    if (isEditorOnly && !profile?.id) {
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const baseQuery = () => {
+      const q = supabase.from('articles').select('id', { count: 'exact', head: true });
+      return isEditorOnly && profile?.id
+        ? q.eq('created_by', profile.id).is('partner_id', null)
+        : q;
+    };
+
     Promise.all([
-      supabase.from('articles').select('id', { count: 'exact', head: true }),
-      supabase.from('articles').select('id', { count: 'exact', head: true }).eq('article_type', 'utmutatok'),
-      supabase.from('articles').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-      supabase.from('articles').select('id', { count: 'exact', head: true }).eq('status', 'published'),
+      baseQuery(),
+      baseQuery().eq('article_type', 'utmutatok'),
+      baseQuery().eq('status', 'pending'),
+      baseQuery().eq('status', 'published'),
     ])
       .then(([totalRes, guidesRes, pendingRes, publishedRes]) => {
         if (cancelled) return;
@@ -49,7 +62,7 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [role, profile?.id]);
 
   return (
     <div className="space-y-6 sm:space-y-8">

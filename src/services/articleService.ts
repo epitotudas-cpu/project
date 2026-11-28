@@ -12,6 +12,7 @@ export interface ListArticlesOptions {
   articleType?: 'all' | 'hirek' | 'ujdonsagok' | 'utmutatok';
   categoryId?: string;
   partnerId?: string;
+  createdBy?: string;
   page?: number;
   pageSize?: number;
 }
@@ -490,6 +491,7 @@ export async function listArticles(options: ListArticlesOptions = {}): Promise<L
     articleType = 'all',
     categoryId,
     partnerId,
+    createdBy,
     page = 1,
     pageSize = 12,
   } = options;
@@ -511,6 +513,9 @@ export async function listArticles(options: ListArticlesOptions = {}): Promise<L
     }
     if (partnerId) {
       query = query.eq('partner_id', partnerId);
+    }
+    if (createdBy) {
+      query = query.eq('created_by', createdBy);
     }
 
     const from = (page - 1) * pageSize;
@@ -540,6 +545,9 @@ export async function listArticles(options: ListArticlesOptions = {}): Promise<L
   }
   if (partnerId) {
     localList = localList.filter((a) => a.partner_id === partnerId);
+  }
+  if (createdBy) {
+    localList = localList.filter((a) => a.created_by === createdBy);
   }
   if (search) {
     const q = search.toLowerCase();
@@ -692,7 +700,19 @@ export async function getRelatedArticles(
 }
 
 export async function createArticle(payload: Record<string, unknown>): Promise<Article> {
-  const { data, error } = await supabase.from('articles').insert(payload).select('*').single();
+  const insertPayload: Record<string, unknown> = { ...payload };
+  if (insertPayload.created_by === undefined && typeof supabase.auth?.getUser === 'function') {
+    try {
+      const { data: authData } = await supabase.auth.getUser();
+      if (authData?.user?.id) {
+        insertPayload.created_by = authData.user.id;
+      }
+    } catch {
+      // ignore auth lookup errors in mocked/offline environments
+    }
+  }
+
+  const { data, error } = await supabase.from('articles').insert(insertPayload).select('*').single();
   if (error || !data) {
     throw new Error(error?.message || 'Cikk mentése az adatbázisba sikertelen.');
   }
@@ -746,6 +766,27 @@ export async function setArticleStatus(id: string, status: Article['status'], re
 }
 
 export async function duplicateArticle(id: string): Promise<Article | null> {
+  if (typeof supabase.auth?.getUser !== 'function') {
+    throw new Error('Hitelesítés szükséges a duplikáláshoz.');
+  }
+
+  const { data: authData, error: authError } = await supabase.auth.getUser();
+  const currentUserId = authData?.user?.id;
+  if (authError || !currentUserId) {
+    throw new Error('Hitelesítés szükséges a duplikáláshoz.');
+  }
+
+  const { data: profileData, error: profileError } = await supabase
+    .from('profiles')
+    .select('role')
+    .eq('id', currentUserId)
+    .maybeSingle();
+
+  const role = (profileData as { role?: string } | null)?.role;
+  if (profileError || (role !== 'admin' && role !== 'editor')) {
+    throw new Error('Nincs jogosultsága cikk duplikálásához.');
+  }
+
   const allLocal = getArticlesLocal();
   let source = allLocal.find((a) => a.id === id);
   if (!source) {
@@ -764,6 +805,12 @@ export async function duplicateArticle(id: string): Promise<Article | null> {
   }
   if (!source) return null;
 
+  if (role === 'editor') {
+    if (source.created_by !== currentUserId || Boolean(source.partner_id)) {
+      throw new Error('Csak saját, nem partneri cikk duplikálható.');
+    }
+  }
+
   const duplicatedPayload: Record<string, unknown> = {
     ...source,
     id: `art-dup-${Date.now()}`,
@@ -775,6 +822,15 @@ export async function duplicateArticle(id: string): Promise<Article | null> {
     rating_count: 0,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
+    ...(role === 'editor'
+      ? {
+          created_by: currentUserId,
+          partner_id: null,
+          partner_name: null,
+        }
+      : {
+          created_by: source.partner_id ? (source.created_by ?? null) : currentUserId,
+        }),
   };
 
   const newArticle = await createArticle(duplicatedPayload);

@@ -51,13 +51,13 @@ export const SYSTEM_MODULES: ModuleCategoryDef[] = [
 export type ConfigurableRole = 'editor' | 'partner' | 'school' | 'teacher';
 
 const DEFAULT_EDITOR_PERMISSIONS: Record<string, ModuleActionPermissions> = {
-  articles: { view: true, create: true, edit: true, submit: true, publish: true, delete: false },
+  articles: { view: true, create: true, edit: true, submit: true, publish: true, delete: true },
   categories: { view: true, create: true, edit: true, submit: false, publish: false, delete: true },
   news: { view: true, create: true, edit: true, submit: true, publish: true, delete: false },
-  guides: { view: true, create: true, edit: true, submit: true, publish: true, delete: false },
+  guides: { view: false, create: false, edit: false, submit: false, publish: false, delete: false },
   glossary: { view: false, create: false, edit: false, submit: false, publish: false, delete: false },
   media: { view: true, create: true, edit: true, submit: false, publish: false, delete: true },
-  moderation: { view: true, create: false, edit: true, submit: false, publish: true, delete: false },
+  moderation: { view: false, create: false, edit: false, submit: false, publish: false, delete: false },
 
   calculators: { view: true, create: false, edit: false, submit: false, publish: false, delete: false },
   safety: { view: true, create: true, edit: true, submit: true, publish: false, delete: false },

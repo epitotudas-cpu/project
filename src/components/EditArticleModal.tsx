@@ -915,7 +915,7 @@ const STARTER_TEMPLATES: Record<
 // ----------------------------------------------------------------------
 
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const isCreate = article === null;
   const moduleKey = lockedArticleType === 'utmutatok' ? 'guides' : 'articles';
   const canPublish = hasModuleActionPermission(profile?.role, moduleKey, 'publish');
@@ -1195,7 +1195,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       const serializedContent = serializeBlocksToContent(blocks, seo, sources);
       const calculatedReadTime = form.read_time || calculateReadTimeFromBlocks(blocks);
 
-      const payload = {
+      const isEditorRole = profile?.role === 'editor';
+      const payload: Record<string, unknown> = {
         title: form.title.trim(),
         slug: form.slug.trim(),
         excerpt: form.excerpt.trim() || null,
@@ -1207,11 +1208,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
         status: form.status,
         rejection_note: form.status === 'rejected' ? (form.rejection_note.trim() || null) : null,
         author: form.author.trim() || null,
-        partner_id: form.partner_id || null,
-        partner_name: form.partner_name || null,
+        partner_id: isEditorRole ? null : (form.partner_id || null),
+        partner_name: isEditorRole ? null : (form.partner_name || null),
         featured: form.featured,
         read_time: calculatedReadTime,
         featured_image: form.featured_image.trim() || null,
+        ...(isCreate && user?.id ? { created_by: user.id } : {}),
       };
 
       // Check slug change and register URL redirect
