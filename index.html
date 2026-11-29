@@ -194,96 +194,11 @@
       align-items: center;
       text-align: center;
     }
-    .et-logo-stage {
-      position: relative;
-      width: 108px;
-      height: 108px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-    .et-logo-glow {
-      position: absolute;
-      inset: -8px;
-      border-radius: 999px;
-      background: radial-gradient(circle, var(--color-accent, #4165b4) 0%, rgba(245, 158, 11, 0.25) 45%, transparent 72%);
-      opacity: 0.55;
-      animation: et-glow-pulse 2.2s ease-in-out infinite;
-      pointer-events: none;
-    }
-    .et-logo-orbit {
-      position: absolute;
-      inset: 0;
-      border-radius: 999px;
-      border: 2px dashed rgba(255, 255, 255, 0.28);
-      border-top-color: #f59e0b;
-      border-right-color: var(--color-accent, #4165b4);
-      animation: et-spin 4.5s linear infinite;
-      pointer-events: none;
-    }
-    .et-logo-box {
-      position: relative;
-      width: 82px;
-      height: 82px;
-      border-radius: 22px;
-      background: rgba(255, 255, 255, 0.96);
-      padding: 10px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      animation: et-logo-float 2.4s ease-in-out infinite;
-    }
-    .et-logo-box::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(120deg, transparent 30%, rgba(255, 255, 255, 0.65) 50%, transparent 70%);
-      transform: translateX(-140%);
-      animation: et-shimmer 2.4s ease-in-out infinite;
-      pointer-events: none;
-    }
     .et-logo-img {
-      width: 100%;
-      height: 100%;
+      width: 96px;
+      height: 96px;
       object-fit: contain;
       display: block;
-    }
-    .et-progress-track {
-      width: 180px;
-      height: 4px;
-      margin-top: 18px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.14);
-      overflow: hidden;
-    }
-    .et-progress-bar {
-      width: 45%;
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--color-accent, #4165b4), #f59e0b);
-      animation: et-slide 1.25s ease-in-out infinite;
-    }
-    @keyframes et-spin {
-      0% { transform: rotate(0deg); }
-      100% { transform: rotate(360deg); }
-    }
-    @keyframes et-glow-pulse {
-      0%, 100% { transform: scale(0.94); opacity: 0.4; }
-      50% { transform: scale(1.08); opacity: 0.72; }
-    }
-    @keyframes et-logo-float {
-      0%, 100% { transform: translateY(0) scale(1); }
-      50% { transform: translateY(-4px) scale(1.03); }
-    }
-    @keyframes et-shimmer {
-      0% { transform: translateX(-140%); }
-      55%, 100% { transform: translateX(160%); }
-    }
-    @keyframes et-slide {
-      0% { transform: translateX(-110%); }
-      100% { transform: translateX(260%); }
     }
   </style>
 </head>
@@ -291,25 +206,16 @@
 <body>
   <div id="app-preloader" role="status" aria-label="ÉpítőTudás betöltése">
     <div class="et-loader-card">
-      <div class="et-logo-stage">
-        <div class="et-logo-glow"></div>
-        <div class="et-logo-orbit"></div>
-        <div class="et-logo-box">
-          <img
-            id="app-preloader-logo"
-            src="/logo.png"
-            alt="ÉpítőTudás logó"
-            class="et-logo-img"
-            onerror="this.onerror=null;this.src='/logo.png';"
-          />
-        </div>
-      </div>
+      <img
+        id="app-preloader-logo"
+        src="/logo.png"
+        alt="ÉpítőTudás logó"
+        class="et-logo-img"
+        onerror="this.onerror=null;this.src='/logo.png';"
+      />
       <div style="margin-top: 16px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em;">ÉpítőTudás</div>
       <div id="app-preloader-tip" style="margin-top: 6px; font-size: 12px; color: rgba(219, 234, 254, 0.8); font-weight: 500;">
         Tudás, ami épít...
-      </div>
-      <div class="et-progress-track">
-        <div class="et-progress-bar"></div>
       </div>
     </div>
   </div>
