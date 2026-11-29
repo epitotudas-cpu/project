@@ -4,14 +4,46 @@ function sanitizePostgrestTerm(value: string): string {
   return value.replace(/[(),{}*"'\\]/g, ' ').trim();
 }
 
-export async function listGlossaryTerms(limit: number = 500): Promise<GlossaryTerm[]> {
-  const { data, error } = await supabase
-    .from('glossary_terms')
-    .select('*')
-    .order('term')
-    .limit(limit);
-  if (error) throw error;
-  return data || [];
+export async function listGlossaryTerms(limit?: number): Promise<GlossaryTerm[]> {
+  if (typeof limit === 'number') {
+    const { data, error } = await supabase
+      .from('glossary_terms')
+      .select('*')
+      .order('term')
+      .limit(limit);
+    if (error) throw error;
+    return data || [];
+  }
+
+  const pageSize = 500;
+  const allRows: GlossaryTerm[] = [];
+  const seenIds = new Set<string>();
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from('glossary_terms')
+      .select('*')
+      .order('term', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    const batch = data || [];
+    for (const row of batch) {
+      if (!seenIds.has(row.id)) {
+        seenIds.add(row.id);
+        allRows.push(row);
+      }
+    }
+
+    if (batch.length < pageSize) {
+      break;
+    }
+    from += pageSize;
+  }
+
+  return allRows;
 }
 
 export async function getGlossaryTerms(options?: {
