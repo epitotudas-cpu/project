@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSiteSettings, getDynamicImageUrl } from '../services/siteSettingsService';
 
 const LOADING_MESSAGES = [
   'Kivitelezési alapok előkészítése...',
@@ -12,9 +13,11 @@ interface ConstructionLoaderProps {
 }
 
 /**
- * Építőipari témájú, animált betöltő komponens (teljes képernyős és szakasz-szintű nézethez).
+ * Animált logós betöltő komponens (teljes képernyős és szakasz-szintű nézethez).
  */
 export default function ConstructionLoader({ fullScreen = false, label }: ConstructionLoaderProps) {
+  const siteSettings = useSiteSettings();
+  const logoUrl = getDynamicImageUrl(siteSettings.logoUrl, '/logo.png', siteSettings.iconsUpdatedAt);
   const [msgIndex, setMsgIndex] = useState(0);
 
   useEffect(() => {
@@ -34,78 +37,45 @@ export default function ConstructionLoader({ fullScreen = false, label }: Constr
       role="status"
       aria-live="polite"
     >
-      {/* Animated rising construction blocks SVG */}
-      <div className="relative mb-5 flex items-center justify-center">
+      {/* Animated site logo with orbital blueprint ring & glow */}
+      <div className="relative mb-5 flex items-center justify-center w-24 h-24">
         <div
-          className={`absolute inset-0 rounded-full blur-xl opacity-30 animate-pulse ${
-            fullScreen ? 'bg-accent' : 'bg-accent/50'
+          className={`absolute -inset-1 rounded-full blur-xl opacity-45 animate-pulse ${
+            fullScreen ? 'bg-accent' : 'bg-accent/40'
           }`}
         />
-        <svg
-          width="72"
-          height="72"
-          viewBox="0 0 72 72"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          className="relative drop-shadow-md"
-          aria-hidden="true"
+        <div
+          className={`absolute inset-0 rounded-full border-2 border-dashed animate-spin ${
+            fullScreen
+              ? 'border-white/25 border-t-amber-400 border-r-accent'
+              : 'border-primary/20 border-t-amber-500 border-r-accent'
+          }`}
+          style={{ animationDuration: '4.5s' }}
+        />
+        <div
+          className={`relative w-[74px] h-[74px] rounded-2xl p-2.5 flex items-center justify-center overflow-hidden shadow-lg animate-pulse ${
+            fullScreen
+              ? 'bg-white/95 ring-1 ring-white/50'
+              : 'bg-white ring-1 ring-gray-200'
+          }`}
+          style={{ animationDuration: '2.2s' }}
         >
-          {/* Blueprint base line */}
-          <line
-            x1="10"
-            y1="58"
-            x2="62"
-            y2="58"
-            stroke={fullScreen ? 'rgba(255,255,255,0.28)' : 'rgba(11,27,51,0.2)'}
-            strokeWidth="2.5"
-            strokeLinecap="round"
+          <img
+            src={logoUrl}
+            alt="ÉpítőTudás logó"
+            className="w-full h-full object-contain"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = '/logo.png';
+            }}
           />
-          {/* Bottom left brick */}
-          <rect
-            x="14"
-            y="42"
-            width="20"
-            height="12"
-            rx="2.5"
-            fill="var(--color-accent, #4165b4)"
-            className="animate-pulse"
-          />
-          {/* Bottom right brick */}
-          <rect
-            x="38"
-            y="42"
-            width="20"
-            height="12"
-            rx="2.5"
-            fill={fullScreen ? 'rgba(255,255,255,0.88)' : '#0b1b33'}
-            className="animate-pulse"
-            style={{ animationDelay: '200ms' }}
-          />
-          {/* Middle brick */}
-          <rect
-            x="24"
-            y="27"
-            width="24"
-            height="12"
-            rx="2.5"
-            fill="#f59e0b"
-            className="animate-bounce"
-            style={{ animationDuration: '1.6s' }}
-          />
-          {/* Top roof/hard-hat accent */}
-          <path
-            d="M22 22L36 12L50 22"
-            stroke={fullScreen ? '#ffffff' : '#0b1b33'}
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        </div>
       </div>
 
       {fullScreen && (
         <div className="text-center mb-3">
-          <p className="text-lg font-extrabold tracking-tight text-white">ÉpítőTudás</p>
+          <p className="text-lg font-extrabold tracking-tight text-white">
+            {siteSettings.siteTitle || 'ÉpítőTudás'}
+          </p>
           <p className="text-[11px] uppercase tracking-[0.2em] text-blue-200/70 font-semibold mt-0.5">
             Tudás, ami épít
           </p>
