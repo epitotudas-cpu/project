@@ -158,10 +158,13 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
       const hasValidPage = typeof item.page === 'string' && item.page.trim().length > 0;
       const hasValidParent = typeof item.parentId === 'string' && item.parentId.trim().length > 0;
       const hasValidOrder = typeof item.displayOrder === 'number' && Number.isFinite(item.displayOrder);
+      const enforceParent = item.id === 'sub-guides' && target.parentId !== undefined;
 
       const needsLabel = !hasValidLabel;
       const needsPage = !hasValidPage;
-      const needsParent = target.parentId !== undefined && !hasValidParent;
+      const needsParent =
+        target.parentId !== undefined &&
+        (!hasValidParent || (enforceParent && item.parentId !== target.parentId));
       const needsOrder = target.displayOrder !== undefined && !hasValidOrder;
 
       if (needsLabel || needsPage || needsParent || needsOrder) {

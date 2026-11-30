@@ -20,6 +20,8 @@ import { supabase } from '../lib/supabase';
 import { useSiteSettings, getDynamicImageUrl } from '../services/siteSettingsService';
 import { useNavigationItems, getStructuredNav } from '../services/navigationService';
 import { searchAll, type GlobalSearchAllResult } from '../services/searchService';
+import { getArticleBySlug } from '../services/articleService';
+import { resolveRedirect } from '../services/articleRedirectsService';
 
 interface HeaderProps {
   onNavigate: (page: string, params?: { articleSlug?: string; partnerSlug?: string; slug?: string; quizId?: string }) => void;
@@ -222,7 +224,96 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
 
   const isPartner = Boolean(user) && isPartnerMember && !isAdmin;
 
-  const isSubItemActive = (subPage: string, pageState: string, loc: { pathname: string; search: string; hash: string }): boolean => {
+  const currentArticleSlug = useMemo(() => {
+    if (currentPage !== 'article') return null;
+    const hash = location.hash || '';
+    const fullSearch = location.search || (hash.includes('?') ? '?' + hash.split('?')[1] : '');
+    const params = new URLSearchParams(fullSearch);
+    const slugParam = params.get('slug');
+    if (slugParam) {
+      try {
+        return decodeURIComponent(slugParam);
+      } catch {
+        return slugParam;
+      }
+    }
+    try {
+      return sessionStorage.getItem('epitotudas_article_slug') || 'gipszkarton-valaszfal-keszitese-lepesrol-lepesre';
+    } catch {
+      return 'gipszkarton-valaszfal-keszitese-lepesrol-lepesre';
+    }
+  }, [currentPage, location]);
+
+  const [resolvedArticle, setResolvedArticle] = useState<{
+    slug: string | null;
+    type: string | null;
+    loading: boolean;
+  }>({ slug: null, type: null, loading: false });
+
+  useEffect(() => {
+    if (currentPage !== 'article' || !currentArticleSlug) {
+      setResolvedArticle({ slug: null, type: null, loading: false });
+      return;
+    }
+
+    let cancelled = false;
+    setResolvedArticle({ slug: currentArticleSlug, type: null, loading: true });
+
+    async function resolveArticleType() {
+      try {
+        const redirected = resolveRedirect(currentArticleSlug!);
+        const slugToFetch = redirected && redirected !== currentArticleSlug ? redirected : currentArticleSlug!;
+        const articleData = await getArticleBySlug(slugToFetch);
+        if (!cancelled) {
+          setResolvedArticle({
+            slug: currentArticleSlug,
+            type: articleData ? articleData.article_type || 'hirek' : null,
+            loading: false,
+          });
+        }
+      } catch {
+        if (!cancelled) {
+          setResolvedArticle({
+            slug: currentArticleSlug,
+            type: null,
+            loading: false,
+          });
+        }
+      }
+    }
+
+    resolveArticleType();
+    return () => {
+      cancelled = true;
+    };
+  }, [currentPage, currentArticleSlug]);
+
+  const getActiveArticleType = useCallback(
+    (pageState: string, loc: { pathname: string; search: string; hash: string }): string | null => {
+      const hash = loc.hash || '';
+      const fullSearch = loc.search || (hash.includes('?') ? '?' + hash.split('?')[1] : '');
+      const queryParams = new URLSearchParams(fullSearch);
+      const cleanHash = hash.replace(/^#\/?/, '').split('?')[0];
+
+      const explicitType = queryParams.get('type') || queryParams.get('tab');
+      if (explicitType) return explicitType;
+
+      if (pageState === 'article' || cleanHash === 'article') {
+        if (resolvedArticle.loading || resolvedArticle.slug !== currentArticleSlug) {
+          return null;
+        }
+        return resolvedArticle.type;
+      }
+
+      if (cleanHash === 'ujdonsagok' || cleanHash === 'utmutatok') {
+        return cleanHash;
+      }
+      return 'hirek';
+    },
+    [resolvedArticle, currentArticleSlug]
+  );
+
+  const isSubItemActive = useCallback((subPage: string, pageState: string, loc: { pathname: string; search: string; hash: string }): boolean => {
     const { pathname, search, hash } = loc;
     const fullSearch = search || (hash.includes('?') ? '?' + hash.split('?')[1] : '');
     const queryParams = new URLSearchParams(fullSearch);
@@ -250,21 +341,8 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
 
       if (!isCategoryPage) return false;
 
-      let activeType = queryParams.get('type') || queryParams.get('tab');
-      if (!activeType && (pageState === 'article' || cleanHash === 'article')) {
-        try {
-          activeType = sessionStorage.getItem('epitotudas_article_type');
-        } catch {
-          // ignore
-        }
-      }
-      if (!activeType) {
-        if (cleanHash === 'ujdonsagok' || cleanHash === 'utmutatok') {
-          activeType = cleanHash;
-        } else {
-          activeType = 'hirek';
-        }
-      }
+      const activeType = getActiveArticleType(pageState, loc);
+      if (!activeType) return false;
 
       const targetType = subParams.get('type') || subParams.get('tab') || 'hirek';
       return targetType === activeType;
@@ -303,53 +381,36 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       cleanHash === subBasePage;
 
     return isPageMatch;
-  };
-
-  const getActiveArticleType = (pageState: string, loc: { pathname: string; search: string; hash: string }) => {
-    const hash = loc.hash || '';
-    const fullSearch = loc.search || (hash.includes('?') ? '?' + hash.split('?')[1] : '');
-    const queryParams = new URLSearchParams(fullSearch);
-    const cleanHash = hash.replace(/^#\/?/, '').split('?')[0];
-
-    let activeType = queryParams.get('type') || queryParams.get('tab');
-    if (!activeType && (pageState === 'article' || cleanHash === 'article')) {
-      try {
-        activeType = sessionStorage.getItem('epitotudas_article_type');
-      } catch {
-        // ignore
-      }
-    }
-    if (!activeType) {
-      if (cleanHash === 'ujdonsagok' || cleanHash === 'utmutatok') {
-        activeType = cleanHash;
-      } else {
-        activeType = 'hirek';
-      }
-    }
-    return activeType;
-  };
+  }, [getActiveArticleType]);
 
   const isNavItemActive = useCallback((itemPage: string, subItems?: Array<{ page: string }>) => {
     const mainItemPage = itemPage.split('?')[0].split('#')[0];
     if (currentPage === mainItemPage) {
       if (mainItemPage === 'category') {
         const activeType = getActiveArticleType(currentPage, location);
-        if (activeType === 'utmutatok') return false;
+        if (!activeType || activeType === 'utmutatok') return false;
       }
       return true;
     }
     if (mainItemPage === 'learning' && (currentPage === 'learning' || currentPage === 'course-detail' || currentPage === 'quiz-player')) return true;
     if (mainItemPage === 'category' && (currentPage === 'category' || currentPage === 'article')) {
       const activeType = getActiveArticleType(currentPage, location);
-      if (activeType === 'utmutatok') return false;
+      if (!activeType || activeType === 'utmutatok') return false;
       return true;
     }
-    if (['tudastar', 'glossary'].includes(mainItemPage) && ['glossary', 'calculations', 'safety', 'standards'].includes(currentPage)) return true;
+    if (
+      ['tudastar', 'glossary'].includes(mainItemPage) &&
+      (['glossary', 'calculations', 'safety', 'standards'].includes(currentPage) ||
+        ((currentPage === 'category' || currentPage === 'article') &&
+          getActiveArticleType(currentPage, location) === 'utmutatok'))
+    ) {
+      return true;
+    }
     if (mainItemPage === 'tool' && ['software', 'valaszto', 'materials', 'books'].includes(currentPage)) return true;
     if (mainItemPage === 'paths' && ['courses', 'careers', 'learning-paths'].includes(currentPage)) return true;
     if (subItems?.some((sub) => isSubItemActive(sub.page, currentPage, location))) return true;
     return false;
-  }, [currentPage, location]);
+  }, [currentPage, location, getActiveArticleType, isSubItemActive]);
 
   useEffect(() => {
     if (mobileOpen) {
