@@ -25,7 +25,6 @@ import {
 } from 'lucide-react';
 import {
   getPartnerBySlug,
-  getCategoryLabel,
   getPartnerOffers,
   incrementPartnerViews,
   incrementOfferViews,
@@ -457,7 +456,6 @@ export default function PartnerDetailPage({ partnerSlug, onNavigate }: PartnerDe
     );
   }
 
-  const categoryLabel = getCategoryLabel(partner.category);
   const activeServices = partner.services?.filter((s) => s.is_active) || [];
   const publishedCertificates = partner.certificates?.filter((c) => c.is_published) || [];
   const hasRelatedContent = partner.related_content && partner.related_content.length > 0;
