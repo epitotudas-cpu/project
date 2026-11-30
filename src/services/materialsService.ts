@@ -32,6 +32,9 @@ export interface MaterialDocument {
 }
 
 export interface MaterialItem {
+  category: string;
+  price_indicator: any;
+  description: any;
   id: string;
   name: string;
   slug: string;
@@ -473,11 +476,11 @@ export async function setMaterialStatusAsAdmin(
   const updated = currentCloud.map((i) =>
     i.id === itemId
       ? {
-          ...i,
-          status,
-          rejection_note: rejectionNote,
-          updated_at: now,
-        }
+        ...i,
+        status,
+        rejection_note: rejectionNote,
+        updated_at: now,
+      }
       : i
   );
 
