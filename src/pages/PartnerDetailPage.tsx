@@ -17,7 +17,6 @@ import {
   Phone,
   MapPin,
   Clock,
-  Sparkles,
   FolderGit2,
   BookOpen,
   X,
@@ -39,7 +38,8 @@ import {
   type PartnerReference,
   type PartnerReferenceImage,
 } from '../services/referenceService';
-import { listArticles, type Article } from '../services/articleService';
+import { listArticles } from '../services/articleService';
+import type { Article } from '../lib/supabase';
 import { fetchMaterialsFromCloud, type MaterialItem } from '../services/materialsService';
 import { updatePartnerMetaTags } from '../lib/seoMeta';
 import FormattedText from '../components/FormattedText';
@@ -398,7 +398,7 @@ export default function PartnerDetailPage({ partnerSlug, onNavigate }: PartnerDe
           const [refs, offers, articlesRes, materialsRes] = await Promise.all([
             getPartnerReferences(data.id, true).catch(() => []),
             getPartnerOffers(data.id, true).catch(() => []),
-            listArticles({ partnerId: data.id, status: 'published', pageSize: 6 }).catch(() => ({ items: [] as Article[] })),
+            listArticles({ partnerId: data.id, status: 'published', pageSize: 6 }).catch(() => ({ rows: [] as Article[], count: 0 })),
             fetchMaterialsFromCloud().catch(() => ({ items: null, categories: null })),
           ]);
           setReferencesList(refs);
@@ -406,7 +406,7 @@ export default function PartnerDetailPage({ partnerSlug, onNavigate }: PartnerDe
           offers.forEach((offer) => {
             void incrementOfferViews(offer.id);
           });
-          setPartnerArticles(articlesRes.items || []);
+          setPartnerArticles(Array.isArray(articlesRes?.rows) ? articlesRes.rows : []);
           const pubMaterials = (materialsRes.items || []).filter(
             (m) => m.partner_id === data.id && m.status === 'published'
           );
@@ -458,16 +458,6 @@ export default function PartnerDetailPage({ partnerSlug, onNavigate }: PartnerDe
   }
 
   const categoryLabel = getCategoryLabel(partner.category);
-  // P0-D15: for explicit company categories, do not display a stale/legacy educational partner_type
-  const isCompanyCategory = ['ceg', 'gyarto', 'kereskedo'].includes(partner.category);
-  const partnerTypeLower = (partner.partner_type || '').toLowerCase();
-  const hasEduPartnerType =
-    partnerTypeLower.includes('iskola') ||
-    partnerTypeLower.includes('oktatá') ||
-    partnerTypeLower.includes('intezmen') ||
-    partnerTypeLower.includes('intézmén');
-  const displayType =
-    isCompanyCategory && hasEduPartnerType ? categoryLabel : partner.partner_type || categoryLabel;
   const activeServices = partner.services?.filter((s) => s.is_active) || [];
   const publishedCertificates = partner.certificates?.filter((c) => c.is_published) || [];
   const hasRelatedContent = partner.related_content && partner.related_content.length > 0;
@@ -966,17 +956,17 @@ export default function PartnerDetailPage({ partnerSlug, onNavigate }: PartnerDe
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
-                      {mat.category || 'Termék'}
+                      {mat.category_name || mat.category || 'Termék'}
                     </span>
-                    {mat.price_indicator && (
-                      <span className="text-[11px] font-bold text-gray-500">{mat.price_indicator}</span>
+                    {(mat.price_indicator || mat.brand) && (
+                      <span className="text-[11px] font-bold text-gray-500">{mat.price_indicator || mat.brand}</span>
                     )}
                   </div>
                   <div className="font-extrabold text-gray-900 text-sm group-hover:text-primary transition-colors line-clamp-2">
                     {mat.name}
                   </div>
-                  {mat.description && (
-                    <p className="text-xs text-[#5f6868] line-clamp-2">{mat.description}</p>
+                  {(mat.short_description || mat.description) && (
+                    <p className="text-xs text-[#5f6868] line-clamp-2">{mat.short_description || mat.description}</p>
                   )}
                 </button>
               ))}

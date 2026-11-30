@@ -35,7 +35,13 @@ import { useArticleSettings } from '../services/articleSettingsService';
 import { resolveRedirect } from '../services/articleRedirectsService';
 import { getCuratedRelatedArticles } from '../services/articleRecommendationsService';
 import CommunityCommentsSection from '../components/CommunityCommentsSection';
-import { getContentRatingSummary, computeRatingSummary, type RatingSummary } from '../services/communityService';
+import {
+  getContentRatingSummary,
+  computeRatingSummary,
+  isFollowingAuthor,
+  toggleFollowAuthor,
+  type RatingSummary,
+} from '../services/communityService';
 import { parseBlocksFromContent, parseAndSanitizeVideoInput, SOURCE_TYPE_MAP } from '../components/EditArticleModal';
 import type { Article, Category } from '../lib/supabase';
 import { TopAdBanner, InFeedAdBanner, SidebarAdBanner } from '../components/ModernAdBanner';
@@ -443,7 +449,18 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [followingAuthor, setFollowingAuthor] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
+  const [followError, setFollowError] = useState<string | null>(null);
   const [ratingSummary, setRatingSummary] = useState<RatingSummary>({ average: 0, count: 0 });
+
+  const authorId = article?.created_by ?? null;
+  const canFollowAuthor = Boolean(
+    user?.id &&
+    authorId &&
+    !article?.partner_id &&
+    authorId !== user.id
+  );
 
   const relevantCalc = useMemo(() => (article ? getRelevantCalculator(article) : null), [article]);
 
@@ -454,6 +471,53 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
       setSaved(false);
     }
   }, [article, user]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!canFollowAuthor || !user?.id || !authorId) {
+      setFollowingAuthor(false);
+      setFollowLoading(false);
+      setFollowError(null);
+      return;
+    }
+
+    setFollowLoading(true);
+    setFollowError(null);
+    isFollowingAuthor(user.id, authorId)
+      .then((res) => {
+        if (!cancelled) {
+          setFollowingAuthor(res);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setFollowError('A követési állapot betöltése nem sikerült.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setFollowLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [canFollowAuthor, user?.id, authorId]);
+
+  const handleToggleFollowAuthor = async () => {
+    if (!canFollowAuthor || !user?.id || !authorId || followLoading) return;
+    setFollowLoading(true);
+    setFollowError(null);
+    try {
+      const next = await toggleFollowAuthor(user.id, authorId);
+      setFollowingAuthor(next);
+    } catch {
+      setFollowError('A követési művelet sikertelen volt.');
+    } finally {
+      setFollowLoading(false);
+    }
+  };
 
   const handleToggleBookmark = async () => {
     if (!article) return;
@@ -703,7 +767,7 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
           {/* META BAR: Author, Date, Read time, Views, Actions */}
           <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-gray-100 text-xs md:text-sm text-gray-600">
             {articleSettings.showAuthor && (
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="w-11 h-11 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold">
                   <UserCheck size={20} />
                 </div>
@@ -711,6 +775,37 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
                   <div className="font-bold text-gray-900 text-sm md:text-base">{article.author || 'ÉpítőTudás Szerkesztőség'}</div>
                   <div className="text-xs text-gray-500">Minősített Szakmai Szerző</div>
                 </div>
+                {canFollowAuthor && (
+                  <div className="flex flex-col items-start gap-1">
+                    <button
+                      type="button"
+                      onClick={handleToggleFollowAuthor}
+                      disabled={followLoading}
+                      className={`px-3.5 py-1.5 rounded-xl border text-xs font-extrabold transition-all flex items-center gap-1.5 ${
+                        followLoading ? 'opacity-60 cursor-wait' : 'cursor-pointer'
+                      } ${
+                        followingAuthor
+                          ? 'bg-amber-400 border-amber-500 text-gray-950 hover:bg-amber-300'
+                          : 'bg-gray-900 border-gray-900 text-white hover:bg-gray-800'
+                      }`}
+                    >
+                      {followingAuthor ? (
+                        <>
+                          <Check size={14} />
+                          <span>Követed</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserCheck size={14} />
+                          <span>Követés</span>
+                        </>
+                      )}
+                    </button>
+                    {followError && (
+                      <span className="text-[11px] text-red-600 font-medium">{followError}</span>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
