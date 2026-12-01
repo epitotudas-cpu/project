@@ -42,11 +42,14 @@ import {
   Clock,
   RefreshCw,
   X,
+  ShieldCheck,
 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { useSafeTimeouts } from '../hooks/useSafeTimeouts';
+import { checkCanEditSafetyCards } from '../services/knowledgeHubService';
+import SafetyCardsManager from '../components/SafetyCardsManager';
 
 import type { PartnerView } from '../components/PartnerLayout';
 
@@ -76,13 +79,28 @@ export function PartnerSchoolProfilePage({ initialTab = 'profile', onNavigateVie
 
   // Partner / School State
   const [partner, setPartner] = useState<ExtendedPartner | null>(null);
-  const [activeTab, setActiveTab] = useState<'profile' | 'instructors' | 'overview'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'profile' | 'instructors' | 'overview' | 'safety_cards'>(initialTab);
+  const [canEditSafetyCards, setCanEditSafetyCards] = useState(false);
 
   useEffect(() => {
     if (initialTab) {
       setActiveTab(initialTab);
     }
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setCanEditSafetyCards(false);
+      return;
+    }
+    let cancelled = false;
+    void checkCanEditSafetyCards().then((allowed) => {
+      if (!cancelled) setCanEditSafetyCards(allowed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
 
   // School Profile Form Fields
   const [name, setName] = useState('');
@@ -610,6 +628,20 @@ export function PartnerSchoolProfilePage({ initialTab = 'profile', onNavigateVie
           <Users className="w-4 h-4" />
           Szervezeti Áttekintés &amp; Statisztikák
         </button>
+
+        {canEditSafetyCards && (
+          <button
+            onClick={() => setActiveTab('safety_cards')}
+            className={`px-5 py-2.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'safety_cards'
+                ? 'bg-amber-400 text-slate-950 shadow-md'
+                : 'text-amber-300 hover:text-white hover:bg-slate-800/60'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            Hivatalos Munkavédelmi Kártyák
+          </button>
+        )}
       </div>
 
       {/* TAB 1: SCHOOL PROFILE FORM */}
@@ -1171,6 +1203,10 @@ export function PartnerSchoolProfilePage({ initialTab = 'profile', onNavigateVie
             </div>
           </div>
         </div>
+      )}
+
+      {activeTab === 'safety_cards' && canEditSafetyCards && (
+        <SafetyCardsManager isAdmin={false} />
       )}
 
       {/* EDIT INVITATION MODAL */}

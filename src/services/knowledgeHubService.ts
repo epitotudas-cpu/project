@@ -1,5 +1,8 @@
 import { supabase } from '../lib/supabase';
 import { readAppConfig, writeAppConfig, writeAppConfigIfUnchanged } from './appConfigService';
+import { OFFICIAL_SAFETY_CARDS, type SafetyCardItem } from '../data/safetyCardsData';
+
+export type { SafetyCardItem };
 
 export interface EducationalDocument {
   id: string;
@@ -46,6 +49,41 @@ export interface EducationalContentItem {
 const LOCAL_STORAGE_KEY = 'epitotudas_knowledge_hub_items_v1';
 const KNOWLEDGE_HUB_CLOUD_KEY = '__SYSTEM_CONFIG_KNOWLEDGE_HUB_ITEMS__';
 const SUPABASE_SYSTEM_ROW_ID = '00000000-0000-0000-0000-000000000023';
+
+const SAFETY_CARDS_LOCAL_STORAGE_KEY = 'epitotudas_safety_cards_v1';
+export const SAFETY_CARDS_CLOUD_KEY = '__SYSTEM_CONFIG_SAFETY_CARDS__';
+export const SAFETY_CARD_ACCESS_CLOUD_KEY = '__SYSTEM_CONFIG_SAFETY_CARD_ACCESS__';
+
+export interface SafetyCardsCloudLoadResult {
+  cards: SafetyCardItem[];
+  updatedAt: string | null;
+  isNewRecord: boolean;
+}
+
+export interface SafetyCardAccessConfig {
+  editor_user_ids: string[];
+  school_partner_ids: string[];
+}
+
+export interface SafetyCardAccessLoadResult {
+  config: SafetyCardAccessConfig;
+  updatedAt: string | null;
+  isNewRecord: boolean;
+}
+
+export interface SafetyCardEditorCandidate {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  role: string;
+}
+
+export interface SafetyCardSchoolCandidate {
+  id: string;
+  name: string;
+  status: string | null;
+  category: string | null;
+}
 
 export class KnowledgeHubConflictError extends Error {
   constructor(message: string) {
@@ -408,5 +446,280 @@ export async function saveKnowledgeItemsToCloud(
   return {
     items,
     updatedAt: writeRes.updatedAt,
+  };
+}
+
+// ── OFFICIAL SAFETY CARDS CLOUD & LOCAL MANAGEMENT ──
+
+export function getSafetyCardsLocal(): SafetyCardItem[] {
+  if (typeof window === 'undefined') return OFFICIAL_SAFETY_CARDS;
+  try {
+    const raw = localStorage.getItem(SAFETY_CARDS_LOCAL_STORAGE_KEY);
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as SafetyCardItem[];
+      }
+    }
+  } catch (err) {
+    console.error('Hiba a munkavédelmi kártyák olvasásakor:', err);
+  }
+  return OFFICIAL_SAFETY_CARDS;
+}
+
+export async function fetchSafetyCardsFromCloud(): Promise<SafetyCardItem[] | null> {
+  try {
+    const parsed = await readAppConfig<SafetyCardItem[]>(SAFETY_CARDS_CLOUD_KEY);
+    if (Array.isArray(parsed)) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(SAFETY_CARDS_LOCAL_STORAGE_KEY, JSON.stringify(parsed));
+        window.dispatchEvent(new Event('safety-cards-updated'));
+      }
+      return parsed;
+    }
+  } catch (err) {
+    console.warn('Cloud safety cards fetch info:', err);
+  }
+  return null;
+}
+
+/**
+ * Loads official safety cards and the server `updated_at` version token for admin editing.
+ * Cloud record always takes priority; an empty or malformed existing cloud record is never
+ * silently overwritten with seed data.
+ */
+export async function loadSafetyCardsForAdmin(): Promise<SafetyCardsCloudLoadResult> {
+  const { data, error } = await supabase
+    .from('app_configs')
+    .select('value, updated_at')
+    .eq('key', SAFETY_CARDS_CLOUD_KEY)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message || 'Nem sikerült betölteni a munkavédelmi kártyák felhős adatait.');
+  }
+
+  if (data) {
+    if (data.value === undefined || data.value === null || !Array.isArray(data.value)) {
+      throw new Error('A felhőben tárolt munkavédelmi kártya-konfiguráció formátuma érvénytelen.');
+    }
+    const cards = data.value as SafetyCardItem[];
+    if (typeof window !== 'undefined') {
+      localStorage.setItem(SAFETY_CARDS_LOCAL_STORAGE_KEY, JSON.stringify(cards));
+    }
+    return {
+      cards,
+      updatedAt: typeof data.updated_at === 'string' ? data.updated_at : null,
+      isNewRecord: false,
+    };
+  }
+
+  return {
+    cards: OFFICIAL_SAFETY_CARDS,
+    updatedAt: null,
+    isNewRecord: true,
+  };
+}
+
+function toReadableCloudError(err: unknown, fallbackMessage: string): Error {
+  if (err instanceof KnowledgeHubConflictError) return err;
+  const rawMsg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'object' && err !== null && 'message' in err
+      ? String((err as { message?: unknown }).message ?? '')
+      : '';
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+
+  if (
+    code === '42501' ||
+    /row-level security|permission denied|insufficient_privilege/i.test(rawMsg)
+  ) {
+    return new Error(
+      'Nincs jogosultságod a művelet végrehajtásához (lehet, hogy a jogosultságodat visszavonták vagy nem vagy kijelölve).'
+    );
+  }
+  if (err instanceof Error) return err;
+  return new Error(rawMsg || fallbackMessage);
+}
+
+/**
+ * Persists official safety cards using optimistic CAS (`writeAppConfigIfUnchanged`).
+ * Never falls back to blind `writeAppConfig` on conflict or error, and only updates
+ * localStorage after a confirmed cloud write.
+ */
+export async function saveSafetyCardsToCloud(
+  cards: SafetyCardItem[],
+  expectedUpdatedAt: string | null
+): Promise<{ cards: SafetyCardItem[]; updatedAt: string | null }> {
+  if (!Array.isArray(cards)) {
+    throw new Error('Érvénytelen munkavédelmi kártya lista.');
+  }
+
+  let writeRes: { conflict: boolean; updatedAt: string | null };
+  try {
+    writeRes = await writeAppConfigIfUnchanged(
+      SAFETY_CARDS_CLOUD_KEY,
+      cards,
+      expectedUpdatedAt
+    );
+  } catch (err) {
+    throw toReadableCloudError(err, 'Nem sikerült elmenteni a hivatalos munkavédelmi kártyákat.');
+  }
+
+  if (writeRes.conflict) {
+    throw new KnowledgeHubConflictError(
+      'A munkavédelmi kártyákat időközben egy másik jogosult szerkesztő módosította. A saját szerkesztett adataid megmaradtak; kérjük, töltsd be a friss felhős adatokat a folytatáshoz.'
+    );
+  }
+
+  if (typeof window !== 'undefined') {
+    localStorage.setItem(SAFETY_CARDS_LOCAL_STORAGE_KEY, JSON.stringify(cards));
+    window.dispatchEvent(new Event('safety-cards-updated'));
+  }
+
+  return {
+    cards,
+    updatedAt: writeRes.updatedAt,
+  };
+}
+
+// ── OFFICIAL SAFETY CARDS ACCESS CONTROL (ADMIN-ONLY CONFIG + DB CHECK) ──
+
+export function normalizeSafetyCardAccessConfig(raw: unknown): SafetyCardAccessConfig {
+  const obj = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const toUniqueIds = (val: unknown): string[] => {
+    if (!Array.isArray(val)) return [];
+    const seen = new Set<string>();
+    for (const item of val) {
+      if (typeof item === 'string' && item.trim()) {
+        seen.add(item.trim());
+      }
+    }
+    return Array.from(seen);
+  };
+
+  return {
+    editor_user_ids: toUniqueIds(obj.editor_user_ids),
+    school_partner_ids: toUniqueIds(obj.school_partner_ids),
+  };
+}
+
+/**
+ * Checks via Supabase RPC (`public.can_edit_safety_cards()`) whether the current
+ * authenticated user is authorized by the database RLS rules to edit official safety cards.
+ */
+export async function checkCanEditSafetyCards(): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc('can_edit_safety_cards');
+    if (error) return false;
+    return data === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Loads `__SYSTEM_CONFIG_SAFETY_CARD_ACCESS__` for Admin management with CAS `updated_at`.
+ */
+export async function loadSafetyCardAccessConfig(): Promise<SafetyCardAccessLoadResult> {
+  const { data, error } = await supabase
+    .from('app_configs')
+    .select('value, updated_at')
+    .eq('key', SAFETY_CARD_ACCESS_CLOUD_KEY)
+    .maybeSingle();
+
+  if (error) {
+    throw toReadableCloudError(
+      error,
+      'Nem sikerült betölteni a munkavédelmi kártyák jogosultsági konfigurációját.'
+    );
+  }
+
+  if (data) {
+    return {
+      config: normalizeSafetyCardAccessConfig(data.value),
+      updatedAt: typeof data.updated_at === 'string' ? data.updated_at : null,
+      isNewRecord: false,
+    };
+  }
+
+  return {
+    config: { editor_user_ids: [], school_partner_ids: [] },
+    updatedAt: null,
+    isNewRecord: true,
+  };
+}
+
+/**
+ * Persists `__SYSTEM_CONFIG_SAFETY_CARD_ACCESS__` using optimistic CAS (`writeAppConfigIfUnchanged`).
+ */
+export async function saveSafetyCardAccessConfig(
+  config: SafetyCardAccessConfig,
+  expectedUpdatedAt: string | null
+): Promise<{ config: SafetyCardAccessConfig; updatedAt: string | null }> {
+  const normalized = normalizeSafetyCardAccessConfig(config);
+
+  let writeRes: { conflict: boolean; updatedAt: string | null };
+  try {
+    writeRes = await writeAppConfigIfUnchanged(
+      SAFETY_CARD_ACCESS_CLOUD_KEY,
+      normalized,
+      expectedUpdatedAt
+    );
+  } catch (err) {
+    throw toReadableCloudError(
+      err,
+      'Nem sikerült elmenteni a munkavédelmi kártyák jogosultsági beállításait.'
+    );
+  }
+
+  if (writeRes.conflict) {
+    throw new KnowledgeHubConflictError(
+      'A jogosultsági beállításokat időközben egy másik adminisztrátor módosította. A saját módosításaid megmaradtak; kérjük, töltsd be a friss adatokat.'
+    );
+  }
+
+  return {
+    config: normalized,
+    updatedAt: writeRes.updatedAt,
+  };
+}
+
+/**
+ * Loads selectable Editor profiles (`role = 'editor'`) and School partners (`category = 'iskola'`)
+ * for Admin access assignment.
+ */
+export async function loadSafetyCardAccessCandidates(): Promise<{
+  editors: SafetyCardEditorCandidate[];
+  schools: SafetyCardSchoolCandidate[];
+}> {
+  const [editorsRes, schoolsRes] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, role')
+      .eq('role', 'editor')
+      .order('full_name', { ascending: true }),
+    supabase
+      .from('partners')
+      .select('id, name, status, category')
+      .eq('category', 'iskola')
+      .eq('status', 'published')
+      .order('name', { ascending: true }),
+  ]);
+
+  if (editorsRes.error) {
+    throw toReadableCloudError(editorsRes.error, 'Nem sikerült betölteni az Editor felhasználókat.');
+  }
+  if (schoolsRes.error) {
+    throw toReadableCloudError(schoolsRes.error, 'Nem sikerült betölteni az iskolai partnereket.');
+  }
+
+  return {
+    editors: (editorsRes.data ?? []) as SafetyCardEditorCandidate[],
+    schools: (schoolsRes.data ?? []) as SafetyCardSchoolCandidate[],
   };
 }

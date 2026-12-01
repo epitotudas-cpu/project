@@ -47,7 +47,10 @@ import {
   Share2,
   Eye,
   Clock,
+  ShieldCheck,
 } from 'lucide-react';
+import { checkCanEditSafetyCards } from '../services/knowledgeHubService';
+import SafetyCardsManager from '../components/SafetyCardsManager';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 import { copyTextToClipboard } from '../lib/clipboard';
@@ -126,6 +129,22 @@ export const TeacherDashboardPage: React.FC<TeacherDashboardPageProps> = ({
   const { user } = useAuth();
 
   const [loading, setLoading] = useState(true);
+  const [canEditSafetyCards, setCanEditSafetyCards] = useState(false);
+  const [showSafetyCardsModal, setShowSafetyCardsModal] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setCanEditSafetyCards(false);
+      return;
+    }
+    let cancelled = false;
+    void checkCanEditSafetyCards().then((allowed) => {
+      if (!cancelled) setCanEditSafetyCards(allowed);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
   const [schoolInfo, setSchoolInfo] = useState<{ id: string; name: string } | null>(null);
   const [instructorTrades, setInstructorTrades] = useState<string[]>([]);
   const [classes, setClasses] = useState<SchoolClass[]>([]);
@@ -738,7 +757,16 @@ export const TeacherDashboardPage: React.FC<TeacherDashboardPageProps> = ({
               </h1>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              {canEditSafetyCards && (
+                <button
+                  onClick={() => setShowSafetyCardsModal(true)}
+                  className="flex items-center gap-2 px-4 py-2 text-sm bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 font-semibold rounded-xl transition-colors cursor-pointer"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Munkavédelmi Kártyák
+                </button>
+              )}
               <button
                 onClick={() => onNavigate?.('profile')}
                 className="px-4 py-2 text-sm text-gray-400 hover:text-white bg-[#1F1F1F] hover:bg-[#262626] rounded-xl transition-colors flex items-center gap-2"
@@ -2321,6 +2349,27 @@ export const TeacherDashboardPage: React.FC<TeacherDashboardPageProps> = ({
                 Bezárás
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showSafetyCardsModal && canEditSafetyCards && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-[#0F0F0F] border border-[#262626] rounded-3xl max-w-6xl w-full max-h-[92vh] overflow-y-auto shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <span className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4" />
+                Hivatalos Munkavédelmi Kártyák Szerkesztése (Oktatói hozzáférés)
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowSafetyCardsModal(false)}
+                className="p-1.5 text-gray-400 hover:text-white rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <SafetyCardsManager isAdmin={false} />
           </div>
         </div>
       )}

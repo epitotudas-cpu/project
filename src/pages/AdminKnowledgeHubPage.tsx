@@ -24,12 +24,17 @@ import {
 import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
+import { useAuth } from '../contexts/AuthContext';
+import SafetyCardsManager from '../components/SafetyCardsManager';
 
 interface AdminKnowledgeHubPageProps {
   initialSearchQuery?: string;
 }
 
 export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: AdminKnowledgeHubPageProps) {
+  const { profile } = useAuth();
+  const isAdmin = profile?.role === 'admin';
+  const [hubSection, setHubSection] = useState<'articles' | 'cards'>('cards');
   const toast = useToast();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const siteSettings = useSiteSettings();
@@ -339,29 +344,60 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
             Munkavédelem &amp; Szabályok, Szabványok Kezelése
           </h1>
           <p className="text-xs text-gray-400 mt-1">
-            Oktatási tartalmak, témakörök, szabványismertetők és csatolt dokumentumok dinamikus adminisztrációja.
+            Hivatalos munkavédelmi kártyák, oktatási tartalmak, témakörök és szabványismertetők adminisztrációja.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            onClick={() => handleOpenCreateModal('safety')}
-            disabled={isMutationBlocked}
-            style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-            className="px-4 py-2.5 border font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer hover:border-accent disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <ShieldAlert size={15} className="text-amber-400" /> Új Munkavédelmi Tartalom
-          </button>
-          <button
-            onClick={() => handleOpenCreateModal('standards')}
-            disabled={isMutationBlocked}
-            style={{ backgroundColor: cardHighlight, color: '#000000' }}
-            className="px-5 py-2.5 font-extrabold text-xs rounded-xl shadow-lg hover:opacity-90 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <ShieldCheck size={15} /> Új Szabvány / Szabály
-          </button>
-        </div>
+        {hubSection === 'articles' && (
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => handleOpenCreateModal('safety')}
+              disabled={isMutationBlocked}
+              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+              className="px-4 py-2.5 border font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer hover:border-accent disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ShieldAlert size={15} className="text-amber-400" /> Új Munkavédelmi Tartalom
+            </button>
+            <button
+              onClick={() => handleOpenCreateModal('standards')}
+              disabled={isMutationBlocked}
+              style={{ backgroundColor: cardHighlight, color: '#000000' }}
+              className="px-5 py-2.5 font-extrabold text-xs rounded-xl shadow-lg hover:opacity-90 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <ShieldCheck size={15} /> Új Szabvány / Szabály
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Top-level Section Switcher */}
+      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="inline-flex p-1.5 rounded-2xl border gap-1.5">
+        <button
+          type="button"
+          onClick={() => setHubSection('cards')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            hubSection === 'cards' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+          }`}
+          style={hubSection === 'cards' ? { backgroundColor: cardHighlight } : undefined}
+        >
+          <ShieldCheck size={15} /> Hivatalos Munkavédelmi Kártyák
+        </button>
+        <button
+          type="button"
+          onClick={() => setHubSection('articles')}
+          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            hubSection === 'articles' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+          }`}
+          style={hubSection === 'articles' ? { backgroundColor: cardHighlight } : undefined}
+        >
+          <BookOpen size={15} /> Oktatási Tartalmak &amp; Szabványok ({items.length})
+        </button>
+      </div>
+
+      {hubSection === 'cards' ? (
+        <SafetyCardsManager isAdmin={isAdmin} />
+      ) : (
+        <>
 
       {loadingCloud && (
         <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border text-xs font-medium text-gray-300">
@@ -1067,6 +1103,8 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
           if (!saving) setConfirmDeleteId(null);
         }}
       />
+        </>
+      )}
     </div>
   );
 }

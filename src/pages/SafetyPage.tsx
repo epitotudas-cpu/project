@@ -35,9 +35,11 @@ import PaginationControls, { usePagination } from '../components/PaginationContr
 import {
   getKnowledgeItemsLocal,
   fetchKnowledgeItemsFromCloud,
+  getSafetyCardsLocal,
+  fetchSafetyCardsFromCloud,
   type EducationalContentItem,
+  type SafetyCardItem,
 } from '../services/knowledgeHubService';
-import { OFFICIAL_SAFETY_CARDS, type SafetyCardItem } from '../data/safetyCardsData';
 
 interface SafetyPageProps {
   onNavigate: (page: string) => void;
@@ -48,6 +50,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
   const [items, setItems] = useState<EducationalContentItem[]>(() =>
     getKnowledgeItemsLocal().filter((i) => i.hub_type === 'safety' && i.status === 'published')
   );
+  const [safetyCards, setSafetyCards] = useState<SafetyCardItem[]>(() => getSafetyCardsLocal());
   
   // Filtering for Articles
   const [selectedTopic, setSelectedTopic] = useState<string>('all');
@@ -71,7 +74,11 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
       const all = getKnowledgeItemsLocal().filter((i) => i.hub_type === 'safety' && i.status === 'published');
       setItems(all);
     }
+    function loadCards() {
+      setSafetyCards(getSafetyCardsLocal());
+    }
     loadData();
+    loadCards();
 
     void fetchKnowledgeItemsFromCloud().then((cloudItems) => {
       if (cloudItems) {
@@ -79,8 +86,18 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
       }
     });
 
+    void fetchSafetyCardsFromCloud().then((cloudCards) => {
+      if (cloudCards !== null) {
+        setSafetyCards(cloudCards);
+      }
+    });
+
     window.addEventListener('knowledge-hub-updated', loadData);
-    return () => window.removeEventListener('knowledge-hub-updated', loadData);
+    window.addEventListener('safety-cards-updated', loadCards);
+    return () => {
+      window.removeEventListener('knowledge-hub-updated', loadData);
+      window.removeEventListener('safety-cards-updated', loadCards);
+    };
   }, []);
 
   // Close filter modal on Escape key
@@ -97,26 +114,26 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
   // Unique card categories list
   const availableCardCategories = useMemo(() => {
     const categories = new Set<string>();
-    OFFICIAL_SAFETY_CARDS.forEach((card) => {
+    safetyCards.forEach((card) => {
       if (card.type) categories.add(card.type);
     });
     return Array.from(categories).sort((a, b) => a.localeCompare(b, 'hu'));
-  }, []);
+  }, [safetyCards]);
 
   // Card category counts map
   const cardCategoryCounts = useMemo(() => {
     const map = new Map<string, number>();
-    OFFICIAL_SAFETY_CARDS.forEach((card) => {
+    safetyCards.forEach((card) => {
       if (card.type) {
         map.set(card.type, (map.get(card.type) ?? 0) + 1);
       }
     });
     return map;
-  }, []);
+  }, [safetyCards]);
 
   // Filtered Cards list
   const filteredCards = useMemo(() => {
-    return OFFICIAL_SAFETY_CARDS.filter((card) => {
+    return safetyCards.filter((card) => {
       const matchesCategory =
         selectedCardCategories.length === 0 || selectedCardCategories.includes(card.type);
       const matchesAudience =
@@ -136,7 +153,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
       return matchesCategory && matchesAudience && matchesQuery;
     });
-  }, [selectedCardCategories, selectedCardAudiences, cardSearchQuery]);
+  }, [safetyCards, selectedCardCategories, selectedCardAudiences, cardSearchQuery]);
 
   const {
     currentPage: cardsPage,
@@ -242,7 +259,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
             <div className="flex items-center gap-3 shrink-0">
               <span className="text-xs bg-white/10 border border-white/20 text-white font-bold px-4 py-2.5 rounded-xl backdrop-blur-sm flex items-center gap-2">
-                <ShieldCheck size={16} className="text-accent" /> Hivatalos Kártyák: <strong className="text-accent">{OFFICIAL_SAFETY_CARDS.length} db</strong>
+                <ShieldCheck size={16} className="text-accent" /> Hivatalos Kártyák: <strong className="text-accent">{safetyCards.length} db</strong>
               </span>
             </div>
           </div>
@@ -277,7 +294,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
               }`}
             >
               <ShieldAlert size={18} className={activeTab === 'cards' ? 'text-accent' : 'text-amber-600'} />
-              <span>Hivatalos Munkavédelmi Kártyák ({OFFICIAL_SAFETY_CARDS.length})</span>
+              <span>Hivatalos Munkavédelmi Kártyák ({safetyCards.length})</span>
             </button>
 
             <button
