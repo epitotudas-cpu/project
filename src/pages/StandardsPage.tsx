@@ -27,6 +27,7 @@ import {
   ChevronDown,
   Construction,
   Scale,
+  Drill,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
@@ -225,7 +226,7 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
               Tudástár
             </button>
             <ChevronRight size={13} />
-            <span className="text-gray-200 font-medium">Szabályok, szabványok</span>
+            <span className="text-gray-200 font-medium">Szabályok és szabványok</span>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -252,11 +253,12 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
         ariaLabel="Tudástár navigáció"
         onNavigate={onNavigate}
         items={[
+          { label: 'Gépek', page: 'tool?view=gepek', icon: <Drill size={14} className="text-accent" />, active: false },
           { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', icon: <Construction size={14} className="text-accent" />, active: false },
-          { label: 'Fogalomtár & Szótár', page: 'glossary', icon: <BookOpen size={14} className="text-accent" />, active: false },
-          { label: 'Számítások & Kalkulátorok', page: 'calculations', icon: <Calculator size={14} className="text-accent" />, active: false },
+          { label: 'Fogalomtár', page: 'glossary', icon: <BookOpen size={14} className="text-accent" />, active: false },
+          { label: 'Kalkulátorok', page: 'calculations', icon: <Calculator size={14} className="text-accent" />, active: false },
           { label: 'Munkavédelem', page: 'safety', icon: <HardHat size={14} className="text-accent" />, active: false },
-          { label: 'Szabályok, szabványok', page: 'standards', icon: <Scale size={14} className="text-accent" />, active: true },
+          { label: 'Szabályok és szabványok', page: 'standards', icon: <Scale size={14} className="text-accent" />, active: true },
         ]}
       />
 

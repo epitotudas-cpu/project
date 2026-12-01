@@ -155,11 +155,11 @@ export default function MaterialsPage({ onNavigate }: MaterialsPageProps) {
         ariaLabel="Eszközök navigáció"
         onNavigate={onNavigate}
         items={[
-          { label: 'Eszközök & gépek enciklopédiája', page: 'tool', icon: <Wrench size={14} className="text-accent" />, active: false },
+          { label: 'Gép- és szerszámkatalógus', page: 'tool', icon: <Wrench size={14} className="text-accent" />, active: false },
           { label: 'Anyagok', page: 'materials', icon: <BrickWall size={14} className="text-accent" />, active: true },
           { label: 'Szoftverek', page: 'software', icon: <DraftingCompass size={14} className="text-accent" />, active: false },
-          { label: 'Eszközválasztó Modul', page: 'valaszto', icon: <Scale size={14} className="text-accent" />, active: false },
-          { label: 'Szakmai Könyvek', page: 'books', icon: <Library size={14} className="text-accent" />, active: false },
+          { label: 'Eszközválasztó', page: 'valaszto', icon: <Scale size={14} className="text-accent" />, active: false },
+          { label: 'Szakmai könyvek', page: 'books', icon: <Library size={14} className="text-accent" />, active: false },
         ]}
       />
 

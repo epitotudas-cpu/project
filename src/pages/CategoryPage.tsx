@@ -33,6 +33,7 @@ import {
   BookmarkCheck,
   Calculator,
   Construction,
+  Drill,
   BrickWall,
   PencilRuler,
   PaintRoller,
@@ -448,7 +449,9 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
                   Kivitelezési útmutatók
                 </button>
                 {selectedCategories.length === 1 && (() => {
-                  const catObj = categories.find((c) => c.id === selectedCategories[0]);
+                  const catObj = categories.find(
+                    (c) => c.id === selectedCategories[0] || c.slug === selectedCategories[0]
+                  );
                   return catObj ? (
                     <>
                       <ChevronRight size={13} />
@@ -498,19 +501,25 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
           selectedArticleType === 'utmutatok'
             ? [
                 {
+                  label: 'Gépek',
+                  page: 'tool?view=gepek',
+                  icon: <Drill size={14} className="text-accent" />,
+                  active: false,
+                },
+                {
                   label: 'Kivitelezési útmutatók',
                   page: 'category?type=utmutatok',
                   icon: <Construction size={14} className="text-accent" />,
                   active: true,
                 },
                 {
-                  label: 'Fogalomtár & Szótár',
+                  label: 'Fogalomtár',
                   page: 'glossary',
                   icon: <BookOpen size={14} className="text-accent" />,
                   active: false,
                 },
                 {
-                  label: 'Számítások & Kalkulátorok',
+                  label: 'Kalkulátorok',
                   page: 'calculations',
                   icon: <Calculator size={14} className="text-accent" />,
                   active: false,
@@ -522,7 +531,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
                   active: false,
                 },
                 {
-                  label: 'Szabályok, szabványok',
+                  label: 'Szabályok és szabványok',
                   page: 'standards',
                   icon: <Scale size={14} className="text-accent" />,
                   active: false,

@@ -28,6 +28,7 @@ import {
   ChevronDown,
   Construction,
   Scale,
+  Drill,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
@@ -253,11 +254,12 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
         ariaLabel="Tudástár navigáció"
         onNavigate={onNavigate}
         items={[
+          { label: 'Gépek', page: 'tool?view=gepek', icon: <Drill size={14} className="text-accent" />, active: false },
           { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', icon: <Construction size={14} className="text-accent" />, active: false },
-          { label: 'Fogalomtár & Szótár', page: 'glossary', icon: <BookOpen size={14} className="text-accent" />, active: false },
-          { label: 'Számítások & Kalkulátorok', page: 'calculations', icon: <Calculator size={14} className="text-accent" />, active: false },
+          { label: 'Fogalomtár', page: 'glossary', icon: <BookOpen size={14} className="text-accent" />, active: false },
+          { label: 'Kalkulátorok', page: 'calculations', icon: <Calculator size={14} className="text-accent" />, active: false },
           { label: 'Munkavédelem', page: 'safety', icon: <HardHat size={14} className="text-accent" />, active: true },
-          { label: 'Szabályok, szabványok', page: 'standards', icon: <Scale size={14} className="text-accent" />, active: false },
+          { label: 'Szabályok és szabványok', page: 'standards', icon: <Scale size={14} className="text-accent" />, active: false },
         ]}
       />
 

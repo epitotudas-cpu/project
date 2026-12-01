@@ -253,7 +253,7 @@ export default function BooksPage({ onNavigate }: BooksPageProps) {
               Eszközök
             </button>
             <ChevronRight size={13} />
-            <span className="text-gray-200 font-medium">Szakmai Könyvek</span>
+            <span className="text-gray-200 font-medium">Szakmai könyvek</span>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -275,7 +275,7 @@ export default function BooksPage({ onNavigate }: BooksPageProps) {
         onNavigate={onNavigate}
         items={[
           {
-            label: 'Eszközök & gépek enciklopédiája',
+            label: 'Gép- és szerszámkatalógus',
             page: 'tool',
             icon: <Wrench size={14} className="text-accent" />,
             active: false,
@@ -299,7 +299,7 @@ export default function BooksPage({ onNavigate }: BooksPageProps) {
             active: false,
           },
           {
-            label: 'Szakmai Könyvek',
+            label: 'Szakmai könyvek',
             page: 'books',
             icon: <Library size={14} className="text-accent" />,
             active: true,

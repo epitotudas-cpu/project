@@ -22,6 +22,7 @@ import {
   Construction,
   HardHat,
   Scale,
+  Drill,
   Sparkles,
   ExternalLink,
   Calendar,
@@ -700,19 +701,25 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
           isUtmutato
             ? [
                 {
+                  label: 'Gépek',
+                  page: 'tool?view=gepek',
+                  icon: <Drill size={14} className="text-accent" />,
+                  active: false,
+                },
+                {
                   label: 'Kivitelezési útmutatók',
                   page: 'category?type=utmutatok',
                   icon: <Construction size={14} className="text-accent" />,
                   active: true,
                 },
                 {
-                  label: 'Fogalomtár & Szótár',
+                  label: 'Fogalomtár',
                   page: 'glossary',
                   icon: <BookOpen size={14} className="text-accent" />,
                   active: false,
                 },
                 {
-                  label: 'Számítások & Kalkulátorok',
+                  label: 'Kalkulátorok',
                   page: 'calculations',
                   icon: <Calculator size={14} className="text-accent" />,
                   active: false,
@@ -724,7 +731,7 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
                   active: false,
                 },
                 {
-                  label: 'Szabályok, szabványok',
+                  label: 'Szabályok és szabványok',
                   page: 'standards',
                   icon: <Scale size={14} className="text-accent" />,
                   active: false,

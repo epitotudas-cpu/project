@@ -281,7 +281,7 @@ export default function ToolSelectorPage({ onNavigate }: ToolSelectorPageProps) 
         onNavigate={onNavigate}
         items={[
           {
-            label: 'Eszközök & gépek enciklopédiája',
+            label: 'Gép- és szerszámkatalógus',
             page: 'tool',
             icon: <Wrench size={14} className="text-accent" />,
             active: false,
@@ -305,7 +305,7 @@ export default function ToolSelectorPage({ onNavigate }: ToolSelectorPageProps) 
             active: true,
           },
           {
-            label: 'Szakmai Könyvek',
+            label: 'Szakmai könyvek',
             page: 'books',
             icon: <Library size={14} className="text-accent" />,
             active: false,
