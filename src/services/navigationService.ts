@@ -26,11 +26,12 @@ export const DEFAULT_NAV_ITEMS: MenuItem[] = [
   { id: 'sub-novelties', label: 'Újdonságok', page: 'category?type=ujdonsagok', parentId: 'nav-articles', isActive: true, displayOrder: 2 },
 
   // Tudástár Submenu
-  { id: 'sub-guides', label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', parentId: 'nav-tudastar', isActive: true, displayOrder: 1 },
-  { id: 'sub-glossary', label: 'Fogalomtár & Szótár', page: 'glossary', parentId: 'nav-tudastar', isActive: true, displayOrder: 2 },
-  { id: 'sub-calc', label: 'Számítások & Kalkulátorok', page: 'calculations', parentId: 'nav-tudastar', isActive: true, displayOrder: 3 },
-  { id: 'sub-safety', label: 'Munkavédelem', page: 'safety', parentId: 'nav-tudastar', isActive: true, displayOrder: 4 },
-  { id: 'sub-standards', label: 'Szabályok, szabványok', page: 'standards', parentId: 'nav-tudastar', isActive: true, displayOrder: 5 },
+  { id: 'sub-machines', label: 'Gépek', page: 'tool?view=gepek', parentId: 'nav-tudastar', isActive: true, displayOrder: 1 },
+  { id: 'sub-guides', label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', parentId: 'nav-tudastar', isActive: true, displayOrder: 2 },
+  { id: 'sub-glossary', label: 'Fogalomtár', page: 'glossary', parentId: 'nav-tudastar', isActive: true, displayOrder: 3 },
+  { id: 'sub-calc', label: 'Kalkulátorok', page: 'calculations', parentId: 'nav-tudastar', isActive: true, displayOrder: 4 },
+  { id: 'sub-safety', label: 'Munkavédelem', page: 'safety', parentId: 'nav-tudastar', isActive: true, displayOrder: 5 },
+  { id: 'sub-standards', label: 'Szabályok és szabványok', page: 'standards', parentId: 'nav-tudastar', isActive: true, displayOrder: 6 },
 
   // Tanulás Submenu
   { id: 'sub-learning-courses', label: 'Tananyagok', page: 'learning?tab=courses', parentId: 'nav-learning', isActive: true, displayOrder: 1 },
@@ -38,11 +39,11 @@ export const DEFAULT_NAV_ITEMS: MenuItem[] = [
   { id: 'sub-learning-flashcards', label: 'Tanulókártyák', page: 'learning?tab=flashcards', parentId: 'nav-learning', isActive: true, displayOrder: 3 },
 
   // Eszközök Submenu
-  { id: 'sub-tools-cat', label: 'Eszközök & gépek enciklopédiája', page: 'tool', parentId: 'nav-tool', isActive: true, displayOrder: 1 },
+  { id: 'sub-tools-cat', label: 'Gép- és szerszámkatalógus', page: 'tool', parentId: 'nav-tool', isActive: true, displayOrder: 1 },
   { id: 'sub-materials', label: 'Anyagok', page: 'materials', parentId: 'nav-tool', isActive: true, displayOrder: 2 },
   { id: 'sub-software', label: 'Szoftverek', page: 'software', parentId: 'nav-tool', isActive: true, displayOrder: 3 },
-  { id: 'sub-selector', label: 'Eszközválasztó Modul', page: 'valaszto', parentId: 'nav-tool', isActive: true, displayOrder: 4 },
-  { id: 'sub-books', label: 'Szakmai Könyvek', page: 'books', parentId: 'nav-tool', isActive: true, displayOrder: 5 },
+  { id: 'sub-selector', label: 'Eszközválasztó', page: 'valaszto', parentId: 'nav-tool', isActive: true, displayOrder: 4 },
+  { id: 'sub-books', label: 'Szakmai könyvek', page: 'books', parentId: 'nav-tool', isActive: true, displayOrder: 5 },
 
   // Pályák Submenu
   { id: 'sub-professions', label: 'Építőipari szakmák', page: 'paths', parentId: 'nav-paths', isActive: true, displayOrder: 1 },
@@ -103,6 +104,18 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
     );
   }
 
+  // Ensure 'sub-machines' exists under Tudástár ('nav-tudastar')
+  if (!cleanItems.some((i) => i.id === 'sub-machines')) {
+    cleanItems.push({
+      id: 'sub-machines',
+      label: 'Gépek',
+      page: 'tool?view=gepek',
+      parentId: 'nav-tudastar',
+      isActive: true,
+      displayOrder: 1,
+    });
+  }
+
   // Ensure 'sub-guides' exists under Tudástár ('nav-tudastar')
   const hasSubGuides = cleanItems.some((i) => i.id === 'sub-guides');
   if (!hasSubGuides) {
@@ -112,7 +125,7 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
       page: 'category?type=utmutatok',
       parentId: 'nav-tudastar',
       isActive: true,
-      displayOrder: 1,
+      displayOrder: 2,
     });
   }
 
@@ -121,7 +134,7 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
     cleanItems.push({ id: 'sub-safety', label: 'Munkavédelem', page: 'safety', parentId: 'nav-tudastar', isActive: true, displayOrder: 5 });
   }
   if (!cleanItems.some((i) => i.id === 'sub-standards')) {
-    cleanItems.push({ id: 'sub-standards', label: 'Szabályok, szabványok', page: 'standards', parentId: 'nav-tudastar', isActive: true, displayOrder: 6 });
+    cleanItems.push({ id: 'sub-standards', label: 'Szabályok és szabványok', page: 'standards', parentId: 'nav-tudastar', isActive: true, displayOrder: 6 });
   }
 
   // Ensure Eszközök Anyagok submenu exists
@@ -129,25 +142,26 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
     cleanItems.push({ id: 'sub-materials', label: 'Anyagok', page: 'materials', parentId: 'nav-tool', isActive: true, displayOrder: 2 });
   }
 
-  const itemMap: Record<string, { label: string; page: string; parentId?: string; displayOrder?: number }> = {
+  const itemMap: Record<string, { label: string; page: string; parentId?: string; displayOrder?: number; enforce?: boolean }> = {
     'nav-articles': { label: 'Cikkek', page: 'category?type=hirek', displayOrder: 2 },
     'nav-tudastar': { label: 'Tudástár', page: 'tudastar', displayOrder: 3 },
     'sub-professions': { label: 'Építőipari szakmák', page: 'paths', displayOrder: 1 },
     'sub-paths': { label: 'Tanulási Útvonalak & Karrierlépcsők', page: 'learning-paths', displayOrder: 2 },
     'sub-courses': { label: 'Képzések & Kurzusok', page: 'courses', displayOrder: 3 },
     'sub-careers': { label: 'Karrier & Állások', page: 'careers', displayOrder: 4 },
-    'sub-news': { label: 'Hírek', page: 'category?type=hirek', parentId: 'nav-articles', displayOrder: 1 },
-    'sub-novelties': { label: 'Újdonságok', page: 'category?type=ujdonsagok', parentId: 'nav-articles', displayOrder: 2 },
-    'sub-guides': { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', parentId: 'nav-tudastar', displayOrder: 1 },
-    'sub-glossary': { label: 'Fogalomtár & Szótár', page: 'glossary', parentId: 'nav-tudastar', displayOrder: 2 },
-    'sub-calc': { label: 'Számítások & Kalkulátorok', page: 'calculations', parentId: 'nav-tudastar', displayOrder: 3 },
-    'sub-safety': { label: 'Munkavédelem', page: 'safety', parentId: 'nav-tudastar', displayOrder: 4 },
-    'sub-standards': { label: 'Szabályok, szabványok', page: 'standards', parentId: 'nav-tudastar', displayOrder: 5 },
-    'sub-tools-cat': { label: 'Eszközök & gépek enciklopédiája', page: 'tool', parentId: 'nav-tool', displayOrder: 1 },
-    'sub-materials': { label: 'Anyagok', page: 'materials', parentId: 'nav-tool', displayOrder: 2 },
-    'sub-software': { label: 'Szoftverek', page: 'software', parentId: 'nav-tool', displayOrder: 3 },
-    'sub-selector': { label: 'Eszközválasztó Modul', page: 'valaszto', parentId: 'nav-tool', displayOrder: 4 },
-    'sub-books': { label: 'Szakmai Könyvek', page: 'books', parentId: 'nav-tool', displayOrder: 5 },
+    'sub-news': { label: 'Hírek', page: 'category?type=hirek', parentId: 'nav-articles', displayOrder: 1, enforce: true },
+    'sub-novelties': { label: 'Újdonságok', page: 'category?type=ujdonsagok', parentId: 'nav-articles', displayOrder: 2, enforce: true },
+    'sub-machines': { label: 'Gépek', page: 'tool?view=gepek', parentId: 'nav-tudastar', displayOrder: 1, enforce: true },
+    'sub-guides': { label: 'Kivitelezési útmutatók', page: 'category?type=utmutatok', parentId: 'nav-tudastar', displayOrder: 2, enforce: true },
+    'sub-glossary': { label: 'Fogalomtár', page: 'glossary', parentId: 'nav-tudastar', displayOrder: 3, enforce: true },
+    'sub-calc': { label: 'Kalkulátorok', page: 'calculations', parentId: 'nav-tudastar', displayOrder: 4, enforce: true },
+    'sub-safety': { label: 'Munkavédelem', page: 'safety', parentId: 'nav-tudastar', displayOrder: 5, enforce: true },
+    'sub-standards': { label: 'Szabályok és szabványok', page: 'standards', parentId: 'nav-tudastar', displayOrder: 6, enforce: true },
+    'sub-tools-cat': { label: 'Gép- és szerszámkatalógus', page: 'tool', parentId: 'nav-tool', displayOrder: 1, enforce: true },
+    'sub-materials': { label: 'Anyagok', page: 'materials', parentId: 'nav-tool', displayOrder: 2, enforce: true },
+    'sub-software': { label: 'Szoftverek', page: 'software', parentId: 'nav-tool', displayOrder: 3, enforce: true },
+    'sub-selector': { label: 'Eszközválasztó', page: 'valaszto', parentId: 'nav-tool', displayOrder: 4, enforce: true },
+    'sub-books': { label: 'Szakmai könyvek', page: 'books', parentId: 'nav-tool', displayOrder: 5, enforce: true },
   };
 
   let changed = cleanItems.length !== items.length;
@@ -158,14 +172,15 @@ function normalizeNavLabels(items: MenuItem[]): MenuItem[] {
       const hasValidPage = typeof item.page === 'string' && item.page.trim().length > 0;
       const hasValidParent = typeof item.parentId === 'string' && item.parentId.trim().length > 0;
       const hasValidOrder = typeof item.displayOrder === 'number' && Number.isFinite(item.displayOrder);
-      const enforceParent = item.id === 'sub-guides' && target.parentId !== undefined;
 
-      const needsLabel = !hasValidLabel;
-      const needsPage = !hasValidPage;
+      const needsLabel = !hasValidLabel || (target.enforce && item.label !== target.label);
+      const needsPage = !hasValidPage || (target.enforce && item.page !== target.page);
       const needsParent =
         target.parentId !== undefined &&
-        (!hasValidParent || (enforceParent && item.parentId !== target.parentId));
-      const needsOrder = target.displayOrder !== undefined && !hasValidOrder;
+        (!hasValidParent || (target.enforce && item.parentId !== target.parentId));
+      const needsOrder =
+        target.displayOrder !== undefined &&
+        (!hasValidOrder || (target.enforce && item.displayOrder !== target.displayOrder));
 
       if (needsLabel || needsPage || needsParent || needsOrder) {
         changed = true;
@@ -320,11 +335,12 @@ export function getStructuredNav(allItems: MenuItem[], includeInactive = false):
       'sub-novelties': 2,
     },
     'nav-tudastar': {
-      'sub-guides': 1,
-      'sub-glossary': 2,
-      'sub-calc': 3,
-      'sub-safety': 4,
-      'sub-standards': 5,
+      'sub-machines': 1,
+      'sub-guides': 2,
+      'sub-glossary': 3,
+      'sub-calc': 4,
+      'sub-safety': 5,
+      'sub-standards': 6,
     },
     'nav-tool': {
       'sub-tools-cat': 1,

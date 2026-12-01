@@ -374,14 +374,28 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       return targetTab === activeTab;
     }
 
-    // 3. Standalone Pages (Tudástár: glossary, calculations, books, safety, standards; Eszközök: tool, materials, software, valaszto; Pályák: paths, learning-paths, courses, careers)
+    // 3. Standalone Pages (Tudástár: tool?view=gepek, glossary, calculations, safety, standards; Eszközök: tool, materials, software, valaszto, books; Pályák: paths, learning-paths, courses, careers)
     const isPageMatch =
       pageState === subBasePage ||
       cleanPathname === subBasePage ||
       cleanHash === subBasePage;
 
+    if (subBasePage === 'tool') {
+      if (!isPageMatch) return false;
+      const targetView = subParams.get('view') === 'gepek' ? 'gepek' : 'catalog';
+      const fullSearchLoc = loc.search || (loc.hash.includes('?') ? '?' + loc.hash.split('?')[1] : '');
+      const currentView = new URLSearchParams(fullSearchLoc).get('view') === 'gepek' ? 'gepek' : 'catalog';
+      return targetView === currentView;
+    }
+
     return isPageMatch;
   }, [getActiveArticleType]);
+
+  const isMachinesKnowledgeRoute = useCallback((loc: { search: string; hash: string }) => {
+    const hash = loc.hash || '';
+    const fullSearch = loc.search || (hash.includes('?') ? '?' + hash.split('?')[1] : '');
+    return new URLSearchParams(fullSearch).get('view') === 'gepek';
+  }, []);
 
   const isNavItemActive = useCallback((itemPage: string, subItems?: Array<{ page: string }>) => {
     const mainItemPage = itemPage.split('?')[0].split('#')[0];
@@ -389,6 +403,9 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       if (mainItemPage === 'category') {
         const activeType = getActiveArticleType(currentPage, location);
         if (!activeType || activeType === 'utmutatok') return false;
+      }
+      if (mainItemPage === 'tool' && isMachinesKnowledgeRoute(location)) {
+        return false;
       }
       return true;
     }
@@ -401,6 +418,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
     if (
       ['tudastar', 'glossary'].includes(mainItemPage) &&
       (['glossary', 'calculations', 'safety', 'standards'].includes(currentPage) ||
+        (currentPage === 'tool' && isMachinesKnowledgeRoute(location)) ||
         ((currentPage === 'category' || currentPage === 'article') &&
           getActiveArticleType(currentPage, location) === 'utmutatok'))
     ) {
@@ -410,7 +428,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
     if (mainItemPage === 'paths' && ['courses', 'careers', 'learning-paths'].includes(currentPage)) return true;
     if (subItems?.some((sub) => isSubItemActive(sub.page, currentPage, location))) return true;
     return false;
-  }, [currentPage, location, getActiveArticleType, isSubItemActive]);
+  }, [currentPage, location, getActiveArticleType, isSubItemActive, isMachinesKnowledgeRoute]);
 
   useEffect(() => {
     if (mobileOpen) {

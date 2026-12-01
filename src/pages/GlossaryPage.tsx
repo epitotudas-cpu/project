@@ -19,6 +19,7 @@ import {
   Construction,
   HardHat,
   Scale,
+  Drill,
   X,
   Bookmark,
   BookmarkCheck,
@@ -455,7 +456,14 @@ export default function GlossaryPage({ onNavigate }: GlossaryPageProps) {
               <Home size={13} /> Főoldal
             </button>
             <ChevronRight size={13} />
-            <span className="text-gray-300 font-medium">Fogalmak</span>
+            <button
+              onClick={() => onNavigate('tudastar')}
+              className="hover:text-white transition-colors"
+            >
+              Tudástár
+            </button>
+            <ChevronRight size={13} />
+            <span className="text-gray-300 font-medium">Fogalomtár</span>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-end gap-6">
@@ -505,19 +513,25 @@ export default function GlossaryPage({ onNavigate }: GlossaryPageProps) {
         onNavigate={onNavigate}
         items={[
           {
+            label: 'Gépek',
+            page: 'tool?view=gepek',
+            icon: <Drill size={14} className="text-accent" />,
+            active: false,
+          },
+          {
             label: 'Kivitelezési útmutatók',
             page: 'category?type=utmutatok',
             icon: <Construction size={14} className="text-accent" />,
             active: false,
           },
           {
-            label: 'Fogalomtár & Szótár',
+            label: 'Fogalomtár',
             page: 'glossary',
             icon: <BookOpen size={14} className="text-accent" />,
             active: true,
           },
           {
-            label: 'Számítások & Kalkulátorok',
+            label: 'Kalkulátorok',
             page: 'calculations',
             icon: <Calculator size={14} className="text-accent" />,
             active: false,
@@ -529,7 +543,7 @@ export default function GlossaryPage({ onNavigate }: GlossaryPageProps) {
             active: false,
           },
           {
-            label: 'Szabályok, szabványok',
+            label: 'Szabályok és szabványok',
             page: 'standards',
             icon: <Scale size={14} className="text-accent" />,
             active: false,

@@ -561,7 +561,11 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
   const [selectedProfession, setSelectedProfession] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
+  const [viewMode, setViewMode] = useState<'catalog' | 'gepek'>(() =>
+    parseQueryParam('view') === 'gepek' ? 'gepek' : 'catalog'
+  );
   const [activeViewTab, setActiveViewTab] = useState<'catalog' | 'wizard' | 'brands'>('catalog');
+  const isMachinesKnowledgeView = viewMode === 'gepek';
   const [partnerAds, setPartnerAds] = useState<AdCampaign[]>([]);
   const [relatedArticles, setRelatedArticles] = useState<Article[]>([]);
   const [allPublishedArticles, setAllPublishedArticles] = useState<Article[]>([]);
@@ -622,9 +626,11 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
         metaKw.setAttribute('content', selectedTool.keywords.join(', '));
       }
     } else {
-      document.title = 'Építőipari Eszköz- és Gépismereti Enciklopédia | ÉpítőTudás';
+      document.title = isMachinesKnowledgeView
+        ? 'Építőipari Gépek & Gépismeret – Tudástár | ÉpítőTudás'
+        : 'Építőipari Eszköz- és Gépismereti Enciklopédia | ÉpítőTudás';
     }
-  }, [selectedTool]);
+  }, [selectedTool, isMachinesKnowledgeView]);
 
   // Load Targeted Partner Ads & Related Articles
   useEffect(() => {
@@ -642,12 +648,15 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
 
   // 1. Initial State from URL search params & hash
   useEffect(() => {
+    const view = parseQueryParam('view');
     const q = parseQueryParam('search');
     const cat = parseQueryParam('category');
     const sub = parseQueryParam('type');
     const prof = parseQueryParam('profession');
     const slug = parseQueryParam('slug');
 
+    setViewMode(view === 'gepek' ? 'gepek' : 'catalog');
+    if (view === 'gepek') setActiveViewTab('catalog');
     if (q !== null) setSearchQuery(q);
     if (cat !== null) setSelectedCategory(cat);
     if (sub !== null) setSelectedSubtype(sub);
@@ -656,7 +665,11 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     if (slug) {
       getToolBySlug(slug)
         .then((tool) => {
-          if (tool) setSelectedTool(tool);
+          if (tool && (view !== 'gepek' || tool.type === 'Gépek és kisgépek')) {
+            setSelectedTool(tool);
+          } else {
+            setSelectedTool(null);
+          }
         })
         .catch(() => {});
     }
@@ -666,6 +679,12 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
   useEffect(() => {
     const timer = setTimeout(() => {
       const params = new URLSearchParams(window.location.search);
+
+      if (viewMode === 'gepek') {
+        params.set('view', 'gepek');
+      } else {
+        params.delete('view');
+      }
 
       if (searchQuery.trim()) {
         params.set('search', searchQuery.trim());
@@ -704,11 +723,14 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     }, 250);
 
     return () => clearTimeout(timer);
-  }, [searchQuery, selectedCategory, selectedSubtype, selectedProfession, selectedTool]);
+  }, [searchQuery, selectedCategory, selectedSubtype, selectedProfession, selectedTool, viewMode]);
 
   // 3. Popstate & Hashchange event listener for browser Back/Forward navigation
   useEffect(() => {
     const handlePopState = () => {
+      const nextView = parseQueryParam('view') === 'gepek' ? 'gepek' : 'catalog';
+      setViewMode(nextView);
+      if (nextView === 'gepek') setActiveViewTab('catalog');
       setSearchQuery(parseQueryParam('search') || '');
       setSelectedCategory(parseQueryParam('category') || null);
       setSelectedSubtype(parseQueryParam('type') || null);
@@ -718,9 +740,15 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
       if (slug) {
         getToolBySlug(slug)
           .then((tool) => {
-            if (tool) setSelectedTool(tool);
+            if (tool && (nextView !== 'gepek' || tool.type === 'Gépek és kisgépek')) {
+              setSelectedTool(tool);
+            } else {
+              setSelectedTool(null);
+            }
           })
           .catch(() => {});
+      } else {
+        setSelectedTool(null);
       }
     };
 
@@ -734,20 +762,23 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
 
   // Filter tools with accent-insensitive multi-field search
   const filteredTools = useMemo(() => {
-    return filterTools(tools, {
+    const sourceTools = isMachinesKnowledgeView
+      ? tools.filter((t) => t.type === 'Gépek és kisgépek')
+      : tools;
+    return filterTools(sourceTools, {
       category: selectedCategory,
       subtype: selectedSubtype,
       profession: selectedProfession,
       search: searchQuery,
     });
-  }, [tools, selectedCategory, selectedSubtype, selectedProfession, searchQuery]);
+  }, [tools, isMachinesKnowledgeView, selectedCategory, selectedSubtype, selectedProfession, searchQuery]);
 
   const {
     currentPage,
     setCurrentPage,
     totalPages,
     paginatedItems: paginatedTools,
-  } = usePagination(filteredTools, 24, `${selectedCategory ?? ''}|${selectedSubtype ?? ''}|${selectedProfession ?? ''}|${searchQuery}`);
+  } = usePagination(filteredTools, 24, `${viewMode}|${selectedCategory ?? ''}|${selectedSubtype ?? ''}|${selectedProfession ?? ''}|${searchQuery}`);
 
   const hasActiveFilters = Boolean(
     searchQuery.trim() || selectedCategory || selectedSubtype || selectedProfession
@@ -801,94 +832,167 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
       {/* Hero Header */}
       <div className="relative bg-primary text-white border-b border-primary-700 py-10 px-4 sm:px-6 lg:px-8">
         <div className="max-w-[1440px] mx-auto space-y-4">
-          <div className="flex items-center gap-2 text-xs text-gray-300">
+          <div className="flex items-center gap-2 text-xs text-gray-300 flex-wrap">
             <button onClick={() => onNavigate('home')} className="flex items-center gap-1 hover:text-white transition-colors">
               <Home size={13} /> Főoldal
             </button>
             <ChevronRight size={13} />
-            <span className="text-accent font-bold">Eszközök & gépek enciklopédiája</span>
+            <button
+              onClick={() => onNavigate(isMachinesKnowledgeView ? 'tudastar' : 'tool')}
+              className="hover:text-white transition-colors"
+            >
+              {isMachinesKnowledgeView ? 'Tudástár' : 'Eszközök'}
+            </button>
+            <ChevronRight size={13} />
+            {selectedTool ? (
+              <>
+                <button
+                  onClick={() => setSelectedTool(null)}
+                  className="hover:text-white transition-colors"
+                >
+                  {isMachinesKnowledgeView ? 'Gépek' : 'Gép- és szerszámkatalógus'}
+                </button>
+                <ChevronRight size={13} />
+                <span className="text-accent font-bold">{selectedTool.name}</span>
+              </>
+            ) : (
+              <span className="text-accent font-bold">
+                {isMachinesKnowledgeView ? 'Gépek' : 'Gép- és szerszámkatalógus'}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center justify-between flex-wrap gap-4">
             <div className="space-y-1">
               <h1 className="text-2xl sm:text-3xl font-black text-white">
-                Építőipari Eszköz- és Gépismeret
+                {isMachinesKnowledgeView
+                  ? 'Építőipari Gépek & Gépismeret'
+                  : 'Építőipari Eszköz- és Gépismeret'}
               </h1>
               <p className="text-gray-300 text-xs sm:text-sm max-w-3xl leading-relaxed">
-                Szakmai leírások, működési elvek, felépítés, használati útmutatók, gyakori kivitelezési hibák és megbízható gyártók – az építőipari eszközök és gépek tudása egy helyen.
+                {isMachinesKnowledgeView
+                  ? 'Szakmai gépismereti tudástár: működési elvek, felépítés, használati útmutatók, munkavédelem és gyakori kivitelezési hibák.'
+                  : 'Szakmai leírások, működési elvek, felépítés, használati útmutatók, gyakori kivitelezési hibák és megbízható gyártók – az építőipari eszközök és gépek tudása egy helyen.'}
               </p>
             </div>
 
-            {/* Sub-view switcher tabs */}
-            <div className="flex items-center gap-2 bg-primary-900/60 p-1.5 rounded-2xl border border-primary-700/50 backdrop-blur-sm">
-              <button
-                onClick={() => {
-                  setActiveViewTab('catalog');
-                  setSelectedTool(null);
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeViewTab === 'catalog' && !selectedTool
-                    ? 'bg-accent text-primary-950 shadow-md'
-                    : 'text-gray-300 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <BookOpen size={14} /> Katalógus
-              </button>
-              <button
-                onClick={() => {
-                  setActiveViewTab('wizard');
-                  setSelectedTool(null);
-                }}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeViewTab === 'wizard'
-                    ? 'bg-accent text-primary-950 shadow-md'
-                    : 'text-gray-300 hover:text-white hover:bg-white/10'
-                }`}
-              >
-                <Sparkles size={14} /> Eszközválasztó Segéd
-              </button>
-            </div>
+            {/* Sub-view switcher tabs (Catalog mode only) */}
+            {!isMachinesKnowledgeView && (
+              <div className="flex items-center gap-2 bg-primary-900/60 p-1.5 rounded-2xl border border-primary-700/50 backdrop-blur-sm">
+                <button
+                  onClick={() => {
+                    setActiveViewTab('catalog');
+                    setSelectedTool(null);
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    activeViewTab === 'catalog' && !selectedTool
+                      ? 'bg-accent text-primary-950 shadow-md'
+                      : 'text-gray-300 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <BookOpen size={14} /> Katalógus
+                </button>
+                <button
+                  onClick={() => {
+                    setActiveViewTab('wizard');
+                    setSelectedTool(null);
+                  }}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    activeViewTab === 'wizard'
+                      ? 'bg-accent text-primary-950 shadow-md'
+                      : 'text-gray-300 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <Sparkles size={14} /> Eszközválasztó Segéd
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
       {/* Standardized Secondary Sub-navigation Bar */}
-      <SectionSubNav
-        ariaLabel="Eszközök navigáció"
-        onNavigate={onNavigate}
-        items={[
-          {
-            label: 'Eszközök & gépek enciklopédiája',
-            page: 'tool',
-            icon: <Wrench size={14} className="text-accent" />,
-            active: activeViewTab === 'catalog' && !selectedTool,
-          },
-          {
-            label: 'Anyagok',
-            page: 'materials',
-            icon: <BrickWall size={14} className="text-accent" />,
-            active: false,
-          },
-          {
-            label: 'Szoftverek',
-            page: 'software',
-            icon: <DraftingCompass size={14} className="text-accent" />,
-            active: false,
-          },
-          {
-            label: 'Eszközválasztó',
-            page: 'valaszto',
-            icon: <Scale size={14} className="text-accent" />,
-            active: activeViewTab === 'wizard',
-          },
-          {
-            label: 'Szakmai Könyvek',
-            page: 'books',
-            icon: <Library size={14} className="text-accent" />,
-            active: false,
-          },
-        ]}
-      />
+      {isMachinesKnowledgeView ? (
+        <SectionSubNav
+          ariaLabel="Tudástár navigáció"
+          onNavigate={onNavigate}
+          items={[
+            {
+              label: 'Gépek',
+              page: 'tool?view=gepek',
+              icon: <Drill size={14} className="text-accent" />,
+              active: true,
+            },
+            {
+              label: 'Kivitelezési útmutatók',
+              page: 'category?type=utmutatok',
+              icon: <Construction size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Fogalomtár',
+              page: 'glossary',
+              icon: <BookOpen size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Kalkulátorok',
+              page: 'calculations',
+              icon: <Calculator size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Munkavédelem',
+              page: 'safety',
+              icon: <HardHat size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Szabályok és szabványok',
+              page: 'standards',
+              icon: <Scale size={14} className="text-accent" />,
+              active: false,
+            },
+          ]}
+        />
+      ) : (
+        <SectionSubNav
+          ariaLabel="Eszközök navigáció"
+          onNavigate={onNavigate}
+          items={[
+            {
+              label: 'Gép- és szerszámkatalógus',
+              page: 'tool',
+              icon: <Wrench size={14} className="text-accent" />,
+              active: activeViewTab !== 'wizard',
+            },
+            {
+              label: 'Anyagok',
+              page: 'materials',
+              icon: <BrickWall size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Szoftverek',
+              page: 'software',
+              icon: <DraftingCompass size={14} className="text-accent" />,
+              active: false,
+            },
+            {
+              label: 'Eszközválasztó',
+              page: 'valaszto',
+              icon: <Scale size={14} className="text-accent" />,
+              active: activeViewTab === 'wizard',
+            },
+            {
+              label: 'Szakmai könyvek',
+              page: 'books',
+              icon: <Library size={14} className="text-accent" />,
+              active: false,
+            },
+          ]}
+        />
+      )}
 
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
         {/* VIEW 1: DETAILED TOOL ENCYCLOPEDIA VIEW */}
@@ -898,7 +1002,9 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
               onClick={() => setSelectedTool(null)}
               className="px-4 py-2 bg-white hover:bg-gray-100 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl transition-all flex items-center gap-2 shadow-xs"
             >
-              ← Vissza az Eszközök Katalógusához
+              {isMachinesKnowledgeView
+                ? '← Vissza a Gépek tudástárhoz'
+                : '← Vissza a Gép- és szerszámkatalógushoz'}
             </button>
 
             <div className="bg-white border border-gray-200 rounded-3xl p-6 sm:p-10 space-y-8 shadow-sm">
@@ -1129,7 +1235,7 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
                               <button
                                 onClick={() => {
                                   const safetyTool = tools.find((t) => t.slug === gear.toolSlug);
-                                  if (safetyTool) {
+                                  if (safetyTool && (!isMachinesKnowledgeView || safetyTool.type === 'Gépek és kisgépek')) {
                                     setSelectedTool(safetyTool);
                                     window.scrollTo({ top: 0, behavior: 'smooth' });
                                   } else {
@@ -1703,8 +1809,8 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
         ) : (
           /* VIEW 3: CATALOG & SEARCH VIEW */
           <div className="space-y-8">
-            {/* Active Partner Banners */}
-            <FeaturedPartnerOffers partnerAds={partnerAds} />
+            {/* Active Partner Banners (Catalog view only) */}
+            {!isMachinesKnowledgeView && <FeaturedPartnerOffers partnerAds={partnerAds} />}
 
             {/* Dedicated Search & Filter Hub Card Block */}
             <div id="eszkoz-kereso-block" className="bg-white border border-gray-200/90 rounded-3xl p-6 sm:p-8 space-y-4 shadow-sm hover:shadow-md transition-all">
@@ -1713,14 +1819,24 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
                   <span className="text-xs font-black bg-primary/10 text-primary border border-primary/20 px-3 py-1 rounded-full uppercase tracking-wider inline-flex items-center gap-1.5">
                     <Search size={13} /> Okos Kereső &amp; Szűrők
                   </span>
-                  <h3 className="text-lg font-black text-gray-900">Keresés az Eszköz &amp; Gép Enciklopédiában</h3>
+                  <h3 className="text-lg font-black text-gray-900">
+                    {isMachinesKnowledgeView
+                      ? 'Keresés a Gépismereti Tudástárban'
+                      : 'Keresés az Eszköz & Gép Enciklopédiában'}
+                  </h3>
                   <p className="text-xs text-gray-500">
                     Ékezetfüggetlen gépelés, szerszámnevek, márkák, szakmák és szinonimák valós idejű szűrése.
                   </p>
                 </div>
 
                 <div className="text-xs font-bold text-gray-600 bg-gray-50 border border-gray-200 px-3.5 py-1.5 rounded-2xl shrink-0 self-start sm:self-auto">
-                  Elérhető eszközök: <strong className="text-primary font-black">{tools.length} db</strong>
+                  {isMachinesKnowledgeView ? 'Elérhető gépek:' : 'Elérhető eszközök:'}{' '}
+                  <strong className="text-primary font-black">
+                    {isMachinesKnowledgeView
+                      ? tools.filter((t) => t.type === 'Gépek és kisgépek').length
+                      : tools.length}{' '}
+                    db
+                  </strong>
                 </div>
               </div>
 
@@ -1758,28 +1874,9 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
                   )}
                 </div>
 
-                {/* Category Dropdown Menu */}
+                {/* Category / Subtype Dropdown Menu */}
                 <div className="md:col-span-6 lg:col-span-5 flex items-center gap-2">
-                  <select
-                    value={selectedCategory || 'all'}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setSelectedCategory(val === 'all' ? null : val);
-                      setSelectedSubtype(null);
-                    }}
-                    className="w-full bg-gray-50 border-2 border-gray-200 focus:border-primary focus:bg-white text-gray-800 text-xs font-bold px-3.5 py-3.5 rounded-2xl focus:outline-none cursor-pointer transition-all"
-                    aria-label="Kategória kiválasztása"
-                  >
-                    <option value="all">Minden kategória (Összes)</option>
-                    {CATEGORIES_CONFIG.map((cat) => (
-                      <option key={cat.id} value={cat.id}>
-                        {cat.name}
-                      </option>
-                    ))}
-                  </select>
-
-                  {/* Subtype Dropdown Menu when category selected */}
-                  {activeCategoryConfig && activeCategoryConfig.subtypes.length > 0 && (
+                  {isMachinesKnowledgeView ? (
                     <select
                       value={selectedSubtype || 'all'}
                       onChange={(e) => {
@@ -1787,15 +1884,55 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
                         setSelectedSubtype(val === 'all' ? null : val);
                       }}
                       className="w-full bg-gray-50 border-2 border-gray-200 focus:border-primary focus:bg-white text-gray-800 text-xs font-bold px-3.5 py-3.5 rounded-2xl focus:outline-none cursor-pointer transition-all"
-                      aria-label="Típus kiválasztása"
+                      aria-label="Géptípus kiválasztása"
                     >
-                      <option value="all">Minden al-típus</option>
-                      {activeCategoryConfig.subtypes.map((sub) => (
+                      <option value="all">Minden géptípus (Összes)</option>
+                      {(CATEGORIES_CONFIG.find((c) => c.id === 'Gépek és kisgépek')?.subtypes || []).map((sub) => (
                         <option key={sub} value={sub}>
                           {sub}
                         </option>
                       ))}
                     </select>
+                  ) : (
+                    <>
+                      <select
+                        value={selectedCategory || 'all'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setSelectedCategory(val === 'all' ? null : val);
+                          setSelectedSubtype(null);
+                        }}
+                        className="w-full bg-gray-50 border-2 border-gray-200 focus:border-primary focus:bg-white text-gray-800 text-xs font-bold px-3.5 py-3.5 rounded-2xl focus:outline-none cursor-pointer transition-all"
+                        aria-label="Kategória kiválasztása"
+                      >
+                        <option value="all">Minden kategória (Összes)</option>
+                        {CATEGORIES_CONFIG.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </option>
+                        ))}
+                      </select>
+
+                      {/* Subtype Dropdown Menu when category selected */}
+                      {activeCategoryConfig && activeCategoryConfig.subtypes.length > 0 && (
+                        <select
+                          value={selectedSubtype || 'all'}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSelectedSubtype(val === 'all' ? null : val);
+                          }}
+                          className="w-full bg-gray-50 border-2 border-gray-200 focus:border-primary focus:bg-white text-gray-800 text-xs font-bold px-3.5 py-3.5 rounded-2xl focus:outline-none cursor-pointer transition-all"
+                          aria-label="Típus kiválasztása"
+                        >
+                          <option value="all">Minden al-típus</option>
+                          {activeCategoryConfig.subtypes.map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -1803,7 +1940,10 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
               {/* Quick Search Tag Chips */}
               <div className="flex flex-wrap items-center gap-2 pt-1 text-xs">
                 <span className="font-bold text-gray-400 text-[11px] uppercase tracking-wider mr-1">Gyakori keresések:</span>
-                {['Kalapács', 'Fúrókalapács', 'Bosch', 'Kőműves', 'Lézeres szintező', 'Sarokcsiszoló'].map((tag) => (
+                {(isMachinesKnowledgeView
+                  ? ['Fúrókalapács', 'Sarokcsiszoló', 'Betonkeverő', 'Bosch', 'Kompresszor']
+                  : ['Kalapács', 'Fúrókalapács', 'Bosch', 'Kőműves', 'Lézeres szintező', 'Sarokcsiszoló']
+                ).map((tag) => (
                   <button
                     key={tag}
                     onClick={() => setSearchQuery(tag)}
@@ -1815,8 +1955,8 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
               </div>
             </div>
 
-            {/* 6 Category Overview Cards Grid (When no specific category selected) */}
-            {!selectedCategory && !searchQuery && (
+            {/* 6 Category Overview Cards Grid (Catalog mode, when no specific category selected) */}
+            {!isMachinesKnowledgeView && !selectedCategory && !searchQuery && (
               <div className="space-y-4">
                 <h2 className="text-lg font-extrabold text-gray-900">Építőipari Eszköz Főkategóriák</h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

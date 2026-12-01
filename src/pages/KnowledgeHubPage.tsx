@@ -1,4 +1,4 @@
-import { BookOpen, Calculator, Library, ArrowRight, ChevronRight, HardHat, Construction, Scale } from 'lucide-react';
+import { BookOpen, Calculator, ArrowRight, ChevronRight, HardHat, Construction, Scale, Drill } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 
 interface KnowledgeHubPageProps {
@@ -20,16 +20,16 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
               Főoldal
             </button>
             <ChevronRight size={13} />
-            <span className="text-gray-200 font-medium">Tudástár Központ</span>
+            <span className="text-gray-200 font-medium">Tudástár</span>
           </div>
 
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2">
               <h1 className="text-3xl md:text-4xl font-extrabold text-white tracking-tight">
-                Építőipari Tudástár Központ
+                Építőipari Tudástár
               </h1>
               <p className="text-gray-300 text-sm md:text-base max-w-3xl leading-relaxed">
-                Gyakorlati útmutatók, munkavédelem, szabványok, fogalmak, számítások és szakkönyvek – minden fontos tudás egy helyen, érthetően és rendszerezve.
+                Gépismeret, kivitelezési útmutatók, fogalomtár, kalkulátorok, munkavédelem és szabványok – minden fontos tudás egy helyen, érthetően és rendszerezve.
               </p>
             </div>
 
@@ -52,19 +52,25 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
         onNavigate={onNavigate}
         items={[
           {
+            label: 'Gépek',
+            page: 'tool?view=gepek',
+            icon: <Drill size={14} className="text-accent" />,
+            active: activeSubTab === 'gepek',
+          },
+          {
             label: 'Kivitelezési útmutatók',
             page: 'category?type=utmutatok',
             icon: <Construction size={14} className="text-accent" />,
-            active: false,
+            active: activeSubTab === 'utmutatok',
           },
           {
-            label: 'Fogalomtár & Szótár',
+            label: 'Fogalomtár',
             page: 'glossary',
             icon: <BookOpen size={14} className="text-accent" />,
             active: activeSubTab === 'glossary',
           },
           {
-            label: 'Számítások & Kalkulátorok',
+            label: 'Kalkulátorok',
             page: 'calculations',
             icon: <Calculator size={14} className="text-accent" />,
             active: activeSubTab === 'calculations',
@@ -76,7 +82,7 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
             active: activeSubTab === 'safety',
           },
           {
-            label: 'Szabályok, szabványok',
+            label: 'Szabályok és szabványok',
             page: 'standards',
             icon: <Scale size={14} className="text-accent" />,
             active: activeSubTab === 'standards',
@@ -109,13 +115,13 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
             </div>
           </div>
 
-          {/* Card 2: Szabályok, szabványok */}
+          {/* Card 2: Szabályok és szabványok */}
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl w-fit">
                 <Scale size={24} />
               </div>
-              <h3 className="text-xl font-extrabold text-gray-900">Szabályok, szabványok</h3>
+              <h3 className="text-xl font-extrabold text-gray-900">Szabályok és szabványok</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
                 Építőipari szabványok (MSZ EN), jogszabályi előírások, szakmai összefoglalók és csatolt letölthető dokumentumok.
               </p>
@@ -130,13 +136,13 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
             </div>
           </div>
 
-          {/* Card 3: Fogalomtár & Zsargon Szótár */}
+          {/* Card 3: Fogalomtár */}
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="p-3 bg-blue-50 border border-blue-200 text-blue-800 rounded-xl w-fit">
                 <BookOpen size={24} />
               </div>
-              <h3 className="text-xl font-extrabold text-gray-900">Fogalomtár &amp; Szótár</h3>
+              <h3 className="text-xl font-extrabold text-gray-900">Fogalomtár</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
                 Építőipari kifejezések, műszaki szakszavak és építkezési zsargon magyarázata ábrákkal és szótárral.
               </p>
@@ -151,13 +157,13 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
             </div>
           </div>
 
-          {/* Card 4: Számítások & Kalkulátorok */}
+          {/* Card 4: Kalkulátorok */}
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
               <div className="p-3 bg-teal-50 border border-teal-200 text-teal-800 rounded-xl w-fit">
                 <Calculator size={24} />
               </div>
-              <h3 className="text-xl font-extrabold text-gray-900">Számítások &amp; Kalkulátorok</h3>
+              <h3 className="text-xl font-extrabold text-gray-900">Kalkulátorok</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
                 Anyagszükséglet számítások, rétegrendi hőszigetelés becslések, betonacél súlyméretezés és kalkulátorok.
               </p>
@@ -172,23 +178,44 @@ export default function KnowledgeHubPage({ onNavigate, activeSubTab }: Knowledge
             </div>
           </div>
 
-          {/* Card 5: Szakmai Könyvek */}
+          {/* Card 5: Gépek */}
           <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="p-3 bg-purple-50 border border-purple-200 text-purple-700 rounded-xl w-fit">
-                <Library size={24} />
+              <div className="p-3 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-xl w-fit">
+                <Drill size={24} />
               </div>
-              <h3 className="text-xl font-extrabold text-gray-900">Szakmai Könyvek &amp; Kiadványok</h3>
+              <h3 className="text-xl font-extrabold text-gray-900">Gépek</h3>
               <p className="text-gray-600 text-sm leading-relaxed">
-                Digitalizált építőipari tankönyvek, szabványismertetők, szakkönyvek és letölthető oktatási segédletek.
+                Építőipari gépek és kisgépek működési elvei, biztonságos használata, karbantartása és szakmai gépismeret.
               </p>
             </div>
             <div className="pt-2">
               <button
-                onClick={() => onNavigate('books')}
+                onClick={() => onNavigate('tool?view=gepek')}
                 className="inline-flex items-center gap-2 text-xs font-extrabold text-primary hover:underline"
               >
-                Szakmai Könyvtár Megtekintése <ArrowRight size={14} />
+                Gépismeret Megnyitása <ArrowRight size={14} />
+              </button>
+            </div>
+          </div>
+
+          {/* Card 6: Kivitelezési útmutatók */}
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm hover:shadow-md transition-all space-y-4 flex flex-col justify-between">
+            <div className="space-y-3">
+              <div className="p-3 bg-orange-50 border border-orange-200 text-orange-700 rounded-xl w-fit">
+                <Construction size={24} />
+              </div>
+              <h3 className="text-xl font-extrabold text-gray-900">Kivitelezési útmutatók</h3>
+              <p className="text-gray-600 text-sm leading-relaxed">
+                Lépésről lépésre felépített műszaki útmutatók, rétegrendek, anyagigények és ellenőrző listák.
+              </p>
+            </div>
+            <div className="pt-2">
+              <button
+                onClick={() => onNavigate('category?type=utmutatok')}
+                className="inline-flex items-center gap-2 text-xs font-extrabold text-primary hover:underline"
+              >
+                Útmutatók Böngészése <ArrowRight size={14} />
               </button>
             </div>
           </div>
