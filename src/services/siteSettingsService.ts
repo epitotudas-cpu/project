@@ -597,27 +597,6 @@ export async function fetchSiteSettingsFromCloud(): Promise<SiteSettings | null>
             },
           };
 
-          const localRaw = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY) || localStorage.getItem(BACKUP_STORAGE_KEY) : null;
-          if (localRaw) {
-            try {
-              const localParsed = JSON.parse(localRaw);
-              const localTime = localParsed.iconsUpdatedAt || 0;
-              const cloudTime = cloudSettings.iconsUpdatedAt || 0;
-
-              if (localTime > cloudTime) {
-                const { smtpSettings: _localSmtp, ...publicLocalSettings } = localParsed;
-                void _localSmtp;
-                void writeAppConfig('__SYSTEM_CONFIG_SITE_SETTINGS__', publicLocalSettings, {
-                  id: SUPABASE_SYSTEM_ID,
-                  slug: 'system-site-settings-config',
-                });
-                return localParsed;
-              }
-            } catch {
-              // Ignore malformed local settings backup
-            }
-          }
-
           if (typeof window !== 'undefined') {
             window.__GLOBAL_SITE_SETTINGS__ = cloudSettings;
             localStorage.setItem(STORAGE_KEY, JSON.stringify(cloudSettings));

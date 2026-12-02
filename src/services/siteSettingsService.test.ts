@@ -73,5 +73,63 @@ describe('siteSettingsService', () => {
     );
     vi.unstubAllGlobals();
   });
+
+  it('prefers cloud settings over newer localStorage timestamp without calling writeAppConfig and caches result', async () => {
+    vi.resetModules();
+
+    const localSnapshot = JSON.stringify({
+      siteTitle: 'Régi Helyi Portál',
+      iconsUpdatedAt: 9999999999999,
+    });
+    const cloudSnapshot = {
+      siteTitle: 'Aktuális Felhő Portál',
+      iconsUpdatedAt: 1000,
+    };
+
+    const setItemMock = vi.fn();
+    const getItemMock = vi.fn((key: string) =>
+      key === 'epitotudas_site_settings_v1' || key === 'epitotudas_site_settings_backup_v1'
+        ? localSnapshot
+        : null
+    );
+    const windowStub: Record<string, unknown> = {
+      dispatchEvent: vi.fn(),
+      localStorage: { getItem: getItemMock, setItem: setItemMock },
+      sessionStorage: { getItem: vi.fn().mockReturnValue(null), setItem: vi.fn() },
+    };
+
+    vi.stubGlobal('window', windowStub);
+    vi.stubGlobal('localStorage', { getItem: getItemMock, setItem: setItemMock });
+    readAppConfigMock.mockResolvedValue(cloudSnapshot);
+
+    try {
+      const { fetchSiteSettingsFromCloud } = await import('./siteSettingsService');
+
+      const firstResult = await fetchSiteSettingsFromCloud();
+      expect(firstResult).not.toBeNull();
+      expect(firstResult?.siteTitle).toBe('Aktuális Felhő Portál');
+      expect(firstResult?.iconsUpdatedAt).toBe(1000);
+      expect(writeAppConfigMock).not.toHaveBeenCalled();
+
+      expect(setItemMock).toHaveBeenCalledWith(
+        'epitotudas_site_settings_v1',
+        expect.stringContaining('"siteTitle":"Aktuális Felhő Portál"')
+      );
+      expect(setItemMock).toHaveBeenCalledWith(
+        'epitotudas_site_settings_backup_v1',
+        expect.stringContaining('"iconsUpdatedAt":1000')
+      );
+      expect(windowStub.__GLOBAL_SITE_SETTINGS__).toMatchObject({
+        siteTitle: 'Aktuális Felhő Portál',
+        iconsUpdatedAt: 1000,
+      });
+
+      const secondResult = await fetchSiteSettingsFromCloud();
+      expect(secondResult).toEqual(firstResult);
+      expect(readAppConfigMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
