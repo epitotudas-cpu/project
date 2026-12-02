@@ -1018,13 +1018,83 @@ export async function saveQuizAttempt(attempt: QuizAttempt): Promise<void> {
     console.warn('Hiba a teszt eredményeinek olvasásakor:', e);
   }
 
+  const isAuthenticated = Boolean(
+    attempt.user_id &&
+      attempt.user_id !== 'guest' &&
+      attempt.user_id !== 'anon_guest' &&
+      !attempt.user_id.startsWith('guest_')
+  );
+
+  if (isAuthenticated) {
+    const { data, error } = await supabase
+      .from('user_app_states' as never)
+      .select('value')
+      .eq('user_id', attempt.user_id)
+      .eq('state_key', 'quiz_attempts')
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    if (data !== null && data !== undefined) {
+      const rawCloud = (data as { value?: unknown }).value;
+      if (!Array.isArray(rawCloud)) {
+        throw new Error('Érvénytelen felhős kvízelőzmény formátum.');
+      }
+    }
+
+    const rawCloud = (data as { value?: unknown } | null)?.value;
+    const cloudList: unknown[] = data ? (rawCloud as unknown[]) : [];
+
+    for (const item of cloudList) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error('Sérült felhős kvízelőzmény rekord.');
+      }
+      const rec = item as Partial<QuizAttempt>;
+      if (typeof rec.id !== 'string' || rec.id.trim().length === 0) {
+        throw new Error('Hiányzó azonosítójú kvízelőzmény rekord.');
+      }
+    }
+
+    if (typeof attempt.id !== 'string' || attempt.id.trim().length === 0) {
+      throw new Error('Hiányzó azonosítójú kvízelőzmény rekord.');
+    }
+
+    const seen = new Set<string>([attempt.id]);
+    const merged: QuizAttempt[] = [attempt];
+    for (const item of cloudList as QuizAttempt[]) {
+      if (item.user_id === attempt.user_id && !seen.has(item.id)) {
+        seen.add(item.id);
+        merged.push(item);
+      }
+    }
+    for (const item of list as unknown[]) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error('Sérült helyi kvízelőzmény rekord.');
+      }
+      const rec = item as Partial<QuizAttempt>;
+      if (typeof rec.id !== 'string' || rec.id.trim().length === 0) {
+        throw new Error('Hiányzó azonosítójú helyi kvízelőzmény rekord.');
+      }
+      if (rec.user_id === attempt.user_id && !seen.has(rec.id)) {
+        seen.add(rec.id);
+        merged.push(rec as QuizAttempt);
+      }
+    }
+
+    await writeUserAppState(attempt.user_id, 'quiz_attempts', merged);
+
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(merged));
+    } catch (e) {
+      console.warn('Hiba a teszt eredményének helyi mentésekor:', e);
+    }
+    return;
+  }
+
   const alreadyExists = list.some((a) => a.id === attempt.id);
   const updated = alreadyExists ? list : [attempt, ...list];
-
-  if (attempt.user_id && attempt.user_id !== 'guest' && attempt.user_id !== 'anon_guest' && !attempt.user_id.startsWith('guest_')) {
-    const userAttempts = updated.filter((a) => a.user_id === attempt.user_id);
-    await writeUserAppState(attempt.user_id, 'quiz_attempts', userAttempts);
-  }
 
   if (!alreadyExists) {
     try {
@@ -1369,14 +1439,10 @@ export async function toggleChapterCompletion(
   const isAuthenticated = Boolean(userId && userId !== 'guest' && userId !== 'anon_guest' && !userId.startsWith('guest_'));
   let current = getCourseProgress(userId, courseId);
 
-  if (isAuthenticated && current.completed_chapter_ids.length === 0) {
-    try {
-      const cloudList = await fetchUserCourseProgressSupabase(userId, courseId);
-      if (cloudList.length > 0) {
-        current = cloudList[0];
-      }
-    } catch {
-      // fall through to local state if cloud fetch fails
+  if (isAuthenticated) {
+    const cloudList = await fetchUserCourseProgressSupabase(userId, courseId);
+    if (cloudList.length > 0) {
+      current = cloudList[0];
     }
   }
 

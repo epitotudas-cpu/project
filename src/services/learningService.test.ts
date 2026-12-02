@@ -51,7 +51,12 @@ import {
   addTermToFlashcards,
   updateFlashcardMastery,
   getFlashcardsLocal,
+  saveQuizAttempt,
+  getQuizAttempts,
+  toggleChapterCompletion,
+  getCourseProgress,
 } from './learningService';
+import type { QuizAttempt } from '../lib/supabase';
 
 describe('learningService', () => {
   beforeEach(() => {
@@ -247,5 +252,310 @@ describe('learningService', () => {
     expect(res.score).toBe(40);
     expect(res.passed).toBe(true);
     expect(res.results[0].correct_options).toEqual([1]);
+  });
+
+  describe('saveQuizAttempt cross-device & error-safety', () => {
+    const makeAttempt = (id: string, score: number, userId = 'user-1'): QuizAttempt => ({
+      id,
+      user_id: userId,
+      quiz_id: 'quiz-1',
+      score,
+      max_score: 100,
+      percentage: score,
+      passed: score >= 75,
+      user_answers: { q1: [0] },
+      completed_at: '2026-12-02T12:00:00Z',
+    });
+
+    const mockUserAppStatesRead = (result: { data: { value: unknown } | null; error: { message: string } | null }) => {
+      fromMock.mockImplementation((table: string) => {
+        if (table === 'user_app_states') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: vi.fn().mockResolvedValue(result),
+                }),
+              }),
+            }),
+          };
+        }
+        return {};
+      });
+    };
+
+    it('1. preserves existing cloud quiz attempts when localStorage is empty', async () => {
+      const cloudOld = makeAttempt('attempt-cloud-1', 80);
+      const newAttempt = makeAttempt('attempt-new-2', 95);
+      mockUserAppStatesRead({ data: { value: [cloudOld] }, error: null });
+
+      await saveQuizAttempt(newAttempt);
+
+      expect(writeUserAppStateMock).toHaveBeenCalledWith('user-1', 'quiz_attempts', [newAttempt, cloudOld]);
+      expect(getQuizAttempts('user-1').map((a) => a.id)).toEqual(['attempt-new-2', 'attempt-cloud-1']);
+    });
+
+    it('2. merges old localStorage and newer cloud attempts keeping all distinct IDs', async () => {
+      const localOld = makeAttempt('attempt-local-1', 60);
+      localStorage.setItem('epitotudas_learning_attempts_v1_user-1', JSON.stringify([localOld]));
+
+      const cloudNewer = makeAttempt('attempt-cloud-2', 85);
+      const newAttempt = makeAttempt('attempt-new-3', 100);
+      mockUserAppStatesRead({ data: { value: [cloudNewer, localOld] }, error: null });
+
+      await saveQuizAttempt(newAttempt);
+
+      expect(writeUserAppStateMock).toHaveBeenCalledWith('user-1', 'quiz_attempts', [
+        newAttempt,
+        cloudNewer,
+        localOld,
+      ]);
+      expect(getQuizAttempts('user-1').map((a) => a.id)).toEqual([
+        'attempt-new-3',
+        'attempt-cloud-2',
+        'attempt-local-1',
+      ]);
+    });
+
+    it('3. deduplicates matching IDs with priority: new attempt > cloud > local', async () => {
+      const localCopy = makeAttempt('shared-id', 50);
+      const localDup = makeAttempt('cloud-wins-id', 40);
+      localStorage.setItem('epitotudas_learning_attempts_v1_user-1', JSON.stringify([localCopy, localDup]));
+
+      const cloudCopy = makeAttempt('shared-id', 70);
+      const cloudNewer = makeAttempt('cloud-wins-id', 90);
+      mockUserAppStatesRead({ data: { value: [cloudCopy, cloudNewer] }, error: null });
+
+      const newAttempt = makeAttempt('shared-id', 100);
+      await saveQuizAttempt(newAttempt);
+
+      const saved = writeUserAppStateMock.mock.calls[0][2] as QuizAttempt[];
+      expect(saved).toHaveLength(2);
+      expect(saved[0]).toMatchObject({ id: 'shared-id', score: 100 });
+      expect(saved[1]).toMatchObject({ id: 'cloud-wins-id', score: 90 });
+    });
+
+    it('4. throws on cloud read error without writing to cloud or modifying localStorage', async () => {
+      const localOld = makeAttempt('attempt-local-1', 60);
+      const key = 'epitotudas_learning_attempts_v1_user-1';
+      localStorage.setItem(key, JSON.stringify([localOld]));
+      const beforeRaw = localStorage.getItem(key);
+
+      mockUserAppStatesRead({ data: null, error: { message: 'RLS/network error' } });
+
+      await expect(saveQuizAttempt(makeAttempt('attempt-new', 90))).rejects.toThrow('RLS/network error');
+      expect(writeUserAppStateMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toBe(beforeRaw);
+    });
+
+    it('9a. keeps guest quiz saving strictly in localStorage', async () => {
+      const guestAttempt = makeAttempt('guest-attempt-1', 88, 'anon_guest');
+      await saveQuizAttempt(guestAttempt);
+
+      expect(fromMock).not.toHaveBeenCalled();
+      expect(writeUserAppStateMock).not.toHaveBeenCalled();
+      expect(getQuizAttempts('anon_guest').map((a) => a.id)).toEqual(['guest-attempt-1']);
+    });
+
+    it('10. throws when existing cloud record has non-array value without writing or modifying localStorage', async () => {
+      const localOld = makeAttempt('attempt-local-1', 60);
+      const key = 'epitotudas_learning_attempts_v1_user-1';
+      localStorage.setItem(key, JSON.stringify([localOld]));
+      const beforeRaw = localStorage.getItem(key);
+
+      mockUserAppStatesRead({ data: { value: { unexpected: true } }, error: null });
+
+      await expect(saveQuizAttempt(makeAttempt('attempt-new', 95))).rejects.toThrow(
+        'Érvénytelen felhős kvízelőzmény formátum.'
+      );
+      expect(writeUserAppStateMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toBe(beforeRaw);
+
+      mockUserAppStatesRead({ data: { value: null }, error: null });
+
+      await expect(saveQuizAttempt(makeAttempt('attempt-new-2', 95))).rejects.toThrow(
+        'Érvénytelen felhős kvízelőzmény formátum.'
+      );
+      expect(writeUserAppStateMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toBe(beforeRaw);
+    });
+
+    it('11. throws when cloud array contains a record with missing or empty id without writing', async () => {
+      const localOld = makeAttempt('attempt-local-1', 60);
+      const key = 'epitotudas_learning_attempts_v1_user-1';
+      localStorage.setItem(key, JSON.stringify([localOld]));
+      const beforeRaw = localStorage.getItem(key);
+
+      mockUserAppStatesRead({
+        data: { value: [{ user_id: 'user-1', quiz_id: 'quiz-1', score: 80 }] },
+        error: null,
+      });
+
+      await expect(saveQuizAttempt(makeAttempt('attempt-new', 95))).rejects.toThrow(
+        'Hiányzó azonosítójú kvízelőzmény rekord.'
+      );
+      expect(writeUserAppStateMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toBe(beforeRaw);
+    });
+
+    it('12. excludes records belonging to another user_id from saved merged list', async () => {
+      const otherUserCloud = makeAttempt('attempt-other-user', 75, 'other-user');
+      const ownCloud = makeAttempt('attempt-own-cloud', 80, 'user-1');
+      mockUserAppStatesRead({ data: { value: [otherUserCloud, ownCloud] }, error: null });
+
+      const newAttempt = makeAttempt('attempt-new', 95, 'user-1');
+      await saveQuizAttempt(newAttempt);
+
+      const saved = writeUserAppStateMock.mock.calls[0][2] as QuizAttempt[];
+      expect(saved.map((a) => a.id)).toEqual(['attempt-new', 'attempt-own-cloud']);
+      expect(saved.some((a) => a.user_id === 'other-user')).toBe(false);
+    });
+  });
+
+  describe('toggleChapterCompletion cross-device & error-safety', () => {
+    const setupCourseProgressMock = (opts: {
+      cloudRows?: Array<Record<string, unknown>>;
+      readError?: { message: string } | null;
+      upsertMock?: ReturnType<typeof vi.fn>;
+    }) => {
+      const upsertMock = opts.upsertMock ?? vi.fn().mockResolvedValue({ error: null });
+      fromMock.mockImplementation((table: string) => {
+        if (table === 'user_course_progress') {
+          return {
+            select: () => ({
+              eq: () => ({
+                eq: vi.fn().mockResolvedValue({
+                  data: opts.readError ? null : (opts.cloudRows ?? []),
+                  error: opts.readError ?? null,
+                }),
+              }),
+            }),
+            upsert: upsertMock,
+          };
+        }
+        return {};
+      });
+      return upsertMock;
+    };
+
+    it('5. starts from fresher cloud state instead of stale localStorage (no stale union)', async () => {
+      localStorage.setItem(
+        'epitotudas_learning_progress_v1_user-1_course-1',
+        JSON.stringify({
+          id: 'prog-local',
+          user_id: 'user-1',
+          course_id: 'course-1',
+          completed_chapter_ids: ['ch-stale'],
+          progress_percent: 25,
+          status: 'in_progress',
+          last_accessed_at: '2026-12-01T10:00:00Z',
+        })
+      );
+
+      const upsertMock = setupCourseProgressMock({
+        cloudRows: [
+          {
+            id: 'prog-cloud',
+            user_id: 'user-1',
+            course_id: 'course-1',
+            completed_chapter_ids: ['ch-1', 'ch-2'],
+            progress_percent: 50,
+            status: 'in_progress',
+            last_accessed_at: '2026-12-02T10:00:00Z',
+          },
+        ],
+      });
+
+      const updated = await toggleChapterCompletion('user-1', 'course-1', 'ch-3', 4);
+
+      expect(updated.completed_chapter_ids).toEqual(['ch-1', 'ch-2', 'ch-3']);
+      expect(updated.progress_percent).toBe(75);
+      expect(upsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({ completed_chapter_ids: ['ch-1', 'ch-2', 'ch-3'], progress_percent: 75 }),
+        { onConflict: 'user_id,course_id' }
+      );
+      expect(getCourseProgress('user-1', 'course-1').completed_chapter_ids).toEqual(['ch-1', 'ch-2', 'ch-3']);
+    });
+
+    it('6. stops on cloud read error without calling upsert or modifying localStorage', async () => {
+      const key = 'epitotudas_learning_progress_v1_user-1_course-1';
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          id: 'prog-local',
+          user_id: 'user-1',
+          course_id: 'course-1',
+          completed_chapter_ids: ['ch-1'],
+          progress_percent: 25,
+          status: 'in_progress',
+          last_accessed_at: '2026-12-01T10:00:00Z',
+        })
+      );
+      const beforeRaw = localStorage.getItem(key);
+
+      const upsertMock = setupCourseProgressMock({ readError: { message: 'Cloud fetch failed' } });
+
+      await expect(toggleChapterCompletion('user-1', 'course-1', 'ch-2', 4)).rejects.toThrow('Cloud fetch failed');
+      expect(upsertMock).not.toHaveBeenCalled();
+      expect(localStorage.getItem(key)).toBe(beforeRaw);
+    });
+
+    it('7. unchecks a chapter while keeping other cloud-completed chapters', async () => {
+      const upsertMock = setupCourseProgressMock({
+        cloudRows: [
+          {
+            id: 'prog-cloud',
+            user_id: 'user-1',
+            course_id: 'course-1',
+            completed_chapter_ids: ['ch-1', 'ch-2'],
+            progress_percent: 50,
+            status: 'in_progress',
+            last_accessed_at: '2026-12-02T10:00:00Z',
+          },
+        ],
+      });
+
+      const updated = await toggleChapterCompletion('user-1', 'course-1', 'ch-2', 4);
+
+      expect(updated.completed_chapter_ids).toEqual(['ch-1']);
+      expect(updated.progress_percent).toBe(25);
+      expect(updated.status).toBe('in_progress');
+      expect(upsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({ completed_chapter_ids: ['ch-1'], progress_percent: 25 }),
+        { onConflict: 'user_id,course_id' }
+      );
+    });
+
+    it('8. starts from local state when no cloud course record exists yet', async () => {
+      localStorage.setItem(
+        'epitotudas_learning_progress_v1_user-1_course-1',
+        JSON.stringify({
+          id: 'prog-local',
+          user_id: 'user-1',
+          course_id: 'course-1',
+          completed_chapter_ids: ['ch-1'],
+          progress_percent: 25,
+          status: 'in_progress',
+          last_accessed_at: '2026-12-01T10:00:00Z',
+        })
+      );
+
+      const upsertMock = setupCourseProgressMock({ cloudRows: [] });
+
+      const updated = await toggleChapterCompletion('user-1', 'course-1', 'ch-2', 4);
+
+      expect(updated.completed_chapter_ids).toEqual(['ch-1', 'ch-2']);
+      expect(updated.progress_percent).toBe(50);
+      expect(upsertMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('9b. keeps guest chapter completion strictly in localStorage', async () => {
+      const updated = await toggleChapterCompletion('anon_guest', 'course-1', 'ch-1', 2);
+
+      expect(fromMock).not.toHaveBeenCalled();
+      expect(updated.completed_chapter_ids).toEqual(['ch-1']);
+      expect(updated.progress_percent).toBe(50);
+      expect(getCourseProgress('anon_guest', 'course-1').completed_chapter_ids).toEqual(['ch-1']);
+    });
   });
 });
