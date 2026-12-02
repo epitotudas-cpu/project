@@ -346,7 +346,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                   value={heroSearchQuery}
                   onChange={(e) => setHeroSearchQuery(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && heroSearchQuery.trim()) {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && heroSearchQuery.trim()) {
                       onNavigate('category?q=' + encodeURIComponent(heroSearchQuery.trim()));
                     }
                   }}
@@ -395,6 +395,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                       src={optimizeImageUrl(img.imageUrl, 550, 65)}
                       alt={img.altText || 'ÉpítőTudás vizuális elem'}
                       loading={isCurrent ? 'eager' : 'lazy'}
+                      fetchPriority={isCurrent ? 'high' : undefined}
                       decoding="async"
                       className={`absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-in-out ${isCurrent
                           ? 'opacity-100 scale-100 z-10'

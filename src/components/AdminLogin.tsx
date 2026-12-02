@@ -57,10 +57,11 @@ export default function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-sm font-semibold text-gray-300 mb-1.5">Email</label>
+            <label htmlFor="admin-login-email" className="block text-sm font-semibold text-gray-300 mb-1.5">Email</label>
             <div className="relative">
-              <Mail size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+              <Mail size={14} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
               <input
+                id="admin-login-email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -72,10 +73,11 @@ export default function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
           </div>
 
           <div>
-            <label className="block text-sm font-semibold text-gray-300 mb-1.5">Jelszó</label>
+            <label htmlFor="admin-login-password" className="block text-sm font-semibold text-gray-300 mb-1.5">Jelszó</label>
             <div className="relative">
-              <Lock size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+              <Lock size={14} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
               <input
+                id="admin-login-password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -88,7 +90,7 @@ export default function AdminLogin({ onLoginSuccess }: AdminLoginProps) {
 
           {error && (
             <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-              <AlertCircle size={14} className="text-red-400 flex-shrink-0 mt-0.5" />
+              <AlertCircle size={14} aria-hidden="true" className="text-red-400 flex-shrink-0 mt-0.5" />
               <p className="text-red-400 text-xs">{error}</p>
             </div>
           )}

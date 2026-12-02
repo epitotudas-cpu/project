@@ -156,10 +156,17 @@
 }
 
 /* Scrollbar styling for admin panels */
-.admin-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
-.admin-scroll::-webkit-scrollbar-track { background: transparent; }
-.admin-scroll::-webkit-scrollbar-thumb { background: #1E1E1E; border-radius: 4px; }
-.admin-scroll::-webkit-scrollbar-thumb:hover { background: #3c404b; }
+.admin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #1E1E1E transparent;
+}
+
+@supports not (scrollbar-color: auto) {
+  .admin-scroll::-webkit-scrollbar { width: 8px; height: 8px; }
+  .admin-scroll::-webkit-scrollbar-track { background: transparent; }
+  .admin-scroll::-webkit-scrollbar-thumb { background: #1E1E1E; border-radius: 4px; }
+  .admin-scroll::-webkit-scrollbar-thumb:hover { background: #3c404b; }
+}
 
 /* Responsive Layout Architecture & Container Rules */
 .page-container {

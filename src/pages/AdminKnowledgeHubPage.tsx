@@ -963,7 +963,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                         value={keywordInput}
                         onChange={(e) => setKeywordInput(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                             e.preventDefault();
                             handleAddKeyword();
                           }

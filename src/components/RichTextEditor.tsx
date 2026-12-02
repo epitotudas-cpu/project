@@ -304,7 +304,7 @@ export default function RichTextEditor({
                   setLinkError(null);
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     e.preventDefault();
                     handleApplyLink();
                   }

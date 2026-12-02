@@ -796,7 +796,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') {
                       setSearchOpen(false);
-                    } else if (e.key === 'Enter') {
+                    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                       if (searchResults?.articles?.length) {
                         const art = searchResults.articles[0];
                         onNavigate('article', { articleSlug: art.slug || art.id });

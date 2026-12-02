@@ -517,13 +517,15 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     Teljes név <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
                   <div className="relative">
-                    <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                    <User size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input
                       ref={fullNameRef}
                       id="register-fullname"
                       name="fullName"
                       type="text"
                       required
+                      aria-invalid={fieldErrors.fullName ? true : undefined}
+                      aria-describedby={fieldErrors.fullName ? 'register-fullname-error' : undefined}
                       value={fullName}
                       onChange={(e) => {
                         setFullName(e.target.value);
@@ -539,8 +541,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     />
                   </div>
                   {fieldErrors.fullName && (
-                    <p className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
-                      <AlertCircle size={13} className="shrink-0" />
+                    <p id="register-fullname-error" className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
+                      <AlertCircle size={13} aria-hidden="true" className="shrink-0" />
                       <span>{fieldErrors.fullName}</span>
                     </p>
                   )}
@@ -552,13 +554,15 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     Email-cím <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
                   <div className="relative">
-                    <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                    <Mail size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input
                       ref={emailRef}
                       id="register-email"
                       name="email"
                       type="email"
                       required
+                      aria-invalid={fieldErrors.email ? true : undefined}
+                      aria-describedby={fieldErrors.email ? 'register-email-error' : undefined}
                       value={email}
                       onChange={(e) => handleEmailChange(e.target.value)}
                       onBlur={handleEmailBlur}
@@ -572,8 +576,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     />
                   </div>
                   {fieldErrors.email && (
-                    <p className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
-                      <AlertCircle size={13} className="shrink-0" />
+                    <p id="register-email-error" className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
+                      <AlertCircle size={13} aria-hidden="true" className="shrink-0" />
                       <span>{fieldErrors.email}</span>
                     </p>
                   )}
@@ -585,13 +589,14 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     Jelszó <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
                   <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input
                       ref={passwordRef}
                       id="register-password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
                       required
+                      aria-invalid={fieldErrors.password ? true : undefined}
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
@@ -608,10 +613,11 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-pressed={showPassword}
                       aria-label={showPassword ? 'Jelszó elrejtése' : 'Jelszó megjelenítése'}
                       className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer"
                     >
-                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
                   </div>
                   {strength && (
@@ -630,13 +636,15 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     Jelszó megerősítése <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
                   <div className="relative">
-                    <Lock size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
                     <input
                       ref={confirmPasswordRef}
                       id="register-confirm-password"
                       name="confirmPassword"
                       type={showConfirm ? 'text' : 'password'}
                       required
+                      aria-invalid={fieldErrors.confirmPassword ? true : undefined}
+                      aria-describedby={fieldErrors.confirmPassword ? 'register-confirm-password-error' : undefined}
                       value={confirmPassword}
                       onChange={(e) => {
                         setConfirmPassword(e.target.value);
@@ -653,21 +661,22 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     <button
                       type="button"
                       onClick={() => setShowConfirm(!showConfirm)}
+                      aria-pressed={showConfirm}
                       aria-label={showConfirm ? 'Jelszó megerősítésének elrejtése' : 'Jelszó megerősítésének megjelenítése'}
                       className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer"
                     >
-                      {showConfirm ? <EyeOff size={16} /> : <Eye size={16} />}
+                      {showConfirm ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
                   </div>
                   {fieldErrors.confirmPassword ? (
-                    <p className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
-                      <AlertCircle size={13} className="shrink-0" />
+                    <p id="register-confirm-password-error" className="text-xs text-red-400 mt-1 font-medium flex items-center gap-1">
+                      <AlertCircle size={13} aria-hidden="true" className="shrink-0" />
                       <span>{fieldErrors.confirmPassword}</span>
                     </p>
                   ) : (
                     confirmPassword && password === confirmPassword && (
                       <p className="mt-1 text-xs text-emerald-400 font-semibold flex items-center gap-1">
-                        <CheckCircle size={12} /> A jelszavak egyeznek
+                        <CheckCircle size={12} aria-hidden="true" /> A jelszavak egyeznek
                       </p>
                     )
                   )}
@@ -676,7 +685,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                 {/* Error Banner */}
                 {error && (
                   <div role="alert" className="flex items-start gap-2.5 p-3.5 bg-red-950/60 border border-red-500/30 rounded-xl text-red-300">
-                    <AlertCircle size={16} className="flex-shrink-0 mt-0.5 text-red-400" />
+                    <AlertCircle size={16} aria-hidden="true" className="flex-shrink-0 mt-0.5 text-red-400" />
                     <p className="text-xs font-medium leading-relaxed">{error}</p>
                   </div>
                 )}

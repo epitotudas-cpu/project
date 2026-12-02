@@ -119,12 +119,13 @@ export default function ForgotPasswordPage({ onNavigate }: ForgotPasswordPagePro
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5">
+              <label htmlFor="forgot-email" className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5">
                 Email-cím
               </label>
               <div className="relative">
-                <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                <Mail size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
                 <input
+                  id="forgot-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -138,7 +139,7 @@ export default function ForgotPasswordPage({ onNavigate }: ForgotPasswordPagePro
 
             {error && (
               <div role="alert" className="flex items-start gap-2.5 p-3.5 bg-red-950/60 border border-red-500/30 rounded-xl text-red-300">
-                <AlertCircle size={16} className="flex-shrink-0 mt-0.5 text-red-400" />
+                <AlertCircle size={16} aria-hidden="true" className="flex-shrink-0 mt-0.5 text-red-400" />
                 <p className="text-xs font-medium leading-relaxed">{error}</p>
               </div>
             )}

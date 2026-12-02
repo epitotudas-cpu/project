@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
 interface ConfirmDialogProps {
@@ -23,6 +23,8 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
+  const titleId = useId();
+  const descId = useId();
 
   useEffect(() => {
     if (!open) setBusy(false);
@@ -53,11 +55,16 @@ export default function ConfirmDialog({
       onClick={() => !busy && onCancel()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
         className="bg-[#111] border border-[#1E1E1E] rounded-xl w-full max-w-sm p-6 animate-[popIn_160ms_ease-out]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
           <span
+            aria-hidden="true"
             className={`flex-shrink-0 mt-0.5 ${
               destructive ? 'text-red-400' : 'text-amber-400'
             }`}
@@ -65,8 +72,8 @@ export default function ConfirmDialog({
             <AlertTriangle size={20} />
           </span>
           <div className="flex-1 min-w-0">
-            <h2 className="text-base font-black text-white">{title}</h2>
-            <p className="text-sm text-gray-400 mt-1.5 leading-snug">{message}</p>
+            <h2 id={titleId} className="text-base font-black text-white">{title}</h2>
+            <p id={descId} className="text-sm text-gray-400 mt-1.5 leading-snug">{message}</p>
           </div>
         </div>
         <div className="flex items-center justify-end gap-3 mt-6">
