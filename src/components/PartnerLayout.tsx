@@ -133,7 +133,9 @@ export default function PartnerLayout({
 
   const role = profile?.role || 'partner';
   const isTeacher = memberRole === 'instructor' || profile?.role === 'teacher';
-  const isSchoolAdmin = Boolean(isSchoolCategory) && (memberRole === 'owner' || memberRole === 'admin');
+  const isSchoolAdmin =
+    Boolean(isSchoolCategory) &&
+    ['owner', 'admin', 'school_admin', 'partner_admin'].includes(memberRole || '');
 
   const sidebarTitle = isTeacher
     ? 'Tanár panel'

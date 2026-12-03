@@ -92,6 +92,7 @@ const QuizPlayerPage = lazy(() => import('./pages/QuizPlayerPage'));
 const LearningPathsPage = lazy(() => import('./pages/LearningPathsPage'));
 const AdminLearningPage = lazy(() => import('./pages/AdminLearningPage'));
 const PartnerLearningPage = lazy(() => import('./pages/PartnerLearningPage'));
+const PartnerTeamInvitationsPanel = lazy(() => import('./components/PartnerTeamInvitationsPanel'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const EmailVerificationPage = lazy(() => import('./pages/EmailVerificationPage'));
@@ -596,7 +597,9 @@ function PartnerPanelContent({ onNavigate }: { onNavigate: (page: string, params
   const isTeacher =
     memberRole === 'instructor' ||
     profile?.role === 'teacher';
-  const isSchoolAdmin = isSchoolCategory && (memberRole === 'owner' || memberRole === 'admin');
+  const isSchoolAdmin =
+    isSchoolCategory &&
+    ['owner', 'admin', 'school_admin', 'partner_admin'].includes(memberRole || '');
 
   if (loadingRole) {
     return (
@@ -855,6 +858,15 @@ function PartnerPanelContent({ onNavigate }: { onNavigate: (page: string, params
                 </div>
               </div>
             </div>
+
+            <Suspense fallback={<PageFallback />}>
+              <PartnerTeamInvitationsPanel
+                partnerId={effectivePartner.id}
+                partnerName={effectivePartner.name}
+                partnerCategory={effectivePartner.category}
+                memberRole={memberRole}
+              />
+            </Suspense>
 
             {isEditorOpen && (
               <Suspense fallback={<PageFallback />}>

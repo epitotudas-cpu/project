@@ -14,6 +14,7 @@ import {
   KeyRound,
   XCircle,
   Users,
+  UserPlus,
   Inbox,
   UserCheck,
   UserX,
@@ -433,6 +434,23 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
     if (partners.length > 0) {
       setInvitePartnerId(partners[0].id);
     }
+    setShowInviteModal(true);
+  }
+
+  function openInviteModalForPartner(partner: Partner) {
+    setInvitePartnerMode('existing');
+    setOrganizationName('');
+    setOrganizationCategory((partner.category as PartnerCategory) || 'ceg');
+    setContactName('');
+    setInviteEmail('');
+    setExpiresInDays(14);
+    setInviteError(null);
+    setInviteEmailError(null);
+    setEmailStatusNotice(null);
+    setCreatedInviteCode(null);
+    setCreatedTemplate(null);
+    setCopied(false);
+    setInvitePartnerId(partner.id);
     setShowInviteModal(true);
   }
 
@@ -1105,6 +1123,13 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
                         )}
                       </div>
                       <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => openInviteModalForPartner(partner)}
+                          className="p-1.5 text-gray-400 hover:text-emerald-400 hover:bg-emerald-400/10 rounded-lg transition-colors cursor-pointer"
+                          title="Tag meghívása"
+                        >
+                          <UserPlus size={15} />
+                        </button>
                         <button
                           onClick={() => handleTogglePartnerStatus(partner)}
                           className="p-1.5 text-gray-400 hover:text-blue-400 hover:bg-blue-400/10 rounded-lg transition-colors cursor-pointer"

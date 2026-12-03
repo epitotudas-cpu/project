@@ -162,4 +162,87 @@ describe('partnerInvitationService', () => {
       'A megadott meghívókód érvénytelen, lejárt vagy már felhasználták.'
     );
   });
+
+  it('passes existing partnerId and skips check_email_exists when allowExistingUser is true', async () => {
+    const existingPartnerId = '11111111-2222-3333-4444-555555555555';
+    rpcMock.mockImplementation((fnName: string) => {
+      if (fnName === 'create_partner_invitation') {
+        return Promise.resolve({
+          data: {
+            id: 'inv-existing-1',
+            partner_id: existingPartnerId,
+            email: 'tag@ceg.hu',
+            code: 'ET-INV-EXIST1',
+            status: 'active',
+            expires_at: '2026-12-17T00:00:00Z',
+            created_at: '2026-12-03T00:00:00Z',
+          },
+          error: null,
+        });
+      }
+      return Promise.resolve({ data: null, error: null });
+    });
+
+    const inv = await createInvitation({
+      partnerId: existingPartnerId,
+      organizationName: 'Meglévő Partner Kft.',
+      organizationCategory: 'ceg',
+      email: 'Tag@Ceg.hu',
+      allowExistingUser: true,
+    });
+
+    expect(fromMock).not.toHaveBeenCalledWith('profiles');
+    expect(rpcMock).toHaveBeenCalledWith('create_partner_invitation', {
+      p_partner_id: existingPartnerId,
+      p_email: 'tag@ceg.hu',
+      p_organization_name: 'Meglévő Partner Kft.',
+      p_organization_category: 'ceg',
+      p_expires_in_days: 14,
+    });
+    expect(inv.partner_id).toBe(existingPartnerId);
+    expect(inv.code).toBe('ET-INV-EXIST1');
+  });
+
+  it('rejects already registered email when allowExistingUser is false or omitted', async () => {
+    const ilike = vi.fn().mockResolvedValue({ count: 1, error: null });
+    const select = vi.fn().mockReturnValue({ ilike });
+    fromMock.mockImplementation((table: string) => {
+      if (table === 'profiles') {
+        return { select };
+      }
+      return {};
+    });
+
+    await expect(
+      createInvitation({
+        partnerId: '11111111-2222-3333-4444-555555555555',
+        email: 'letezo@felhasznalo.hu',
+      })
+    ).rejects.toThrow('Ez az e-mail-cím már regisztrálva van.');
+
+    expect(rpcMock).not.toHaveBeenCalledWith('create_partner_invitation', expect.anything());
+  });
+
+  it('propagates error when both create_partner_invitation RPC and direct insert fail', async () => {
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { message: 'Hozzáférés megtagadva' },
+    });
+
+    const single = vi.fn().mockResolvedValue({
+      data: null,
+      error: { message: 'new row violates row-level security policy' },
+    });
+    const select = vi.fn().mockReturnValue({ single });
+    const insert = vi.fn().mockReturnValue({ select });
+    fromMock.mockReturnValue({ insert });
+
+    await expect(
+      createInvitation({
+        partnerId: '11111111-2222-3333-4444-555555555555',
+        email: 'tiltott@ceg.hu',
+        allowExistingUser: true,
+      })
+    ).rejects.toThrow('new row violates row-level security policy');
+  });
 });

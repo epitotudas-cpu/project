@@ -333,6 +333,7 @@ export function PartnerSchoolProfilePage({ initialTab = 'profile', onNavigateVie
         email: inviteEmail.trim(),
         organizationName: partner.name,
         organizationCategory: 'iskola',
+        allowExistingUser: true,
       });
 
       // 2. Trigger invitation email sending
