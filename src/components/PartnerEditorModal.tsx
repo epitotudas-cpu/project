@@ -32,6 +32,8 @@ import {
 import { useToast } from './ToastProvider';
 import ConfirmDialog from './ConfirmDialog';
 import FormattedText from './FormattedText';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 import {
   getCategoryLabel,
   type ExtendedPartner,
@@ -243,21 +245,23 @@ function MarkdownEditorField({
     }, 0);
   };
 
+  const { cardHighlight, cardBorder, headerBg, inputBg, textColor, inputTextColor, mutedTextColor } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
+
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <label className="block text-xs font-bold text-gray-200">{label}</label>
-          {helpText && <p className="text-[11px] text-gray-400 mt-0.5">{helpText}</p>}
+          <label className="block text-xs font-bold" style={{ color: textColor }}>{label}</label>
+          {helpText && <p className="text-[11px] mt-0.5" style={{ color: mutedTextColor }}>{helpText}</p>}
         </div>
-        <div className="flex items-center bg-[#15181a] p-0.5 rounded-xl border border-gray-800">
+        <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex items-center p-0.5 rounded-xl border">
           <button
             type="button"
             onClick={() => setActiveTab('edit')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-              activeTab === 'edit'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-gray-400 hover:text-white'
+            style={activeTab === 'edit' ? { backgroundColor: cardHighlight, color: highlightTextColor } : { color: mutedTextColor }}
+            className={`et-focus-ring flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+              activeTab === 'edit' ? 'shadow-xs' : 'hover:opacity-85'
             }`}
           >
             <Edit3 size={12} /> Szerkesztés
@@ -265,10 +269,9 @@ function MarkdownEditorField({
           <button
             type="button"
             onClick={() => setActiveTab('preview')}
-            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-              activeTab === 'preview'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-gray-400 hover:text-white'
+            style={activeTab === 'preview' ? { backgroundColor: cardHighlight, color: highlightTextColor } : { color: mutedTextColor }}
+            className={`et-focus-ring flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+              activeTab === 'preview' ? 'shadow-xs' : 'hover:opacity-85'
             }`}
           >
             <Eye size={12} /> Előnézet
@@ -277,9 +280,9 @@ function MarkdownEditorField({
       </div>
 
       {activeTab === 'edit' ? (
-        <div className="border border-gray-700 focus-within:border-blue-500 rounded-xl overflow-hidden bg-[#1e2225] transition-colors shadow-inner">
+        <div style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }} className="border rounded-xl overflow-hidden transition-colors shadow-inner">
           {/* Format Toolbar */}
-          <div className="flex flex-wrap items-center gap-1 px-3 py-1.5 bg-[#191c1f] border-b border-gray-800 text-gray-300 select-none">
+          <div style={{ backgroundColor: headerBg, borderColor: cardBorder, color: mutedTextColor }} className="flex flex-wrap items-center gap-1 px-3 py-1.5 border-b select-none">
             <button
               type="button"
               onClick={() => applyFormat('bold')}
@@ -378,6 +381,19 @@ export default function PartnerEditorModal({
   isAdmin = false,
 }: PartnerEditorModalProps) {
   const toast = useToast();
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
   const [confirmRemoveLogoOpen, setConfirmRemoveLogoOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>('basic');
   const [saving, setSaving] = useState(false);
@@ -743,19 +759,28 @@ export default function PartnerEditorModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-hidden">
-      <div className="w-full max-w-[96vw] xl:max-w-7xl h-[95vh] bg-[#141719] text-white border border-gray-800 rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 md:p-6 overflow-hidden">
+      <div
+        style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
+        className="w-full max-w-[96vw] xl:max-w-7xl h-[95vh] border rounded-3xl shadow-2xl flex flex-col overflow-hidden"
+      >
         {/* Header Bar */}
-        <div className="p-4 sm:p-5 border-b border-gray-800 bg-[#1a1d20] flex items-center justify-between shrink-0">
+        <div
+          style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+          className="p-4 sm:p-5 border-b flex items-center justify-between shrink-0"
+        >
           <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-blue-500/10 border border-blue-500/20 rounded-xl text-blue-400">
+            <div
+              style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}40`, color: badgeTextColor }}
+              className="p-2.5 border rounded-xl"
+            >
               <Building2 size={24} />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <h2 className="text-base sm:text-lg font-bold flex items-center gap-2" style={{ color: textColor }}>
                 {partner ? `Partner Szerkesztése: ${partner.name}` : 'Új Szervezet / Partner Hozzáadása'}
               </h2>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs" style={{ color: mutedTextColor }}>
                 Részletes adatok, média, szakterületek és referenciák kezelése
               </p>
             </div>
@@ -767,14 +792,18 @@ export default function PartnerEditorModal({
                 href={`#partnerek/${partner.slug}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/20 text-gray-200 text-xs font-bold rounded-xl border border-white/10 transition-colors"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-focus-ring hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border hover:opacity-90 transition-colors"
               >
                 <Globe size={14} /> Előnézet <ExternalLink size={12} />
               </a>
             )}
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+              aria-label="Bezárás"
+              style={{ color: mutedTextColor }}
+              className="et-focus-ring p-2 hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
             >
               <X size={20} />
             </button>
@@ -784,7 +813,10 @@ export default function PartnerEditorModal({
         {/* Body Container (Left Nav + Right Form) */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden min-h-0">
           {/* Left Navigation Bar */}
-          <div className="w-full md:w-64 bg-[#181b1e] border-b md:border-b-0 md:border-r border-gray-800 p-2 sm:p-3 overflow-x-auto md:overflow-y-auto shrink-0 flex flex-row md:flex-col gap-1.5 scrollbar-none">
+          <div
+            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+            className="w-full md:w-64 border-b md:border-b-0 md:border-r p-2 sm:p-3 overflow-x-auto md:overflow-y-auto shrink-0 flex flex-row md:flex-col gap-1.5 scrollbar-none"
+          >
             {navTabs.map((t) => {
               const Icon = t.icon;
               const isActive = activeTab === t.id;
@@ -793,10 +825,13 @@ export default function PartnerEditorModal({
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
-                  className={`flex items-center gap-2 px-3 sm:px-3.5 py-2.5 sm:py-3 rounded-xl font-bold text-xs transition-all shrink-0 whitespace-nowrap md:whitespace-normal text-left ${
+                  style={
                     isActive
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-600/20'
-                      : 'text-gray-400 hover:text-white hover:bg-white/5'
+                      ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                      : { color: mutedTextColor }
+                  }
+                  className={`et-focus-ring flex items-center gap-2 px-3 sm:px-3.5 py-2.5 sm:py-3 rounded-xl font-bold text-xs transition-all shrink-0 whitespace-nowrap md:whitespace-normal text-left cursor-pointer ${
+                    isActive ? 'shadow-md' : 'hover:bg-white/5'
                   }`}
                 >
                   <Icon size={16} className="shrink-0" />
@@ -807,7 +842,7 @@ export default function PartnerEditorModal({
           </div>
 
           {/* Right Form Content Area */}
-          <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden bg-[#141719]">
+          <form onSubmit={handleSubmit} style={{ backgroundColor: cardBg }} className="flex-1 flex flex-col overflow-hidden">
             <div className="flex-1 p-3.5 sm:p-6 md:p-8 overflow-y-auto space-y-6">
               {/* TAB 1: ALAPADATOK */}
               {activeTab === 'basic' && (
@@ -1979,11 +2014,15 @@ export default function PartnerEditorModal({
             </div>
 
             {/* Bottom Actions Footer Bar */}
-            <div className="p-3.5 sm:p-5 border-t border-gray-800 bg-[#1a1d20] flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
+            <div
+              style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+              className="p-3.5 sm:p-5 border-t flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0"
+            >
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full sm:w-auto px-5 py-2.5 bg-gray-800 hover:bg-gray-700 text-gray-300 font-bold text-xs rounded-xl transition-colors cursor-pointer text-center"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border w-full sm:w-auto px-5 py-2.5 text-center"
               >
                 Bezárás
               </button>
@@ -2006,7 +2045,8 @@ export default function PartnerEditorModal({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="w-full sm:w-auto px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-500 text-white font-extrabold text-xs rounded-xl shadow-lg shadow-blue-600/20 transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="et-admin-btn-primary et-focus-ring w-full sm:w-auto px-5 sm:px-6 py-2.5 shadow-lg"
                 >
                   {saving ? (
                     <>

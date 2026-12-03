@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FileText,
   FolderTree,
@@ -17,10 +17,6 @@ import {
   ScrollText,
   LayoutGrid,
   Sparkles,
-  SlidersHorizontal,
-  ChevronDown,
-  RotateCcw,
-  Save,
 } from 'lucide-react';
 import * as articleService from '../services/articleService';
 import * as categoryService from '../services/categoryService';
@@ -32,13 +28,7 @@ import {
   useSiteSettings,
   adjustColorBrightness,
   getContrastTextColor,
-  DEFAULT_VISUAL_EFFECTS,
-  VISUAL_EFFECT_BOUNDS,
-  getSiteSettings,
-  getVisualEffectsCssVars,
   normalizeVisualEffects,
-  saveSiteSettings,
-  type VisualEffectsSettings,
 } from '../services/siteSettingsService';
 import type { AdminView } from '../components/AdminSidebar';
 
@@ -193,74 +183,7 @@ export default function AdminDashboard({ userEmail, onNavigateView }: AdminDashb
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
 
   const siteSettings = useSiteSettings();
-  const savedEffects = useMemo(
-    () => normalizeVisualEffects(siteSettings.visualEffects),
-    [siteSettings.visualEffects]
-  );
-  const [effectsOpen, setEffectsOpen] = useState(false);
-  const [draftEffects, setDraftEffects] = useState<VisualEffectsSettings>(() => savedEffects);
-  const [isDirtyEffects, setIsDirtyEffects] = useState(false);
-  const [savingEffects, setSavingEffects] = useState(false);
-  const [effectsSaveStatus, setEffectsSaveStatus] = useState<'idle' | 'saved' | 'error'>('idle');
-  const [effectsSaveError, setEffectsSaveError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isDirtyEffects) {
-      setDraftEffects(savedEffects);
-    }
-  }, [savedEffects, isDirtyEffects]);
-
-  const localEffectCssVars = useMemo(
-    () => getVisualEffectsCssVars(draftEffects) as CSSProperties,
-    [draftEffects]
-  );
-
-  const hasUnsavedEffects =
-    draftEffects.glassOpacity !== savedEffects.glassOpacity ||
-    draftEffects.glowIntensity !== savedEffects.glowIntensity ||
-    draftEffects.glassBlur !== savedEffects.glassBlur ||
-    draftEffects.shadowIntensity !== savedEffects.shadowIntensity ||
-    draftEffects.motionIntensity !== savedEffects.motionIntensity ||
-    draftEffects.motionSpeed !== savedEffects.motionSpeed;
-
-  function updateDraftEffect<K extends keyof VisualEffectsSettings>(key: K, value: number) {
-    setIsDirtyEffects(true);
-    setEffectsSaveStatus('idle');
-    setEffectsSaveError(null);
-    setDraftEffects((prev) => normalizeVisualEffects({ ...prev, [key]: value }));
-  }
-
-  function handleResetEffects() {
-    setIsDirtyEffects(true);
-    setEffectsSaveStatus('idle');
-    setEffectsSaveError(null);
-    setDraftEffects({ ...DEFAULT_VISUAL_EFFECTS });
-  }
-
-  async function handleSaveEffects() {
-    if (savingEffects) return;
-    setSavingEffects(true);
-    setEffectsSaveStatus('idle');
-    setEffectsSaveError(null);
-    try {
-      const latestSettings = getSiteSettings();
-      const normalized = normalizeVisualEffects(draftEffects);
-      await saveSiteSettings({
-        ...latestSettings,
-        visualEffects: normalized,
-      });
-      setDraftEffects(normalized);
-      setIsDirtyEffects(false);
-      setEffectsSaveStatus('saved');
-    } catch (err) {
-      setEffectsSaveStatus('error');
-      setEffectsSaveError(
-        err instanceof Error ? err.message : 'A vizuális effektbeállítások mentése sikertelen.'
-      );
-    } finally {
-      setSavingEffects(false);
-    }
-  }
+  const savedEffects = normalizeVisualEffects(siteSettings.visualEffects);
   const cardBg = normalizeHex6(siteSettings.adminCardBgColor, '#111111');
   const cardHighlight = normalizeHex6(siteSettings.adminCardHighlightColor, '#FFC400');
   const textColor = getContrastTextColor(cardBg);
@@ -324,7 +247,7 @@ export default function AdminDashboard({ userEmail, onNavigateView }: AdminDashb
   }, []);
 
   return (
-    <div style={localEffectCssVars} className="relative isolate space-y-6">
+    <div className="relative isolate space-y-6">
       {/* Ambient atmospheric backdrop so frosted glass cards blur real depth using existing theme tokens */}
       <div
         aria-hidden="true"
@@ -450,227 +373,6 @@ export default function AdminDashboard({ userEmail, onNavigateView }: AdminDashb
         </div>
       </section>
 
-      {/* Collapsible Visual Effects Control Panel (Strictly Local Live Preview Until Saved) */}
-      <section
-        aria-label="Vizuális effektek vezérlése"
-        style={{ borderColor: cardBorder, color: textColor }}
-        className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden"
-      >
-        <button
-          type="button"
-          onClick={() => setEffectsOpen((prev) => !prev)}
-          aria-expanded={effectsOpen}
-          className="et-focus-ring w-full px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 text-left cursor-pointer hover:opacity-95 transition-opacity"
-        >
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              style={{
-                backgroundColor: badgeBgColor,
-                color: badgeTextColor,
-                borderColor: `${cardHighlight}40`,
-              }}
-              className="p-2 rounded-xl border shrink-0"
-            >
-              <SlidersHorizontal size={16} />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold" style={{ color: textColor }}>
-                  Vizuális effektek
-                </span>
-                <span
-                  style={{
-                    color: badgeTextColor,
-                    backgroundColor: badgeBgColor,
-                    borderColor: `${cardHighlight}45`,
-                  }}
-                  className="px-2 py-0.5 rounded-full border text-[11px] font-bold"
-                >
-                  Élő előnézet
-                </span>
-                {hasUnsavedEffects && (
-                  <span
-                    style={{
-                      color: badgeTextColor,
-                      backgroundColor: innerCardBg,
-                      borderColor: `${cardHighlight}55`,
-                    }}
-                    className="px-2 py-0.5 rounded-full border text-[11px] font-semibold"
-                  >
-                    Mentetlen módosítás
-                  </span>
-                )}
-              </div>
-              <p className="text-xs mt-0.5" style={{ color: mutedTextColor }}>
-                Üvegfelület, ragyogás, elmosás, árnyék és animáció finomhangolása
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-semibold hidden sm:inline" style={{ color: mutedTextColor }}>
-              {effectsOpen ? 'Bezárás' : 'Testreszabás'}
-            </span>
-            <ChevronDown
-              size={16}
-              style={{ color: badgeTextColor }}
-              className={`transition-transform duration-200 ${effectsOpen ? 'rotate-180' : ''}`}
-            />
-          </div>
-        </button>
-
-        {effectsOpen && (
-          <div
-            style={{ borderColor: cardBorder }}
-            className="px-5 pb-5 pt-4 border-t space-y-5"
-          >
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {(
-                [
-                  {
-                    key: 'glassOpacity',
-                    label: 'Üvegfelületek áttetszősége',
-                    unit: '%',
-                    bounds: VISUAL_EFFECT_BOUNDS.glassOpacity,
-                  },
-                  {
-                    key: 'glowIntensity',
-                    label: 'Ragyogás intenzitása',
-                    unit: '%',
-                    bounds: VISUAL_EFFECT_BOUNDS.glowIntensity,
-                  },
-                  {
-                    key: 'glassBlur',
-                    label: 'Háttérelmosás (blur)',
-                    unit: ' px',
-                    bounds: VISUAL_EFFECT_BOUNDS.glassBlur,
-                  },
-                  {
-                    key: 'shadowIntensity',
-                    label: 'Árnyék intenzitása',
-                    unit: '%',
-                    bounds: VISUAL_EFFECT_BOUNDS.shadowIntensity,
-                  },
-                  {
-                    key: 'motionIntensity',
-                    label: 'Animáció intenzitása',
-                    unit: '%',
-                    bounds: VISUAL_EFFECT_BOUNDS.motionIntensity,
-                  },
-                  {
-                    key: 'motionSpeed',
-                    label: 'Animáció sebessége',
-                    unit: '×',
-                    bounds: VISUAL_EFFECT_BOUNDS.motionSpeed,
-                  },
-                ] as const
-              ).map(({ key, label, unit, bounds }) => {
-                const currentValue = draftEffects[key];
-                const formatted =
-                  key === 'motionSpeed' ? currentValue.toFixed(1) : String(currentValue);
-                return (
-                  <label
-                    key={key}
-                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
-                    className="p-3.5 rounded-2xl border space-y-2 block"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold" style={{ color: textColor }}>
-                        {label}
-                      </span>
-                      <span
-                        className="text-xs font-bold tabular-nums shrink-0"
-                        style={{ color: badgeTextColor }}
-                      >
-                        {formatted}
-                        {unit}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={bounds.min}
-                      max={bounds.max}
-                      step={bounds.step}
-                      value={currentValue}
-                      aria-label={label}
-                      onChange={(e) => updateDraftEffect(key, Number(e.target.value))}
-                      style={{ accentColor: cardHighlight }}
-                      className="et-focus-ring w-full cursor-pointer"
-                    />
-                  </label>
-                );
-              })}
-            </div>
-
-            {effectsSaveStatus === 'error' && effectsSaveError && (
-              <div
-                role="alert"
-                className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-2.5"
-              >
-                <AlertCircle
-                  size={16}
-                  className={`${isLightCard ? 'text-red-700' : 'text-red-400'} shrink-0`}
-                />
-                <span className={`${isLightCard ? 'text-red-700' : 'text-red-400'} text-xs font-medium`}>
-                  {effectsSaveError}
-                </span>
-              </div>
-            )}
-
-            {effectsSaveStatus === 'saved' && (
-              <div
-                role="status"
-                style={{
-                  backgroundColor: badgeBgColor,
-                  borderColor: `${cardHighlight}45`,
-                  color: badgeTextColor,
-                }}
-                className="p-3 rounded-xl border flex items-center gap-2 text-xs font-bold"
-              >
-                <CheckCircle2 size={15} />
-                <span>A vizuális effektbeállítások sikeresen elmentve.</span>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <p className="text-[11px]" style={{ color: mutedTextColor }}>
-                A csúszkák módosítása mentés előtt csak ezen az oldalon látható.
-              </p>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleResetEffects}
-                  disabled={savingEffects}
-                  style={{
-                    backgroundColor: innerCardBg,
-                    borderColor: cardBorder,
-                    color: textColor,
-                  }}
-                  className="et-focus-ring inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-50 transition-all"
-                >
-                  <RotateCcw size={14} />
-                  <span>Alaphelyzet</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSaveEffects}
-                  disabled={savingEffects}
-                  style={{
-                    backgroundColor: badgeBgColor,
-                    borderColor: `${cardHighlight}55`,
-                    color: badgeTextColor,
-                  }}
-                  className="et-focus-ring inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-60 disabled:cursor-wait transition-all"
-                >
-                  <Save size={14} />
-                  <span>{savingEffects ? 'Mentés...' : 'Mentés'}</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </section>
-
       {error && (
         <div
           role="alert"
@@ -749,8 +451,8 @@ export default function AdminDashboard({ userEmail, onNavigateView }: AdminDashb
                   <p className="text-3xl sm:text-4xl font-black tracking-tight tabular-nums" style={{ color: textColor }}>
                     <AnimatedStatNumber
                       value={value}
-                      motionSpeed={draftEffects.motionSpeed}
-                      motionIntensity={draftEffects.motionIntensity}
+                      motionSpeed={savedEffects.motionSpeed}
+                      motionIntensity={savedEffects.motionIntensity}
                     />
                   </p>
                 )}

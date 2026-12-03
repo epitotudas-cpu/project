@@ -9,6 +9,9 @@ import {
   type ModuleActionPermissions,
   type ConfigurableRole,
 } from '../services/permissionService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
 import { useToast } from '../components/ToastProvider';
 
 const ROLE_LABELS: Record<ConfigurableRole, string> = {
@@ -20,6 +23,17 @@ const ROLE_LABELS: Record<ConfigurableRole, string> = {
 
 export function AdminAccessControlPage() {
   const toast = useToast();
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    innerCardBg,
+    textColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
   const [selectedRole, setSelectedRole] = useState<ConfigurableRole>('editor');
   const [permissions, setPermissions] = useState<Record<string, ModuleActionPermissions>>(() =>
     getRoleModulePermissions(selectedRole)
@@ -98,127 +112,178 @@ export function AdminAccessControlPage() {
   const categories = Array.from(new Set(SYSTEM_MODULES.map((m) => m.category)));
 
   return (
-    <div className="space-y-8">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-slate-900 via-amber-950/40 to-slate-900 border border-amber-500/20 rounded-2xl p-6 md:p-8 shadow-xl">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-              Szerepkörök és Jogosultságok Kezelése
-            </h1>
-            <p className="text-slate-400 text-sm max-w-2xl">
-              Konfiguráld a Szerkesztői, Partneri, Iskolai és Tanári panelek hozzáférési mátrixát. Állítsd be modulonként a megtekintési, létrehozási, szerkesztési, publikálási és törlési jogosultságokat.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
+    <div className="space-y-6" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Szerepkörök és Jogosultságok Kezelése"
+        description="Konfiguráld a Szerkesztői, Partneri, Iskolai és Tanári panelek hozzáférési mátrixát. Állítsd be modulonként a megtekintési, létrehozási, szerkesztési, publikálási és törlési jogosultságokat."
+        icon={<Shield size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <>
             <button
+              type="button"
               onClick={handleReset}
-              className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-sm font-medium transition-colors border border-slate-700"
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
             >
               <RotateCcw className="w-4 h-4" />
-              Visszaállítás
+              <span>Visszaállítás</span>
             </button>
 
             <button
+              type="button"
               onClick={handleSave}
-              className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-semibold rounded-xl text-sm shadow-lg shadow-amber-500/20 transition-all hover:scale-[1.02]"
+              style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+              className="et-admin-btn-primary et-focus-ring px-5 py-2 shadow-md"
             >
               <Save className="w-4 h-4" />
-              Mentés
+              <span>Mentés</span>
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Role Selection Tabs */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-800 pb-4">
+      <div
+        style={{ borderColor: cardBorder }}
+        className="et-admin-glass et-dashboard-enter border rounded-2xl p-3 flex flex-wrap items-center gap-2.5"
+      >
         <button
+          type="button"
           onClick={() => handleRoleChange('editor')}
-          className={`flex items-center gap-3 px-5 py-3 rounded-xl font-semibold text-sm transition-all ${
+          style={
             selectedRole === 'editor'
-              ? 'bg-purple-500/15 border border-purple-500/40 text-purple-400 shadow-md'
-              : 'bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+              ? undefined
+              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }
+          }
+          className={`et-focus-ring flex items-center gap-2.5 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm border transition-all cursor-pointer ${
+            selectedRole === 'editor'
+              ? 'bg-purple-500/15 border-purple-500/40 text-purple-300 shadow-sm'
+              : 'hover:opacity-90'
           }`}
         >
-          <UserCheck className="w-5 h-5 text-purple-400" />
+          <UserCheck className="w-4 h-4 text-purple-400 shrink-0" />
           <span>Szerkesztő Szerepkör</span>
-          <span className="ml-1 text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">
+          <span
+            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+            className="text-[11px] px-2 py-0.5 rounded-full border"
+          >
             /szerkeszto
           </span>
         </button>
 
         <button
+          type="button"
           onClick={() => handleRoleChange('partner')}
-          className={`flex items-center gap-3 px-5 py-3 rounded-xl font-semibold text-sm transition-all ${
+          style={
             selectedRole === 'partner'
-              ? 'bg-blue-500/15 border border-blue-500/40 text-blue-400 shadow-md'
-              : 'bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+              ? undefined
+              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }
+          }
+          className={`et-focus-ring flex items-center gap-2.5 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm border transition-all cursor-pointer ${
+            selectedRole === 'partner'
+              ? 'bg-blue-500/15 border-blue-500/40 text-blue-300 shadow-sm'
+              : 'hover:opacity-90'
           }`}
         >
-          <Briefcase className="w-5 h-5 text-blue-400" />
+          <Briefcase className="w-4 h-4 text-blue-400 shrink-0" />
           <span>Partner Szerepkör</span>
-          <span className="ml-1 text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">
+          <span
+            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+            className="text-[11px] px-2 py-0.5 rounded-full border"
+          >
             /partner
           </span>
         </button>
 
         <button
+          type="button"
           onClick={() => handleRoleChange('school')}
-          className={`flex items-center gap-3 px-5 py-3 rounded-xl font-semibold text-sm transition-all ${
+          style={
             selectedRole === 'school'
-              ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 shadow-md'
-              : 'bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+              ? undefined
+              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }
+          }
+          className={`et-focus-ring flex items-center gap-2.5 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm border transition-all cursor-pointer ${
+            selectedRole === 'school'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 shadow-sm'
+              : 'hover:opacity-90'
           }`}
         >
-          <School className="w-5 h-5 text-emerald-400" />
+          <School className="w-4 h-4 text-emerald-400 shrink-0" />
           <span>Iskola Szerepkör</span>
-          <span className="ml-1 text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">
+          <span
+            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+            className="text-[11px] px-2 py-0.5 rounded-full border"
+          >
             /partner
           </span>
         </button>
 
         <button
+          type="button"
           onClick={() => handleRoleChange('teacher')}
-          className={`flex items-center gap-3 px-5 py-3 rounded-xl font-semibold text-sm transition-all ${
+          style={
             selectedRole === 'teacher'
-              ? 'bg-amber-500/15 border border-amber-500/40 text-amber-400 shadow-md'
-              : 'bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+              ? undefined
+              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }
+          }
+          className={`et-focus-ring flex items-center gap-2.5 px-4 py-2.5 rounded-xl font-semibold text-xs sm:text-sm border transition-all cursor-pointer ${
+            selectedRole === 'teacher'
+              ? 'bg-amber-500/15 border-amber-500/40 text-amber-300 shadow-sm'
+              : 'hover:opacity-90'
           }`}
         >
-          <GraduationCap className="w-5 h-5 text-amber-400" />
+          <GraduationCap className="w-4 h-4 text-amber-400 shrink-0" />
           <span>Tanár Szerepkör</span>
-          <span className="ml-1 text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full border border-slate-700">
+          <span
+            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+            className="text-[11px] px-2 py-0.5 rounded-full border"
+          >
             /teacher
           </span>
         </button>
       </div>
 
       {/* Categorized Modules List */}
-      <div className="space-y-8">
+      <div className="space-y-6">
         {categories.map((catName) => {
           const categoryModules = SYSTEM_MODULES.filter((m) => m.category === catName);
 
           return (
-            <div key={catName} className="bg-slate-900/80 border border-slate-800 rounded-2xl overflow-hidden shadow-lg">
+            <div
+              key={catName}
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden"
+            >
               {/* Category Header */}
-              <div className="bg-slate-800/50 px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Shield className="w-5 h-5 text-amber-400" />
-                  <h2 className="text-lg font-bold text-white">{catName}</h2>
+              <div
+                style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+                className="px-5 sm:px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Shield className="w-5 h-5" style={{ color: badgeTextColor }} />
+                  <h2 className="text-base sm:text-lg font-bold" style={{ color: textColor }}>
+                    {catName}
+                  </h2>
                 </div>
 
                 {!categoryModules.every((m) => m.isAdminOnly) && (
                   <div className="flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => handleBulkCategoryToggle(catName, true)}
-                      className="text-xs bg-emerald-950/60 hover:bg-emerald-900/80 text-emerald-400 border border-emerald-800/60 px-3 py-1.5 rounded-lg transition-colors"
+                      className="et-focus-ring text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer"
                     >
                       Kategória engedélyezése
                     </button>
                     <button
+                      type="button"
                       onClick={() => handleBulkCategoryToggle(catName, false)}
-                      className="text-xs bg-rose-950/60 hover:bg-rose-900/80 text-rose-400 border border-rose-800/60 px-3 py-1.5 rounded-lg transition-colors"
+                      className="et-focus-ring text-xs bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 px-3 py-1.5 rounded-xl font-semibold transition-colors cursor-pointer"
                     >
                       Kategória tiltása
                     </button>
@@ -227,22 +292,30 @@ export function AdminAccessControlPage() {
               </div>
 
               {/* Modules Table / Grid */}
-              <div className="divide-y divide-slate-800/60">
+              <div className="divide-y divide-white/5">
                 {categoryModules.map((mod) => {
                   if (mod.isAdminOnly) {
                     return (
-                      <div key={mod.id} className="p-6 bg-slate-950/40 opacity-75 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div
+                        key={mod.id}
+                        style={{ backgroundColor: innerCardBg }}
+                        className="p-5 sm:p-6 opacity-80 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      >
                         <div className="flex items-center gap-3">
-                          <Lock className="w-5 h-5 text-slate-500" />
+                          <Lock className="w-5 h-5" style={{ color: mutedTextColor }} />
                           <div>
-                            <span className="font-semibold text-slate-300">{mod.name}</span>
-                            <p className="text-xs text-slate-500">Rendszerigazgatási modul</p>
+                            <span className="font-semibold" style={{ color: textColor }}>
+                              {mod.name}
+                            </span>
+                            <p className="text-xs" style={{ color: mutedTextColor }}>
+                              Rendszerigazgatási modul
+                            </p>
                           </div>
                         </div>
 
-                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-950/40 border border-amber-800/50 text-amber-400 text-xs font-medium">
-                          <AlertTriangle className="w-4 h-4" />
-                          Kizárólag Adminisztrátor által kezelhető
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-medium self-start md:self-auto">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>Kizárólag Adminisztrátor által kezelhető</span>
                         </div>
                       </div>
                     );
@@ -267,14 +340,21 @@ export function AdminAccessControlPage() {
                   ];
 
                   return (
-                    <div key={mod.id} className="p-6 hover:bg-slate-800/30 transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div
+                      key={mod.id}
+                      className="p-5 sm:p-6 hover:bg-white/[0.025] transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+                    >
                       <div className="space-y-1 lg:w-1/3">
-                        <h3 className="font-semibold text-white text-base">{mod.name}</h3>
-                        <p className="text-xs text-slate-400 font-mono">Modul kulcs: {mod.id}</p>
+                        <h3 className="font-semibold text-sm sm:text-base" style={{ color: textColor }}>
+                          {mod.name}
+                        </h3>
+                        <p className="text-xs font-mono" style={{ color: mutedTextColor }}>
+                          Modul kulcs: {mod.id}
+                        </p>
                       </div>
 
                       {/* Action Toggles */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 lg:w-2/3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 lg:w-2/3">
                         {actions.map(({ key, label }) => {
                           const isChecked = currentModPerms[key];
                           return (
@@ -282,16 +362,25 @@ export function AdminAccessControlPage() {
                               key={key}
                               type="button"
                               onClick={() => handlePermissionToggle(mod.id, key)}
-                              className={`flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all ${
+                              style={
                                 isChecked
-                                  ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
-                                  : 'bg-slate-900 border-slate-800 text-slate-500 hover:border-slate-700 hover:text-slate-400'
-                              }`}
+                                  ? {
+                                      backgroundColor: badgeBgColor,
+                                      borderColor: `${cardHighlight}55`,
+                                      color: badgeTextColor,
+                                    }
+                                  : {
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                      color: mutedTextColor,
+                                    }
+                              }
+                              className="et-focus-ring flex items-center gap-2 p-2.5 rounded-xl border text-xs font-medium transition-all cursor-pointer hover:opacity-90"
                             >
                               {isChecked ? (
-                                <CheckSquare className="w-4 h-4 text-amber-400 shrink-0" />
+                                <CheckSquare className="w-4 h-4 shrink-0" style={{ color: badgeTextColor }} />
                               ) : (
-                                <Square className="w-4 h-4 text-slate-600 shrink-0" />
+                                <Square className="w-4 h-4 shrink-0 opacity-60" />
                               )}
                               <span className="truncate">{label}</span>
                             </button>
@@ -308,21 +397,26 @@ export function AdminAccessControlPage() {
       </div>
 
       {/* Save Bottom Bar */}
-      <div className="sticky bottom-6 bg-slate-900/90 border border-slate-800 p-4 rounded-2xl shadow-2xl backdrop-blur-md flex items-center justify-between">
-        <p className="text-xs text-slate-400">
+      <div
+        style={{ borderColor: cardBorder }}
+        className="et-admin-glass-hero sticky bottom-6 border p-4 rounded-2xl flex flex-wrap items-center justify-between gap-3"
+      >
+        <p className="text-xs" style={{ color: mutedTextColor }}>
           A beállított jogosultságok azonnal életbe lépnek a(z){' '}
-          <strong className="text-amber-400 font-semibold">
+          <strong className="font-bold" style={{ color: badgeTextColor }}>
             {ROLE_LABELS[selectedRole]}
           </strong>{' '}
           felhasználók számára.
         </p>
 
         <button
+          type="button"
           onClick={handleSave}
-          className="flex items-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold rounded-xl text-sm transition-all shadow-lg shadow-amber-500/20"
+          style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+          className="et-admin-btn-primary et-focus-ring px-5 py-2.5 shadow-md"
         >
           <Save className="w-4 h-4" />
-          Mentés Most
+          <span>Mentés Most</span>
         </button>
       </div>
     </div>

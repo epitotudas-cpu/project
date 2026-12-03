@@ -30,7 +30,9 @@ import {
   reorderAdPackages,
   type ManagedAdPackage,
 } from '../services/adPackageService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
+import AdminEmptyState from './admin/AdminEmptyState';
 import { useToast } from './ToastProvider';
 
 export function AdminAdPackagesManager() {
@@ -75,21 +77,27 @@ export function AdminAdPackagesManager() {
   const [formVisibility, setFormVisibility] = useState<'public' | 'admin_only'>('public');
   const [formStatus, setFormStatus] = useState<'active' | 'inactive' | 'archived'>('active');
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || siteSettings.adminAccentColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const labelStyle = { color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563' };
+  const labelStyle = { color: mutedTextColor };
   const labelClass = 'block text-xs font-bold mb-1';
   const fieldClass = 'w-full border rounded-xl px-3 py-2 text-sm focus:outline-none transition-colors';
 
@@ -301,10 +309,13 @@ export function AdminAdPackagesManager() {
   });
 
   return (
-    <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 md:p-8 space-y-6 shadow-xl relative">
+    <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-3xl p-6 md:p-8 space-y-6 relative">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-2xl font-bold text-xs flex items-center gap-2 animate-fadeIn">
+        <div
+          style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+          className="et-dashboard-enter fixed top-6 right-6 z-50 px-5 py-3 rounded-2xl shadow-2xl font-bold text-xs flex items-center gap-2"
+        >
           <CheckCircle2 size={18} />
           <span>{toastMessage}</span>
         </div>
@@ -313,16 +324,19 @@ export function AdminAdPackagesManager() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-5">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Package size={22} style={{ color: cardHighlight }} />
+          <div className="flex items-center gap-2 flex-wrap">
+            <Package size={22} style={{ color: badgeTextColor }} />
             <h2 style={{ color: textColor }} className="text-xl font-black tracking-tight">
               B2B Reklámcsomagok &amp; Árlista Kezelő
             </h2>
-            <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            <span
+              style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+              className="text-xs px-2.5 py-0.5 rounded-full font-bold border"
+            >
               {packages.length} csomag a rendszerben
             </span>
           </div>
-          <p className="text-xs text-gray-400">
+          <p className="text-xs" style={{ color: mutedTextColor }}>
             Dinamikusan kezelt partneri csomagok, árazás, időtartamok, B2B értékértékek és láthatóság.
           </p>
         </div>
@@ -330,15 +344,15 @@ export function AdminAdPackagesManager() {
         <button
           type="button"
           onClick={openCreateModal}
-          style={{ backgroundColor: cardHighlight, color: '#000000' }}
-          className="px-5 py-2.5 font-black text-xs rounded-xl shadow-md transition-all hover:opacity-90 flex items-center gap-2 cursor-pointer self-start md:self-auto"
+          style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+          className="et-admin-btn-primary et-focus-ring px-5 py-2.5 shadow-md self-start md:self-auto"
         >
-          <Plus size={16} /> Új Reklámcsomag Létrehozása
+          <Plus size={16} /> <span>Új Reklámcsomag Létrehozása</span>
         </button>
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-black/20 p-4 rounded-2xl border border-gray-800">
+      <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-2xl border">
         <div className="relative">
           <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
           <input
@@ -381,11 +395,17 @@ export function AdminAdPackagesManager() {
 
       {/* Package Cards List */}
       {loading ? (
-        <div className="p-8 text-center text-gray-400 text-xs font-medium">Reklámcsomagok betöltése...</div>
+        <div className="p-8 text-center text-xs font-medium" style={{ color: mutedTextColor }}>Reklámcsomagok betöltése...</div>
       ) : filteredPackages.length === 0 ? (
-        <div className="p-8 text-center border border-dashed border-gray-800 rounded-2xl text-gray-400 text-xs">
-          Nincs a szűrésnek megfelelő reklámcsomag a rendszerben.
-        </div>
+        <AdminEmptyState
+          icon={<Package size={22} />}
+          title="Nincs megjeleníthető reklámcsomag"
+          description="Nincs a szűrésnek megfelelő reklámcsomag a rendszerben."
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 items-stretch">
           {filteredPackages.map((pkg, idx) => {
@@ -394,8 +414,8 @@ export function AdminAdPackagesManager() {
             return (
               <div
                 key={pkg.id}
-                style={{ backgroundColor: inputBg, borderColor: pkg.is_featured ? cardHighlight : cardBorder }}
-                className={`p-6 rounded-3xl border flex flex-col justify-between space-y-5 transition-all shadow-lg relative group ${
+                style={{ borderColor: pkg.is_featured ? cardHighlight : cardBorder }}
+                className={`et-admin-glass et-admin-kpi-card p-6 rounded-3xl border flex flex-col justify-between space-y-5 relative group ${
                   pkg.status !== 'active' ? 'opacity-60' : ''
                 }`}
               >

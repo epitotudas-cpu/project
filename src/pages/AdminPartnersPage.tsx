@@ -64,7 +64,9 @@ import {
 } from '../services/partnerApplicationService';
 import { checkEmailExists } from '../services/userService';
 import { supabase, type Partner } from '../lib/supabase';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 import { copyTextToClipboard } from '../lib/clipboard';
@@ -681,79 +683,103 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
     }
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const pendingAppsCount = applications.filter((a) => a.status === 'pending').length;
 
   return (
-    <div className="space-y-4 sm:space-y-6 min-w-0 max-w-full overflow-x-hidden" style={{ color: textColor }}>
-      {/* Header */}
-      <div style={{ borderColor: cardBorder }} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4 sm:pb-6">
-        <div>
-          <h1 style={{ color: textColor }} className="text-xl sm:text-2xl font-bold flex items-center gap-2.5">
-            <Building2 style={{ color: cardHighlight }} size={24} className="shrink-0" />
-            <span>Partner és Iskola Szervezetek Kezelője</span>
-          </h1>
-          <p className="text-gray-400 text-xs sm:text-sm mt-1 leading-relaxed">
-            Gyártók, kereskedők, kivitelezők és oktatási intézmények, jelentkezések és biztonsági meghívók.
-          </p>
-        </div>
+    <div className="space-y-6 min-w-0 max-w-full overflow-x-hidden" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Partner és Iskola Szervezetek Kezelője"
+        description="Gyártók, kereskedők, kivitelezők és oktatási intézmények, jelentkezések és biztonsági meghívók."
+        icon={<Building2 size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => openCreateInviteModal()}
+              style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}55`, color: badgeTextColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm"
+            >
+              <Mail size={16} />
+              <span>Új Partner Meghívása</span>
+            </button>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-          <button
-            onClick={() => openCreateInviteModal()}
-            style={{ backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight, color: cardHighlight }}
-            className="flex items-center justify-center gap-2 border font-bold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl transition-colors shadow-sm cursor-pointer hover:bg-amber-400/30 text-xs sm:text-sm"
-          >
-            <Mail size={16} />
-            Új Partner Meghívása
-          </button>
-
-          <button
-            onClick={openCreateModal}
-            style={{ backgroundColor: cardHighlight, color: '#000000' }}
-            className="flex items-center justify-center gap-2 font-bold px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-xl transition-colors shadow-md cursor-pointer hover:opacity-90 text-xs sm:text-sm"
-          >
-            <Plus size={16} />
-            Szervezet Hozzáadása
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+              className="et-admin-btn-primary et-focus-ring px-3.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm shadow-md"
+            >
+              <Plus size={16} />
+              <span>Szervezet Hozzáadása</span>
+            </button>
+          </div>
+        }
+      />
 
       {/* Tabs / Filter Controls */}
       <div className="flex flex-col gap-3">
         {/* Main Tabs */}
-        <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded-xl border overflow-x-auto" style={{ borderColor: cardBorder }}>
+        <div
+          className="et-admin-glass et-dashboard-enter flex items-center gap-1.5 p-1.5 rounded-2xl border overflow-x-auto"
+          style={{ borderColor: cardBorder }}
+        >
           <button
+            type="button"
             onClick={() => setActiveTab('partners')}
-            className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'partners'
-              ? 'bg-amber-400 text-black shadow-md'
-              : 'text-gray-400 hover:text-white'
-              }`}
+            style={
+              activeTab === 'partners'
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                : { color: mutedTextColor }
+            }
+            className={`et-focus-ring px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+              activeTab === 'partners' ? 'shadow-sm' : 'hover:opacity-85'
+            }`}
           >
             Szervezetek ({partners.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('invitations')}
-            className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${activeTab === 'invitations'
-              ? 'bg-amber-400 text-black shadow-md'
-              : 'text-gray-400 hover:text-white'
-              }`}
+            style={
+              activeTab === 'invitations'
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                : { color: mutedTextColor }
+            }
+            className={`et-focus-ring px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap ${
+              activeTab === 'invitations' ? 'shadow-sm' : 'hover:opacity-85'
+            }`}
           >
             Meghívók ({invitations.length})
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('applications')}
-            className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 ${activeTab === 'applications'
-              ? 'bg-amber-400 text-black shadow-md'
-              : 'text-gray-400 hover:text-white'
-              }`}
+            style={
+              activeTab === 'applications'
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                : { color: mutedTextColor }
+            }
+            className={`et-focus-ring px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+              activeTab === 'applications' ? 'shadow-sm' : 'hover:opacity-85'
+            }`}
           >
             <Inbox size={14} />
             Jelentkezések
@@ -764,11 +790,16 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
             )}
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('offers')}
-            className={`px-3 sm:px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 ${activeTab === 'offers'
-                ? 'bg-amber-500 text-gray-900 shadow-sm'
-                : 'text-gray-400 hover:text-gray-200'
-              }`}
+            style={
+              activeTab === 'offers'
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                : { color: mutedTextColor }
+            }
+            className={`et-focus-ring px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+              activeTab === 'offers' ? 'shadow-sm' : 'hover:opacity-85'
+            }`}
           >
             <Tag size={14} /> Ajánlatok ({offers.length})
           </button>
@@ -943,8 +974,8 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
                   <div
                     id={`admin-partner-${partner.id}`}
                     key={partner.id}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-                    className="border rounded-2xl p-5 space-y-4 shadow-lg hover:border-amber-400/50 transition-all flex flex-col justify-between"
+                    style={{ borderColor: cardBorder }}
+                    className="et-admin-glass et-admin-kpi-card et-dashboard-enter border rounded-2xl p-5 space-y-4 flex flex-col justify-between"
                   >
                     <div className="space-y-3">
                       <div className="flex items-start justify-between gap-3">
@@ -1245,17 +1276,17 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
 
       {/* TAB 2: INVITATIONS LIST */}
       {activeTab === 'invitations' && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-2xl overflow-hidden shadow-xl">
-          <div className="p-4 border-b flex items-center justify-between" style={{ borderColor: cardBorder }}>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden">
+          <div className="p-4 border-b flex items-center justify-between" style={{ backgroundColor: headerBg, borderColor: cardBorder }}>
             <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
-              <KeyRound size={18} style={{ color: cardHighlight }} />
+              <KeyRound size={18} style={{ color: badgeTextColor }} />
               Aktív és Felhasznált Szervezeti Meghívók ({invitations.length})
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead style={{ backgroundColor: inputBg, color: textColor, borderColor: cardBorder }} className="border-b uppercase font-bold text-[10px] tracking-wider">
+          <div tabIndex={0} role="region" aria-label="Szervezeti meghívók táblázata" className="et-admin-table-wrap">
+            <table className="et-admin-table">
+              <thead style={{ backgroundColor: headerBg, color: mutedTextColor, borderColor: cardBorder }} className="border-b uppercase font-bold text-[10px] tracking-wider">
                 <tr>
                   <th className="p-3.5">Kód</th>
                   <th className="p-3.5">Szervezet</th>
@@ -1351,17 +1382,17 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
 
       {/* TAB 3: APPLICATIONS LIST */}
       {activeTab === 'applications' && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-2xl overflow-hidden shadow-xl">
-          <div className="p-4 border-b flex items-center justify-between" style={{ borderColor: cardBorder }}>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden">
+          <div className="p-4 border-b flex items-center justify-between" style={{ backgroundColor: headerBg, borderColor: cardBorder }}>
             <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
-              <Inbox size={18} style={{ color: cardHighlight }} />
+              <Inbox size={18} style={{ color: badgeTextColor }} />
               Beérkezett Partneri és Iskolai Jelentkezések ({applications.length})
             </h2>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead style={{ backgroundColor: inputBg, color: textColor, borderColor: cardBorder }} className="border-b uppercase font-bold text-[10px] tracking-wider">
+          <div tabIndex={0} role="region" aria-label="Jelentkezések táblázata" className="et-admin-table-wrap">
+            <table className="et-admin-table">
+              <thead style={{ backgroundColor: headerBg, color: mutedTextColor, borderColor: cardBorder }} className="border-b uppercase font-bold text-[10px] tracking-wider">
                 <tr>
                   <th className="p-3.5">Szervezet Neve</th>
                   <th className="p-3.5">Típus</th>
@@ -1943,7 +1974,10 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
 
       {/* COPIED NOTICE TOAST */}
       {codeCopiedNotice && (
-        <div className="fixed bottom-6 right-6 bg-amber-400 text-black font-extrabold px-4 py-3 rounded-2xl shadow-2xl z-50 flex items-center gap-2 text-xs animate-bounce">
+        <div
+          style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+          className="et-dashboard-enter fixed bottom-6 right-6 font-extrabold px-4 py-3 rounded-2xl shadow-2xl z-50 flex items-center gap-2 text-xs"
+        >
           <CheckCircle2 size={16} />
           <span>{codeCopiedNotice}</span>
         </div>

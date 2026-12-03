@@ -581,7 +581,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   }
 
   return (
-    <div style={{ color: textColor }} className="min-h-screen p-4 md:p-8 space-y-8 pb-24">
+    <div style={{ color: textColor }} className="space-y-6 pb-20">
       {savedSuccess && (
         <div className="p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-2xl flex items-center gap-3 animate-fade-in text-sm font-bold shadow-lg">
           <CheckCircle2 size={20} />
@@ -624,38 +624,38 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
           {/* KPI Summary Cards Grid (7 Real-time Calculated Metrics) */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3.5">
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Aktív kampányok</span>
               <span className="text-xl font-black text-emerald-400 block">{kpiStats.activeCampaigns}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Aktív hirdetők</span>
               <span className="text-xl font-black text-blue-400 block">{kpiStats.activeAdvertisers}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Futó kreatívok</span>
               <span className="text-xl font-black text-purple-400 block">{kpiStats.activeCreatives}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Lejáró kampányok</span>
               <span className="text-xl font-black text-amber-400 block">{kpiStats.expiringCampaigns}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Megjelenések</span>
-              <span className="text-xl font-black text-white block">{kpiStats.totalImpressions.toLocaleString('hu-HU')}</span>
+              <span className="text-xl font-black block" style={{ color: textColor }}>{kpiStats.totalImpressions.toLocaleString('hu-HU')}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Kattintások</span>
-              <span className="text-xl font-black text-white block">{kpiStats.totalClicks.toLocaleString('hu-HU')}</span>
+              <span className="text-xl font-black block" style={{ color: textColor }}>{kpiStats.totalClicks.toLocaleString('hu-HU')}</span>
             </div>
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-1 shadow-md col-span-2 sm:col-span-1">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 rounded-2xl border space-y-1 col-span-2 sm:col-span-1">
               <span className="text-[11px] font-bold text-gray-400 block truncate">Átlagos CTR</span>
               <span className="text-xl font-black" style={{ color: cardHighlight }}>{kpiStats.averageCtr}%</span>
             </div>
           </div>
 
           {/* Search Bar */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-5 rounded-3xl border shadow-xl space-y-4 w-full min-w-0">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-4 rounded-2xl border space-y-4 w-full min-w-0">
             <div className="relative w-full">
               <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -664,7 +664,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Keresés a reklámos modulok és kampányok között..."
                 style={fieldStyle}
-                className="w-full border rounded-2xl pl-11 pr-10 py-3 text-xs md:text-sm font-semibold focus:outline-none focus:border-accent transition-all"
+                className="et-admin-input w-full pl-11 pr-10 py-3 text-xs md:text-sm font-semibold"
               />
               {searchQuery && (
                 <button
@@ -686,8 +686,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <div
                     key={card.key}
                     onClick={() => setActiveTab(card.key)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                    className="group relative p-6 rounded-3xl border flex flex-col justify-between h-full space-y-5 hover:-translate-y-1 hover:shadow-2xl transition-all duration-200 cursor-pointer overflow-hidden"
+                    style={{ borderColor: cardBorder, color: textColor }}
+                    className="et-admin-glass et-admin-kpi-card et-dashboard-enter group relative p-6 rounded-3xl border flex flex-col justify-between h-full space-y-5 cursor-pointer overflow-hidden"
                   >
                     <div className="space-y-3.5">
                       <div
@@ -971,7 +971,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       {activeTab !== 'overview' && (
         <div className="space-y-6 animate-fadeIn min-w-0 w-full">
           {/* Section Header Bar */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="sticky top-0 z-30 p-5 md:p-6 rounded-3xl border shadow-xl space-y-4 min-w-0 w-full backdrop-blur-md">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero sticky top-0 z-30 p-5 md:p-6 rounded-3xl border space-y-4 min-w-0 w-full">
             {/* LEVEL 1: Back button & Action buttons */}
             <div className="flex items-center justify-between gap-4 w-full">
               <button
@@ -1050,8 +1050,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 </button>
               </div>
 
-              <div className="overflow-x-auto admin-scroll">
-                <table className="w-full text-left text-xs">
+              <div tabIndex={0} role="region" aria-label="Kampányok táblázata" className="et-admin-table-wrap admin-scroll">
+                <table className="et-admin-table">
                   <thead className="border-b border-white/10 text-gray-400 uppercase text-[10px]">
                     <tr>
                       <th className="p-3">Kampány &amp; Hirdető</th>
@@ -1261,8 +1261,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <Plus size={14} /> Új Szerződés Hozzáadása
                 </button>
               </div>
-              <div className="overflow-x-auto admin-scroll">
-                <table className="w-full text-left text-xs">
+              <div tabIndex={0} role="region" aria-label="Szerződések táblázata" className="et-admin-table-wrap admin-scroll">
+                <table className="et-admin-table">
                   <thead className="border-b border-white/10 text-gray-400 uppercase text-[10px]">
                     <tr>
                       <th className="p-3">Szerződés Szám</th>
@@ -1340,8 +1340,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <Plus size={14} /> Új Fizetési Tétel / Számla
                 </button>
               </div>
-              <div className="overflow-x-auto admin-scroll">
-                <table className="w-full text-left text-xs">
+              <div tabIndex={0} role="region" aria-label="Fizetések táblázata" className="et-admin-table-wrap admin-scroll">
+                <table className="et-admin-table">
                   <thead className="border-b border-white/10 text-gray-400 uppercase text-[10px]">
                     <tr>
                       <th className="p-3">Számlaszám</th>

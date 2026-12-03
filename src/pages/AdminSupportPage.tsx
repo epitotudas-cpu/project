@@ -8,6 +8,10 @@ import {
   type SupportThread,
   type SupportMessage,
 } from '../services/supportService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import { useToast } from '../components/ToastProvider';
 
 const STATUS_BADGES: Record<SupportThread['status'], { label: string; className: string }> = {
@@ -18,6 +22,19 @@ const STATUS_BADGES: Record<SupportThread['status'], { label: string; className:
 
 export default function AdminSupportPage() {
   const toast = useToast();
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
   const [threads, setThreads] = useState<SupportThread[]>([]);
   const [selectedThread, setSelectedThread] = useState<SupportThread | null>(null);
   const [messages, setMessages] = useState<SupportMessage[]>([]);
@@ -101,52 +118,64 @@ export default function AdminSupportPage() {
   const visibleThreads = threads.filter((t) => filterStatus === 'all' || t.status === filterStatus);
 
   return (
-    <div className="space-y-6 text-white">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black flex items-center gap-2.5">
-            <MessageSquare className="w-6 h-6 text-amber-400" />
-            Editor Support Megkeresések
-          </h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Beérkező szerkesztői üzenetek cikkekhez kapcsolva. Válaszadáskor az Editor automatikus értesítést kap.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={filterStatus}
-            onChange={(e) => setFilterStatus(e.target.value as 'all' | SupportThread['status'])}
-            className="bg-gray-900 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white"
-          >
-            <option value="all">Minden státusz ({threads.length})</option>
-            <option value="open">Nyitott ({threads.filter((t) => t.status === 'open').length})</option>
-            <option value="answered">Megválaszolva ({threads.filter((t) => t.status === 'answered').length})</option>
-            <option value="closed">Lezárva ({threads.filter((t) => t.status === 'closed').length})</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => void loadThreads()}
-            className="p-2 bg-gray-900 hover:bg-gray-800 border border-gray-700 rounded-xl text-gray-300"
-            title="Frissítés"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-      </div>
+    <div className="space-y-6" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Editor Support Megkeresések"
+        description="Beérkező szerkesztői üzenetek cikkekhez kapcsolva. Válaszadáskor az Editor automatikus értesítést kap."
+        icon={<MessageSquare size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Megkeresés státusz szűrő"
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value as 'all' | SupportThread['status'])}
+              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+              className="et-admin-input px-3 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <option value="all">Minden státusz ({threads.length})</option>
+              <option value="open">Nyitott ({threads.filter((t) => t.status === 'open').length})</option>
+              <option value="answered">Megválaszolva ({threads.filter((t) => t.status === 'answered').length})</option>
+              <option value="closed">Lezárva ({threads.filter((t) => t.status === 'closed').length})</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadThreads()}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border p-2.5"
+              title="Frissítés"
+              aria-label="Frissítés"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Thread list */}
-        <div className="bg-[#111111] border border-gray-800 rounded-2xl overflow-hidden flex flex-col max-h-[70vh]">
-          <div className="px-4 py-3 border-b border-gray-800 text-xs font-bold text-gray-400 uppercase tracking-wider">
+        <div
+          style={{ borderColor: cardBorder }}
+          className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden flex flex-col max-h-[70vh]"
+        >
+          <div
+            style={{ backgroundColor: headerBg, borderColor: cardBorder, color: mutedTextColor }}
+            className="px-4 py-3 border-b text-xs font-bold uppercase tracking-wider"
+          >
             Megkeresések ({visibleThreads.length})
           </div>
-          <div className="overflow-y-auto divide-y divide-gray-800/80">
+          <div className="overflow-y-auto divide-y divide-white/5">
             {loading && threads.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
-                <Loader2 className="w-4 h-4 animate-spin" /> Betöltés...
+              <div className="p-6 text-center text-xs flex items-center justify-center gap-2" style={{ color: mutedTextColor }}>
+                <Loader2 className="w-4 h-4 animate-spin" style={{ color: badgeTextColor }} /> Betöltés...
               </div>
             ) : visibleThreads.length === 0 ? (
-              <div className="p-6 text-center text-xs text-gray-500">Nincs megjeleníthető megkeresés.</div>
+              <div className="p-6 text-center text-xs" style={{ color: mutedTextColor }}>
+                Nincs megjeleníthető megkeresés.
+              </div>
             ) : (
               visibleThreads.map((t) => {
                 const badge = STATUS_BADGES[t.status] || STATUS_BADGES.open;
@@ -156,22 +185,31 @@ export default function AdminSupportPage() {
                     key={t.id}
                     type="button"
                     onClick={() => setSelectedThread(t)}
-                    className={`w-full text-left p-4 space-y-1.5 transition-colors ${
-                      active ? 'bg-amber-400/10 border-l-2 border-amber-400' : 'hover:bg-gray-900/60'
-                    }`}
+                    style={
+                      active
+                        ? {
+                            backgroundColor: badgeBgColor,
+                            borderLeftColor: cardHighlight,
+                            borderLeftWidth: '3px',
+                          }
+                        : undefined
+                    }
+                    className="et-focus-ring w-full text-left p-4 space-y-1.5 transition-colors hover:bg-white/[0.03] cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-white truncate">{t.article_title}</span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] border shrink-0 ${badge.className}`}>
+                      <span className="text-xs font-bold truncate" style={{ color: textColor }}>
+                        {t.article_title}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-lg text-[10px] border shrink-0 font-bold ${badge.className}`}>
                         {badge.label}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-gray-400">
+                    <div className="flex items-center justify-between text-[11px]" style={{ color: mutedTextColor }}>
                       <span className="truncate flex items-center gap-1">
                         <User className="w-3 h-3" />
                         {t.creator_name || t.creator_email || 'Editor'}
                       </span>
-                      <span className="text-[10px] text-gray-500">
+                      <span className="text-[10px]">
                         {new Date(t.updated_at).toLocaleDateString('hu-HU')}
                       </span>
                     </div>
@@ -183,34 +221,56 @@ export default function AdminSupportPage() {
         </div>
 
         {/* Selected thread conversation */}
-        <div className="lg:col-span-2 bg-[#111111] border border-gray-800 rounded-2xl flex flex-col max-h-[70vh] overflow-hidden">
+        <div
+          style={{ borderColor: cardBorder }}
+          className="lg:col-span-2 et-admin-glass et-dashboard-enter border rounded-2xl flex flex-col max-h-[70vh] overflow-hidden"
+        >
           {!selectedThread ? (
-            <div className="flex-1 flex items-center justify-center p-8 text-xs text-gray-500">
-              Válassz ki egy megkeresést a bal oldali listából.
+            <div className="flex-1 flex items-center justify-center p-6">
+              <AdminEmptyState
+                icon={<MessageSquare size={22} />}
+                title="Nincs kiválasztott megkeresés"
+                description="Válassz ki egy megkeresést a bal oldali listából a beszélgetés megtekintéséhez."
+                cardBorder={cardBorder}
+                cardHighlight={cardHighlight}
+                textColor={textColor}
+                mutedTextColor={mutedTextColor}
+              />
             </div>
           ) : (
             <>
-              <div className="p-4 border-b border-gray-800 bg-black/40 flex flex-wrap items-center justify-between gap-3">
+              <div
+                style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+                className="p-4 border-b flex flex-wrap items-center justify-between gap-3"
+              >
                 <div className="min-w-0">
-                  <h2 className="text-sm font-bold text-white truncate">{selectedThread.article_title}</h2>
-                  <p className="text-[11px] text-gray-400 mt-0.5">
-                    Cikk ID: <code className="text-gray-300">{selectedThread.article_id || 'törölve'}</code> • Cikk státusz:{' '}
-                    <span className="text-amber-400 font-semibold uppercase">{selectedThread.article_status}</span> • Feladó:{' '}
-                    <span className="text-gray-200">{selectedThread.creator_name || selectedThread.creator_email || selectedThread.created_by}</span>
+                  <h2 className="text-sm font-bold truncate" style={{ color: textColor }}>
+                    {selectedThread.article_title}
+                  </h2>
+                  <p className="text-[11px] mt-0.5" style={{ color: mutedTextColor }}>
+                    Cikk ID: <code style={{ color: textColor }}>{selectedThread.article_id || 'törölve'}</code> • Cikk státusz:{' '}
+                    <span className="font-semibold uppercase" style={{ color: badgeTextColor }}>
+                      {selectedThread.article_status}
+                    </span>{' '}
+                    • Feladó:{' '}
+                    <span style={{ color: textColor }}>
+                      {selectedThread.creator_name || selectedThread.creator_email || selectedThread.created_by}
+                    </span>
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleToggleClose(selectedThread)}
-                  className="px-3 py-1.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-xs font-semibold text-gray-200 flex items-center gap-1.5"
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                  className="et-admin-btn-secondary et-focus-ring px-3 py-1.5 border"
                 >
                   {selectedThread.status === 'closed' ? (
                     <>
-                      <Clock className="w-3.5 h-3.5 text-amber-400" /> Újranyitás
+                      <Clock className="w-3.5 h-3.5" style={{ color: badgeTextColor }} /> Újranyitás
                     </>
                   ) : (
                     <>
-                      <Lock className="w-3.5 h-3.5 text-gray-400" /> Lezárás
+                      <Lock className="w-3.5 h-3.5" style={{ color: mutedTextColor }} /> Lezárás
                     </>
                   )}
                 </button>
@@ -222,10 +282,13 @@ export default function AdminSupportPage() {
                   return (
                     <div
                       key={m.id}
-                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                      style={
                         isAdmin
-                          ? 'bg-emerald-950/30 border-emerald-500/30 ml-8'
-                          : 'bg-gray-900 border-gray-800 mr-8'
+                          ? undefined
+                          : { backgroundColor: innerCardBg, borderColor: cardBorder }
+                      }
+                      className={`p-3.5 rounded-xl border text-xs space-y-1.5 ${
+                        isAdmin ? 'bg-emerald-500/10 border-emerald-500/30 ml-8' : 'mr-8'
                       }`}
                     >
                       <div className="flex items-center justify-between text-[11px]">
@@ -233,30 +296,40 @@ export default function AdminSupportPage() {
                           {isAdmin && <CheckCircle2 className="w-3.5 h-3.5" />}
                           {isAdmin ? 'Support / Admin' : selectedThread.creator_name || 'Editor'}
                         </span>
-                        <span className="text-gray-500">{new Date(m.created_at).toLocaleString('hu-HU')}</span>
+                        <span style={{ color: mutedTextColor }}>
+                          {new Date(m.created_at).toLocaleString('hu-HU')}
+                        </span>
                       </div>
-                      <p className="text-gray-200 whitespace-pre-wrap leading-relaxed">{m.body}</p>
+                      <p className="whitespace-pre-wrap leading-relaxed" style={{ color: textColor }}>
+                        {m.body}
+                      </p>
                     </div>
                   );
                 })}
               </div>
 
-              <form onSubmit={handleSendReply} className="p-4 border-t border-gray-800 bg-black/40 space-y-3">
+              <form
+                onSubmit={handleSendReply}
+                style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+                className="p-4 border-t space-y-3"
+              >
                 <textarea
                   rows={3}
                   value={replyBody}
                   onChange={(e) => setReplyBody(e.target.value)}
                   placeholder="Írd meg a Support választ az Editornak..."
-                  className="w-full bg-gray-950 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 resize-none"
+                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                  className="et-admin-input w-full px-3 py-2 text-xs resize-none"
                 />
                 <div className="flex justify-end">
                   <button
                     type="submit"
                     disabled={sending || !replyBody.trim()}
-                    className="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-black text-xs font-extrabold flex items-center gap-1.5"
+                    style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                    className="et-admin-btn-primary et-focus-ring px-4 py-2"
                   >
                     {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    Válasz küldése
+                    <span>Válasz küldése</span>
                   </button>
                 </div>
               </form>

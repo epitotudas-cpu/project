@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   Palette,
@@ -42,7 +42,7 @@ import {
   ArrowLeft,
   Search,
   X,
-  Settings,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
@@ -55,7 +55,12 @@ import {
   generateManifestJson,
   generateRobotsTxt,
   DEFAULT_SITE_SETTINGS,
+  DEFAULT_VISUAL_EFFECTS,
+  VISUAL_EFFECT_BOUNDS,
+  getVisualEffectsCssVars,
+  normalizeVisualEffects,
   type SiteSettings,
+  type VisualEffectsSettings,
 } from '../services/siteSettingsService';
 import {
   getImpressumData,
@@ -945,7 +950,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
   const currentCardDef = SETTINGS_CARDS.find((c) => c.key === activeTab);
 
   return (
-    <div style={{ color: textColor }} className="min-h-screen p-4 md:p-8 space-y-8 pb-24">
+    <div style={{ color: textColor }} className="space-y-6 pb-24">
       {savedSuccess && (
         <div className="p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-2xl flex items-center gap-3 animate-fade-in text-sm font-bold shadow-lg">
           <CheckCircle2 size={20} />
@@ -994,7 +999,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
           </div>
 
           {/* Settings Navigation: Search Bar & Category Navigation Chips */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="settings-navigation p-5 rounded-3xl border shadow-xl space-y-4 w-full min-w-0">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter settings-navigation p-5 rounded-3xl border space-y-4 w-full min-w-0">
             <div className="relative w-full">
               <Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -1003,7 +1008,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Keresés a beállítások között (pl. arculat, hero, navigáció, SMTP)..."
                 style={fieldStyle}
-                className="w-full border rounded-2xl pl-11 pr-10 py-3 text-xs md:text-sm font-semibold focus:outline-none focus:border-accent transition-all"
+                className="et-admin-input w-full pl-11 pr-10 py-3 text-xs md:text-sm font-semibold"
               />
               {searchQuery && (
                 <button
@@ -1063,11 +1068,10 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     key={card.key}
                     onClick={() => setActiveTab(card.key)}
                     style={{
-                      backgroundColor: cardBg,
                       borderColor: cardBorder,
                       color: textColor,
                     }}
-                    className="group relative p-6 rounded-3xl border flex flex-col justify-between h-full space-y-5 hover:-translate-y-1 hover:shadow-2xl transition-all duration-200 cursor-pointer overflow-hidden"
+                    className="et-admin-glass et-admin-kpi-card et-dashboard-enter group relative p-6 rounded-3xl border flex flex-col justify-between h-full space-y-5 cursor-pointer overflow-hidden"
                   >
                     <div className="space-y-3.5">
                       <div
@@ -1104,7 +1108,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
       {activeTab !== 'overview' && (
         <div className="space-y-6 animate-fadeIn min-w-0 w-full">
           {/* Section Header Bar - 3 Stacked Levels (Egymás alatt) */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="sticky top-0 z-30 p-5 md:p-6 rounded-3xl border shadow-xl space-y-4 min-w-0 w-full backdrop-blur-md">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero sticky top-0 z-30 p-5 md:p-6 rounded-3xl border space-y-4 min-w-0 w-full">
             {/* LEVEL 1: Back button (Left) & Quick Action buttons (Right) */}
             <div className="flex items-center justify-between gap-4 w-full">
               <button
@@ -1966,17 +1970,147 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                 </div>
               </div>
 
+              {/* Visual Effects Controls (Local Preview until saved) */}
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal size={15} style={{ color: cardHighlight }} />
+                    <span className="text-xs font-bold text-gray-200">
+                      Vizuális effektek (Glassmorphism &amp; Animáció)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((prev) => ({
+                        ...prev,
+                        visualEffects: { ...DEFAULT_VISUAL_EFFECTS },
+                      }))
+                    }
+                    style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold hover:opacity-90 cursor-pointer transition-all"
+                  >
+                    <RotateCcw size={12} />
+                    <span>Alaphelyzet</span>
+                  </button>
+                </div>
+
+                {(() => {
+                  const currentEffects = normalizeVisualEffects(settings.visualEffects);
+                  const updateEffect = <K extends keyof VisualEffectsSettings>(key: K, value: number) => {
+                    setSettings((prev) => ({
+                      ...prev,
+                      visualEffects: normalizeVisualEffects({
+                        ...normalizeVisualEffects(prev.visualEffects),
+                        [key]: value,
+                      }),
+                    }));
+                  };
+
+                  return (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {(
+                        [
+                          {
+                            key: 'glassOpacity',
+                            label: 'Üvegfelületek áttetszősége',
+                            unit: '%',
+                            bounds: VISUAL_EFFECT_BOUNDS.glassOpacity,
+                          },
+                          {
+                            key: 'glowIntensity',
+                            label: 'Ragyogás intenzitása',
+                            unit: '%',
+                            bounds: VISUAL_EFFECT_BOUNDS.glowIntensity,
+                          },
+                          {
+                            key: 'glassBlur',
+                            label: 'Háttérelmosás (blur)',
+                            unit: ' px',
+                            bounds: VISUAL_EFFECT_BOUNDS.glassBlur,
+                          },
+                          {
+                            key: 'shadowIntensity',
+                            label: 'Árnyék intenzitása',
+                            unit: '%',
+                            bounds: VISUAL_EFFECT_BOUNDS.shadowIntensity,
+                          },
+                          {
+                            key: 'motionIntensity',
+                            label: 'Animáció intenzitása',
+                            unit: '%',
+                            bounds: VISUAL_EFFECT_BOUNDS.motionIntensity,
+                          },
+                          {
+                            key: 'motionSpeed',
+                            label: 'Animáció sebessége',
+                            unit: '×',
+                            bounds: VISUAL_EFFECT_BOUNDS.motionSpeed,
+                          },
+                        ] as const
+                      ).map(({ key, label, unit, bounds }) => {
+                        const val = currentEffects[key];
+                        const formatted = key === 'motionSpeed' ? val.toFixed(1) : String(val);
+                        return (
+                          <label
+                            key={key}
+                            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+                            className="p-3 rounded-xl border space-y-1.5 block"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-semibold" style={{ color: textColor }}>
+                                {label}
+                              </span>
+                              <span
+                                className="text-[11px] font-bold tabular-nums shrink-0"
+                                style={{ color: cardHighlight }}
+                              >
+                                {formatted}
+                                {unit}
+                              </span>
+                            </div>
+                            <input
+                              type="range"
+                              min={bounds.min}
+                              max={bounds.max}
+                              step={bounds.step}
+                              value={val}
+                              aria-label={label}
+                              onChange={(e) => updateEffect(key, Number(e.target.value))}
+                              style={{ accentColor: cardHighlight }}
+                              className="w-full cursor-pointer"
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
+
               {/* Live Admin Layout Preview */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-2">
-                <span className="text-xs font-bold text-gray-400 block">Admin Panel Élő Előnézete (Oldalsáv + Kártyák)</span>
+                <span className="text-xs font-bold text-gray-400 block">Admin Panel Élő Előnézete (Oldalsáv + Kártyák + Effektek)</span>
                 <div
-                  className="p-4 rounded-2xl border transition-all space-y-3 shadow-md"
+                  className="relative overflow-hidden p-4 rounded-2xl border transition-all space-y-3 shadow-md"
                   style={{
                     backgroundColor: settings.adminBgColor || '#0A0A0A',
                     borderColor: `${settings.adminAccentColor || '#FFC400'}40`,
-                  }}
+                    ...(getVisualEffectsCssVars(settings.visualEffects) as CSSProperties),
+                    '--color-admin-card-bg': settings.adminCardBgColor || '#111111',
+                    '--color-admin-card-border': adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                    '--color-admin-card-highlight': settings.adminCardHighlightColor || '#FFC400',
+                  } as CSSProperties}
                 >
-                  <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: `${settings.adminAccentColor || '#FFC400'}30` }}>
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full blur-2xl"
+                    style={{
+                      opacity: 'calc(0.24 * var(--et-glow-intensity, 1))',
+                      background: `radial-gradient(circle, ${settings.adminCardHighlightColor || '#FFC400'} 0%, transparent 70%)`,
+                    }}
+                  />
+                  <div className="relative flex items-center justify-between border-b pb-2" style={{ borderColor: `${settings.adminAccentColor || '#FFC400'}30` }}>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-black uppercase tracking-wider" style={{ color: settings.adminAccentColor || '#FFC400' }}>
                         ADMIN PANEL
@@ -1987,7 +2121,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     {/* Sidebar menu item preview */}
                     <div className="p-3 rounded-xl border space-y-1.5" style={{ backgroundColor: `${settings.adminAccentColor || '#FFC400'}1C`, borderColor: settings.adminAccentColor || '#FFC400' }}>
                       <div className="font-bold text-[11px]" style={{ color: settings.adminAccentColor || '#FFC400' }}>
@@ -1998,9 +2132,8 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
                     {/* Admin Stat Card / Tile preview */}
                     <div
-                      className="p-3 rounded-xl border space-y-2 shadow-sm"
+                      className="et-admin-glass et-admin-kpi-card p-3 rounded-xl border space-y-2"
                       style={{
-                        backgroundColor: settings.adminCardBgColor || '#111111',
                         borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
                       }}
                     >
@@ -4114,13 +4247,15 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                 <button
                   type="button"
                   onClick={() => setShowNavModal(false)}
-                  className="px-4 py-2 bg-[#1A1A1A] border border-[#333] hover:bg-[#222] text-gray-300 font-bold text-xs rounded-xl transition-colors"
+                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+                  className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
                 >
                   Mégse
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-accent hover:bg-accent-hover text-black font-extrabold text-xs rounded-xl transition-all shadow-lg"
+                  style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
+                  className="et-admin-btn-primary et-focus-ring px-5 py-2 shadow-lg"
                 >
                   {editingNavItem ? 'Módosítások Mentése' : 'Menüpont Létrehozása'}
                 </button>
