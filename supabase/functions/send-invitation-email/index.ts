@@ -138,7 +138,7 @@ const handler = async (req: Request): Promise<Response> => {
       let isAuthorized = role === 'admin' || role === 'editor' || inv.created_by === userId;
       if (!isAuthorized && inv.partner_id) {
         const memberRes = await fetch(
-          `${supabaseUrl}/rest/v1/partner_users?partner_id=eq.${encodeURIComponent(inv.partner_id)}&user_id=eq.${encodeURIComponent(userId)}&member_role=in.(owner,admin)&select=id`,
+          `${supabaseUrl}/rest/v1/partner_users?partner_id=eq.${encodeURIComponent(inv.partner_id)}&user_id=eq.${encodeURIComponent(userId)}&member_role=in.(owner,admin)&select=partner_id`,
           {
             headers: {
               Authorization: `Bearer ${serviceRoleKey || token}`,
@@ -146,7 +146,13 @@ const handler = async (req: Request): Promise<Response> => {
             },
           }
         );
-        const members = memberRes.ok ? await memberRes.json() : [];
+        if (!memberRes.ok) {
+          return new Response(
+            JSON.stringify({ ok: false, error: 'Partner jogosultság-ellenőrzési hiba.' }),
+            { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 500 }
+          );
+        }
+        const members = await memberRes.json();
         isAuthorized = Array.isArray(members) && members.length > 0;
       }
 

@@ -25,7 +25,7 @@ vi.mock('./auditLogService', () => ({
   logAuditAction: logAuditActionMock,
 }));
 
-import { createInvitation, sendInvitationEmail, getInvitationInfo } from './partnerInvitationService';
+import { createInvitation, sendInvitationEmail, getInvitationInfo, acceptInvitation } from './partnerInvitationService';
 
 describe('partnerInvitationService', () => {
   beforeEach(() => {
@@ -103,5 +103,63 @@ describe('partnerInvitationService', () => {
 
     expect(res.success).toBe(false);
     expect(res.error).toContain('RESEND_API_KEY missing');
+  });
+
+  it('normalizes invite code and passes null org_payload in acceptInvitation', async () => {
+    rpcMock.mockResolvedValue({
+      data: {
+        success: true,
+        partner_id: 'partner-1',
+        assigned_role: 'member',
+        message: 'Sikeres csatlakozás a szervezetükhöz!',
+      },
+      error: null,
+    });
+
+    const result = await acceptInvitation('  et-inv-999  ');
+
+    expect(rpcMock).toHaveBeenCalledWith('accept_partner_invitation', {
+      invite_code: 'ET-INV-999',
+      org_payload: null,
+    });
+    expect(result).toEqual({
+      success: true,
+      partner_id: 'partner-1',
+      assigned_role: 'member',
+      message: 'Sikeres csatlakozás a szervezetükhöz!',
+    });
+  });
+
+  it('forwards org_payload when onboarding a new organization via acceptInvitation', async () => {
+    rpcMock.mockResolvedValue({
+      data: {
+        success: true,
+        partner_id: 'school-1',
+        assigned_role: 'owner',
+        message: 'Sikeres csatlakozás a szervezetükhöz!',
+      },
+      error: null,
+    });
+
+    const orgPayload = { name: 'Teszt Iskola', category: 'iskola' };
+    const result = await acceptInvitation('et-inv-school', orgPayload);
+
+    expect(rpcMock).toHaveBeenCalledWith('accept_partner_invitation', {
+      invite_code: 'ET-INV-SCHOOL',
+      org_payload: orgPayload,
+    });
+    expect(result.assigned_role).toBe('owner');
+    expect(result.partner_id).toBe('school-1');
+  });
+
+  it('throws an Error when accept_partner_invitation RPC fails', async () => {
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { message: 'A megadott meghívókód érvénytelen, lejárt vagy már felhasználták.' },
+    });
+
+    await expect(acceptInvitation('ET-INV-BAD')).rejects.toThrow(
+      'A megadott meghívókód érvénytelen, lejárt vagy már felhasználták.'
+    );
   });
 });

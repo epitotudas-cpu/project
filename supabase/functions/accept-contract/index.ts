@@ -149,13 +149,19 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      const { data: membership } = await adminClient
+      const { data: membership, error: membershipErr } = await adminClient
         .from('partner_users')
-        .select('id, member_role')
+        .select('partner_id, member_role')
         .eq('partner_id', contract.partner_id)
         .eq('user_id', callerId)
         .in('member_role', ['owner', 'admin', 'partner_admin'])
         .maybeSingle();
+      if (membershipErr) {
+        return new Response(
+          JSON.stringify({ error: `Partner jogosultság-ellenőrzési hiba: ${membershipErr.message}` }),
+          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
       isAuthorizedPartnerSigner = Boolean(membership);
     }
 
