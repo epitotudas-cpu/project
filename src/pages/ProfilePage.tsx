@@ -30,6 +30,7 @@ import {
   HelpCircle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { isStudentDashboardUser } from '../lib/permissions';
 import { supabase } from '../lib/supabase';
 import { getUserDetailedProfile, updateUserDetailedProfile, type UserDetailedProfile } from '../services/userProfileService';
 import { deleteUser } from '../services/userService';
@@ -772,12 +773,16 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   }, [studentEnrollments]);
 
   const isStudent = useMemo(() => {
-    if (!user) return false;
-    const ut = (user.user_metadata?.user_type || profile?.userType) as string | undefined;
+    const ut = (user?.user_metadata?.user_type || profile?.userType) as string | undefined;
     const r = (profile?.role || (user as { role?: string } | null)?.role) as string | undefined;
-    if (ut === 'tanulo' || r === 'student' || r === 'tanulo') return true;
-    if (ut === 'szakember' || r === 'partner' || r === 'school' || r === 'teacher' || r === 'admin' || r === 'editor' || r === 'contact' || r === 'szakember' || isPartnerContact || isInstructor) return false;
-    return ut === 'tanulo';
+    return isStudentDashboardUser({
+      hasUser: Boolean(user),
+      role: r,
+      userType: ut,
+      isPartnerContact,
+      isInstructor,
+      requireExplicitStudentMarker: true,
+    });
   }, [user, profile, isPartnerContact, isInstructor]);
 
   useEffect(() => {

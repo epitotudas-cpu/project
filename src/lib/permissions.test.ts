@@ -14,6 +14,7 @@ import {
   isModerator,
   isPartner,
   isStudent,
+  isStudentDashboardUser,
   isSzakember,
   isTanar,
   isTanulo,
@@ -115,5 +116,86 @@ describe('permissions', () => {
     expect(canAccessPartnerPanel(makeProfile('teacher'))).toBe(true);
     expect(canAccessPartnerPanel(makeProfile('contact'))).toBe(true);
     expect(canAccessPartnerPanel(makeProfile('user'))).toBe(false);
+  });
+
+  it('classifies student dashboard users accurately without misclassifying company members or contacts', () => {
+    // 1. Company member + contact profile + legacy user_type='tanulo' -> NOT a student, and cannot access manager partner panel
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'contact',
+        rawRole: 'contact',
+        userType: 'tanulo',
+        partnerMemberRole: 'member',
+        isPartnerMember: false,
+      })
+    ).toBe(false);
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'contact',
+        userType: 'tanulo',
+        requireExplicitStudentMarker: true,
+      })
+    ).toBe(false);
+    expect(canAccessPartnerPanel(makeProfile('contact'), 'member')).toBe(false);
+
+    // 2. Real student -> remains a student in both Header and ProfilePage modes
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'user',
+        userType: 'tanulo',
+        partnerMemberRole: null,
+        isPartnerMember: false,
+      })
+    ).toBe(true);
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'student',
+        userType: 'tanulo',
+        requireExplicitStudentMarker: true,
+      })
+    ).toBe(true);
+
+    // 3. Partner owner / admin / partner_admin -> not student, partner panel access preserved
+    for (const memberRole of ['owner', 'admin', 'partner_admin'] as const) {
+      expect(
+        isStudentDashboardUser({
+          hasUser: true,
+          role: 'partner',
+          partnerMemberRole: memberRole,
+          isPartnerMember: true,
+        })
+      ).toBe(false);
+      expect(canAccessPartnerPanel(makeProfile('partner'), memberRole)).toBe(true);
+    }
+
+    // 4. School roles (school owner/admin/school_admin & instructor/teacher) -> not student, partner panel access preserved
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'school',
+        partnerMemberRole: 'school_admin',
+        isPartnerMember: true,
+        isPartnerContact: true,
+      })
+    ).toBe(false);
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'teacher',
+        partnerMemberRole: 'instructor',
+        isPartnerMember: true,
+        isInstructor: true,
+      })
+    ).toBe(false);
+    expect(canAccessPartnerPanel(makeProfile('school'), 'school_admin')).toBe(true);
+    expect(canAccessPartnerPanel(makeProfile('teacher'), 'instructor')).toBe(true);
+
+    // 5. Admin & Editor -> not student
+    expect(isStudentDashboardUser({ hasUser: true, role: 'admin' })).toBe(false);
+    expect(isStudentDashboardUser({ hasUser: true, role: 'editor' })).toBe(false);
   });
 });

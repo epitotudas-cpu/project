@@ -22,6 +22,7 @@ import { useNavigationItems, getStructuredNav } from '../services/navigationServ
 import { searchAll, type GlobalSearchAllResult } from '../services/searchService';
 import { getArticleBySlug } from '../services/articleService';
 import { resolveRedirect } from '../services/articleRedirectsService';
+import { isStudentDashboardUser } from '../lib/permissions';
 
 interface HeaderProps {
   onNavigate: (page: string, params?: { articleSlug?: string; partnerSlug?: string; slug?: string; quizId?: string }) => void;
@@ -220,7 +221,15 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
 
   const isTeacher = isInstructorRole;
 
-  const isStudent = Boolean(user) && !isPartnerMember && !isAdmin && !isEditor;
+  const isStudent = isStudentDashboardUser({
+    hasUser: Boolean(user),
+    role: profile?.role,
+    rawRole,
+    userType: rawUserType,
+    partnerMemberRole,
+    isPartnerMember,
+    isInstructor: isInstructorRole,
+  });
 
   const isPartner = Boolean(user) && isPartnerMember && !isAdmin;
 

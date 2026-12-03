@@ -99,6 +99,55 @@ export function isContact(profile: Profile | null | undefined): boolean {
   return profile?.role === 'contact';
 }
 
+export interface StudentClassificationInput {
+  hasUser: boolean;
+  role?: string | null;
+  rawRole?: string | null;
+  userType?: string | null;
+  partnerMemberRole?: string | null;
+  isPartnerMember?: boolean;
+  isPartnerContact?: boolean;
+  isInstructor?: boolean;
+  requireExplicitStudentMarker?: boolean;
+}
+
+/**
+ * Determines whether an authenticated user should see the student dashboard/menu.
+ * Explicit non-student roles (including partner `member` and `contact`) take
+ * precedence over any legacy `user_type: 'tanulo'` metadata.
+ */
+export function isStudentDashboardUser(input: StudentClassificationInput): boolean {
+  if (!input.hasUser) return false;
+
+  const r = input.role ?? undefined;
+  const rawR = input.rawRole ?? undefined;
+  const ut = input.userType ?? undefined;
+
+  if (
+    r === 'admin' ||
+    r === 'editor' ||
+    r === 'partner' ||
+    r === 'school' ||
+    r === 'teacher' ||
+    r === 'contact' ||
+    r === 'szakember' ||
+    rawR === 'contact' ||
+    ut === 'szakember' ||
+    input.partnerMemberRole === 'member' ||
+    Boolean(input.isPartnerMember) ||
+    Boolean(input.isPartnerContact) ||
+    Boolean(input.isInstructor)
+  ) {
+    return false;
+  }
+
+  if (input.requireExplicitStudentMarker) {
+    return ut === 'tanulo' || r === 'student' || r === 'tanulo';
+  }
+
+  return true;
+}
+
 export function canAccessPartnerPanel(
   profile: Profile | null | undefined,
   memberRole?: string | null,
