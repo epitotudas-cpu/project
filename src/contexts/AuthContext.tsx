@@ -36,12 +36,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     inviteCheckInFlightRef.current = true;
     try {
       // 1. Check for pending student class invitation code
+      let redeemedAny = false;
       const pendingStudentCode = sessionStorage.getItem('pending_student_invite_code');
       if (pendingStudentCode) {
         sessionStorage.removeItem('pending_student_invite_code');
         sessionStorage.removeItem('pending_invite_code');
         try {
           await redeemStudentInvitationCode(pendingStudentCode);
+          redeemedAny = true;
         } catch (sErr) {
           console.warn('Pending student code redemption notice:', sErr);
         }
@@ -54,6 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionStorage.removeItem('pending_invite_code');
         await acceptInvitation(pendingCode);
         redeemedPending = true;
+        redeemedAny = true;
       }
 
       const activeEmail = userObj?.email;
@@ -69,6 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (activeInv?.code) {
           await acceptInvitation(activeInv.code);
+          redeemedPending = true;
+          redeemedAny = true;
+        }
+      }
+
+      if (redeemedAny && userObj?.id) {
+        await loadProfile(userObj.id, userObj);
+        if (redeemedPending && typeof window !== 'undefined') {
+          window.dispatchEvent(new Event('partner-membership-updated'));
         }
       }
     } catch (err) {

@@ -168,6 +168,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       setPartnerMemberRole(null);
       return;
     }
+    let active = true;
     async function checkPartnerRole() {
       try {
         const { data } = await supabase
@@ -176,14 +177,22 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
           .eq('user_id', user!.id)
           .limit(1)
           .maybeSingle();
-        if (data?.member_role) {
-          setPartnerMemberRole(data.member_role);
+        if (active) {
+          setPartnerMemberRole(data?.member_role ?? null);
         }
       } catch {
         // ignore
       }
     }
-    checkPartnerRole();
+    void checkPartnerRole();
+    const handleMembershipUpdated = () => {
+      void checkPartnerRole();
+    };
+    window.addEventListener('partner-membership-updated', handleMembershipUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('partner-membership-updated', handleMembershipUpdated);
+    };
   }, [user]);
 
   const displayName = profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Fiók';
