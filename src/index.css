@@ -259,6 +259,101 @@
   outline-offset: 2px;
 }
 
+.et-admin-input {
+  border-radius: 0.75rem;
+  border-width: 1px;
+  transition:
+    border-color var(--et-motion-fast, 160ms) ease,
+    box-shadow var(--et-motion-fast, 160ms) ease;
+}
+
+.et-admin-input:focus {
+  outline: none;
+  border-color: var(--color-admin-card-highlight, #EC4899) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 24%, transparent);
+}
+
+.et-admin-btn-primary,
+.et-admin-btn-secondary,
+.et-admin-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.75rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    transform var(--et-motion-fast, 160ms) var(--et-motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
+    opacity var(--et-motion-fast, 160ms) ease,
+    background-color var(--et-motion-fast, 160ms) ease,
+    border-color var(--et-motion-fast, 160ms) ease;
+}
+
+.et-admin-btn-primary:hover:not(:disabled),
+.et-admin-btn-secondary:hover:not(:disabled),
+.et-admin-btn-danger:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.et-admin-btn-primary:active:not(:disabled),
+.et-admin-btn-secondary:active:not(:disabled),
+.et-admin-btn-danger:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.et-admin-btn-primary:disabled,
+.et-admin-btn-secondary:disabled,
+.et-admin-btn-danger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.et-admin-btn-danger {
+  background-color: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  color: #f87171;
+}
+
+.et-admin-btn-danger:hover:not(:disabled) {
+  background-color: rgba(239, 68, 68, 0.2);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.et-admin-table-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+}
+
+.et-admin-table-wrap:focus-visible {
+  outline: 2px solid var(--color-admin-card-highlight, #FFC400);
+  outline-offset: -2px;
+}
+
+.et-admin-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.75rem;
+  text-align: left;
+}
+
+.et-admin-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+.et-admin-table tbody tr {
+  transition: background-color var(--et-motion-fast, 160ms) ease;
+}
+
+.et-admin-table tbody tr:hover {
+  background-color: rgba(255, 255, 255, 0.035);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-banner-fade-in,
   .animate-banner-float,
@@ -271,6 +366,10 @@
   .et-dashboard-enter,
   .et-admin-kpi-card,
   .et-admin-glass-tile,
+  .et-admin-btn-primary,
+  .et-admin-btn-secondary,
+  .et-admin-btn-danger,
+  .et-admin-table tbody tr,
   .animate-pulse {
     animation: none !important;
     transform: none !important;

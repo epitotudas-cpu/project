@@ -24,7 +24,9 @@ import {
   incrementTrustScore,
   type UserTrustProfile,
 } from '../services/trustService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
 import { useToast } from '../components/ToastProvider';
 import ConfirmDialog from '../components/ConfirmDialog';
 
@@ -243,14 +245,21 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
     }
   }, [search, filteredUsers]);
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    skeletonBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -259,87 +268,88 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
   };
 
   return (
-    <div className="p-6 lg:p-8 space-y-6" style={{ color: textColor }}>
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4" style={{ borderColor: cardBorder }}>
-        <div>
-          <h1 style={{ color: textColor }} className="text-2xl font-black flex items-center gap-2.5">
-            <Users style={{ color: cardHighlight }} size={28} /> Felhasználók &amp; Jogosultságok Kezelője
-          </h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Regisztrált fiókok, szerepkörök, e-mail visszagazolás státuszok és auto-publikációs bizalmi pontok.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowSqlModal(true)}
-            style={{ backgroundColor: `${cardHighlight}20`, borderColor: `${cardHighlight}40`, color: cardHighlight }}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 border text-xs font-bold rounded-xl hover:opacity-90 transition-all cursor-pointer shadow-sm"
-          >
-            📋 Supabase SQL Javító Script
-          </button>
-          {!loading && (
+    <div className="space-y-6" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Felhasználók & Jogosultságok Kezelője"
+        description="Regisztrált fiókok, szerepkörök, e-mail visszagazolás státuszok és auto-publikációs bizalmi pontok."
+        icon={<Users size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <>
             <button
-              onClick={loadUsers}
-              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 border text-xs font-bold rounded-xl hover:opacity-90 transition-all cursor-pointer shadow-sm"
+              type="button"
+              onClick={() => setShowSqlModal(true)}
+              style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-3.5 py-2"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Adatok Frissítése
+              📋 Supabase SQL Javító Script
             </button>
-          )}
-        </div>
-      </div>
+            {!loading && (
+              <button
+                type="button"
+                onClick={loadUsers}
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
+              >
+                <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Adatok Frissítése
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
-            <Users size={22} />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+        <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 border rounded-2xl flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shrink-0">
+            <Users size={20} />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">Összes Felhasználó</span>
-            <span style={{ color: textColor }} className="text-xl sm:text-2xl font-black">{stats.total} fő</span>
-          </div>
-        </div>
-
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
-            <UserCheck size={22} />
-          </div>
-          <div>
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">Megerősített Fiókok</span>
-            <span className="text-xl sm:text-2xl font-black text-emerald-400">{stats.confirmed} fiók</span>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider block truncate" style={{ color: mutedTextColor }}>Összes Felhasználó</span>
+            <span style={{ color: textColor }} className="text-xl sm:text-2xl font-black tabular-nums">{stats.total} fő</span>
           </div>
         </div>
 
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center gap-4 shadow-sm">
-          <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
-            <Clock size={22} />
+        <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 border rounded-2xl flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
+            <UserCheck size={20} />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">Megerősítésre Vár</span>
-            <span className="text-xl sm:text-2xl font-black text-amber-400">{stats.pending} fiók</span>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider block truncate" style={{ color: mutedTextColor }}>Megerősített Fiókok</span>
+            <span className="text-xl sm:text-2xl font-black text-emerald-400 tabular-nums">{stats.confirmed} fiók</span>
           </div>
         </div>
 
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center gap-4 shadow-sm">
-          <div style={{ backgroundColor: `${cardHighlight}1A`, borderColor: `${cardHighlight}30`, color: cardHighlight }} className="w-12 h-12 rounded-xl border flex items-center justify-center shrink-0">
-            <Zap size={22} />
+        <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 border rounded-2xl flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0">
+            <Clock size={20} />
           </div>
-          <div>
-            <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">Megbízható Feltöltők</span>
-            <span style={{ color: cardHighlight }} className="text-xl sm:text-2xl font-black">{stats.trustedCount} fő</span>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider block truncate" style={{ color: mutedTextColor }}>Megerősítésre Vár</span>
+            <span className="text-xl sm:text-2xl font-black text-amber-400 tabular-nums">{stats.pending} fiók</span>
+          </div>
+        </div>
+
+        <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter p-4 border rounded-2xl flex items-center gap-3.5">
+          <div style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}40`, color: badgeTextColor }} className="w-11 h-11 rounded-xl border flex items-center justify-center shrink-0">
+            <Zap size={20} />
+          </div>
+          <div className="min-w-0">
+            <span className="text-[11px] font-bold uppercase tracking-wider block truncate" style={{ color: mutedTextColor }}>Megbízható Feltöltők</span>
+            <span style={{ color: badgeTextColor }} className="text-xl sm:text-2xl font-black tabular-nums">{stats.trustedCount} fő</span>
           </div>
         </div>
       </div>
 
       {/* Trust System Info Banner */}
-      <div style={{ backgroundColor: adjustColorBrightness(cardBg, 3), borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-start gap-3 text-xs text-gray-300">
-        <Zap size={20} style={{ color: cardHighlight }} className="shrink-0 mt-0.5" />
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-dashboard-enter p-4 border rounded-2xl flex items-start gap-3 text-xs">
+        <Zap size={18} style={{ color: badgeTextColor }} className="shrink-0 mt-0.5" />
         <div className="space-y-1">
-          <strong className="text-white text-sm font-bold block">Szakmai Moderációs és Bizalmi Rendszer (Auto-Approve Invariant):</strong>
-          <p className="leading-relaxed text-gray-400">
+          <strong className="text-sm font-bold block" style={{ color: textColor }}>Szakmai Moderációs és Bizalmi Rendszer (Auto-Approve Invariant):</strong>
+          <p className="leading-relaxed" style={{ color: mutedTextColor }}>
             A legalább <strong>50 bizalmi ponttal</strong> rendelkező vagy kézzel megjelölt <strong>Megbízható Feltöltők</strong> által írt szakmai tudástári cikkek automatikusan publikálásra kerülnek a moderációs várakozási sor megkerülésével.
           </p>
         </div>
@@ -372,69 +382,74 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
       )}
 
       {/* Controls Bar: Search & Filter Tabs */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+      <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl p-3 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         {/* Filter Tabs */}
-        <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex items-center gap-1.5 p-1 border rounded-xl overflow-x-auto">
+        <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex items-center gap-1.5 p-1 border rounded-xl overflow-x-auto">
           <button
+            type="button"
             onClick={() => setActiveTab('all')}
             style={
               activeTab === 'all'
-                ? { backgroundColor: cardHighlight, color: '#000000' }
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
                 : { color: textColor }
             }
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'all' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
+            className={`et-focus-ring px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'all' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
               }`}
           >
             Összes ({stats.total})
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('confirmed')}
             style={
               activeTab === 'confirmed'
                 ? { backgroundColor: '#10B981', color: '#000000' }
                 : { color: textColor }
             }
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'confirmed' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
+            className={`et-focus-ring px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'confirmed' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
               }`}
           >
             Megerősített ({stats.confirmed})
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('pending')}
             style={
               activeTab === 'pending'
                 ? { backgroundColor: '#F59E0B', color: '#000000' }
                 : { color: textColor }
             }
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'pending' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
+            className={`et-focus-ring px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'pending' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
               }`}
           >
             Megerősítésre Vár ({stats.pending})
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('staff')}
             style={
               activeTab === 'staff'
                 ? { backgroundColor: '#3B82F6', color: '#FFFFFF' }
                 : { color: textColor }
             }
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'staff' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
+            className={`et-focus-ring px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'staff' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
               }`}
           >
             Adminok &amp; Szerkesztők
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('trusted')}
             style={
               activeTab === 'trusted'
                 ? { backgroundColor: '#A855F7', color: '#FFFFFF' }
                 : { color: textColor }
             }
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'trusted' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
+            className={`et-focus-ring px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === 'trusted' ? 'font-extrabold shadow-sm' : 'hover:opacity-80'
               }`}
           >
             Megbízhatóak ({stats.trustedCount})
@@ -442,24 +457,24 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
         </div>
 
         {/* Search Field */}
-        <div className="relative w-full sm:w-72">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+        <div className="relative w-full lg:w-72 shrink-0">
+          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: mutedTextColor }} />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Keresés e-mail, név, ID..."
             style={fieldStyle}
-            className="w-full border rounded-xl pl-9 pr-3 py-2 text-xs placeholder-gray-500 focus:outline-none transition-colors"
+            className="et-admin-input w-full pl-9 pr-3 py-2 text-xs placeholder-gray-500"
           />
         </div>
       </div>
 
       {/* Main Data Table */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-2xl overflow-hidden shadow-2xl">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
+      <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden">
+        <div tabIndex={0} role="region" aria-label="Felhasználók táblázata" className="et-admin-table-wrap">
+          <table className="et-admin-table">
             <thead>
-              <tr style={{ backgroundColor: headerBg, borderColor: cardBorder, color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563' }} className="border-b font-bold uppercase tracking-wider">
+              <tr style={{ backgroundColor: headerBg, borderColor: cardBorder, color: mutedTextColor }} className="border-b font-bold uppercase tracking-wider">
                 <th className="px-4 py-3.5">Felhasználó / E-mail</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Szerepkör</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">E-mail Visszaigazolás</th>
@@ -470,18 +485,18 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                 <th className="px-4 py-3.5 whitespace-nowrap text-right">Műveletek</th>
               </tr>
             </thead>
-            <tbody style={{ borderColor: cardBorder }} className="divide-y">
+            <tbody style={{ borderColor: cardBorder }} className="divide-y divide-white/5">
               {loading &&
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i} className="animate-pulse">
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-4 w-48 rounded" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-5 w-20 rounded-full" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-5 w-24 rounded-md" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-4 w-28 rounded" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-4 w-24 rounded" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-5 w-20 rounded-md" /></td>
-                    <td className="px-4 py-4"><div style={{ backgroundColor: cardBorder }} className="h-5 w-24 rounded-md" /></td>
-                    <td className="px-4 py-4 text-right"><div style={{ backgroundColor: cardBorder }} className="h-7 w-20 rounded-xl ml-auto" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-48 rounded" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-20 rounded-full" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-24 rounded-md" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-28 rounded" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-24 rounded" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-20 rounded-md" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-24 rounded-md" /></td>
+                    <td className="px-4 py-4 text-right"><div style={{ backgroundColor: skeletonBg }} className="h-7 w-20 rounded-xl ml-auto" /></td>
                   </tr>
                 ))}
 
@@ -529,7 +544,7 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                   }
 
                   return (
-                    <tr key={u.id} id={`admin-user-${u.id}`} style={{ backgroundColor: inputBg }} className="hover:opacity-90 transition-colors">
+                    <tr key={u.id} id={`admin-user-${u.id}`}>
                       {/* User Info */}
                       <td className="px-4 py-3.5">
                         <div className="flex items-center gap-3">
@@ -893,13 +908,16 @@ WITH CHECK (public.is_admin_role());`;
                   setSqlCopied(true);
                   setTimeout(() => setSqlCopied(false), 3000);
                 }}
-                className="px-5 py-2.5 bg-amber-500 hover:bg-amber-400 text-black font-black text-xs rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-2"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-5 py-2.5 shadow-md"
               >
                 {sqlCopied ? '✓ Másolva a Vágólapra!' : '📋 SQL Kód Másolása Vágólapra'}
               </button>
               <button
+                type="button"
                 onClick={() => setShowSqlModal(false)}
-                className="px-4 py-2.5 bg-[#1F1F1F] border border-[#333] text-gray-300 font-bold text-xs rounded-xl hover:text-white cursor-pointer"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2.5"
               >
                 Bezárás
               </button>

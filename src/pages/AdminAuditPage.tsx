@@ -14,7 +14,9 @@ import {
   FileText,
 } from 'lucide-react';
 import { fetchAuditLogs, clearAuditLogs, type AuditLog } from '../services/auditLogService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 
@@ -69,13 +71,17 @@ export default function AdminAuditPage() {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
 
   const toast = useToast();
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const {
+    cardHighlight,
+    cardBorder,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
 
   const loadLogs = useCallback(async (isSilent = false) => {
     try {
@@ -131,56 +137,62 @@ export default function AdminAuditPage() {
   };
 
   return (
-    <div className="p-6 md:p-8 space-y-6" style={{ color: textColor }}>
-      {/* Header */}
-      <div style={{ borderColor: cardBorder }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-6">
-        <div>
-          <h1 style={{ color: textColor }} className="text-2xl font-black flex items-center gap-3">
-            <Activity style={{ color: cardHighlight }} size={28} />
-            Audit Napló &amp; Műveleti Előzmények
-          </h1>
-          <p className="text-gray-400 text-xs sm:text-sm mt-1">
-            Adminisztrátori műveletek, jogosultságváltozások és biztonsági események valós idejű naplója
-          </p>
-        </div>
+    <div className="space-y-6" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Audit Napló & Műveleti Előzmények"
+        description="Adminisztrátori műveletek, jogosultságváltozások és biztonsági események valós idejű naplója"
+        icon={<Activity size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => loadLogs(true)}
+              disabled={refreshing}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-3.5 py-2"
+            >
+              <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
+              <span>Frissítés</span>
+            </button>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
-          <button
-            onClick={() => loadLogs(true)}
-            disabled={refreshing}
-            style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
-            className="flex items-center gap-2 border px-3 py-2 rounded-lg text-xs font-bold hover:brightness-125 transition-all disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} />
-            Frissítés
-          </button>
-
-          <button
-            onClick={() => setShowClearConfirm(true)}
-            className="flex items-center gap-1.5 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 px-3 py-2 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-          >
-            <Trash2 size={14} />
-            Napló ürítése
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setShowClearConfirm(true)}
+              className="et-admin-btn-danger et-focus-ring px-3.5 py-2"
+            >
+              <Trash2 size={14} />
+              <span>Napló ürítése</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Filter & Search Bar */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-3 md:space-y-0 md:flex md:items-center md:justify-between md:gap-4 shadow-md">
+      <div
+        style={{ borderColor: cardBorder, color: textColor }}
+        className="et-admin-glass et-dashboard-enter p-4 border rounded-2xl space-y-3 md:space-y-0 md:flex md:items-center md:justify-between md:gap-4"
+      >
         <div className="relative flex-1">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: mutedTextColor }} />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Keresés e-mail cím, akció vagy leírás alapján..."
             style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
-            className="w-full pl-9 pr-8 py-2 border rounded-lg text-xs font-medium focus:outline-none focus:border-amber-400 transition-colors"
+            className="et-admin-input w-full pl-9 pr-8 py-2 text-xs font-medium"
           />
           {searchQuery && (
             <button
+              type="button"
+              aria-label="Keresés törlése"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-200"
+              style={{ color: mutedTextColor }}
+              className="et-focus-ring absolute right-2.5 top-1/2 -translate-y-1/2 hover:opacity-80 rounded cursor-pointer"
             >
               <X size={14} />
             </button>
@@ -188,13 +200,14 @@ export default function AdminAuditPage() {
         </div>
 
         {/* Module Selector */}
-        <div className="flex items-center gap-2 shrink-0">
-          <Filter size={14} className="text-gray-400 shrink-0" />
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Filter size={14} className="shrink-0" style={{ color: mutedTextColor }} />
           <select
+            aria-label="Modul szűrő"
             value={selectedModule}
             onChange={(e) => setSelectedModule(e.target.value)}
             style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
-            className="border text-xs font-bold rounded-lg px-3 py-2 focus:outline-none focus:border-amber-400 cursor-pointer"
+            className="et-admin-input text-xs font-bold px-3 py-2 cursor-pointer"
           >
             {Object.entries(MODULE_LABELS).map(([key, label]) => (
               <option key={key} value={key}>
@@ -202,7 +215,14 @@ export default function AdminAuditPage() {
               </option>
             ))}
           </select>
-          <span style={{ backgroundColor: `${cardHighlight}15`, borderColor: `${cardHighlight}30`, color: cardHighlight }} className="text-xs border font-mono font-bold px-2.5 py-1.5 rounded-lg shrink-0">
+          <span
+            style={{
+              backgroundColor: badgeBgColor,
+              borderColor: `${cardHighlight}40`,
+              color: badgeTextColor,
+            }}
+            className="text-xs border font-mono font-bold px-2.5 py-1.5 rounded-xl shrink-0"
+          >
             {filteredLogs.length} bejegyzés
           </span>
         </div>
@@ -210,32 +230,51 @@ export default function AdminAuditPage() {
 
       {/* Logs Table / List */}
       {loading ? (
-        <div className="p-12 text-center text-gray-400 space-y-3" style={{ backgroundColor: cardBg, borderColor: cardBorder }}>
-          <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-r-transparent" style={{ borderColor: `${cardHighlight} transparent ${cardHighlight} ${cardHighlight}` }} />
+        <div
+          style={{ borderColor: cardBorder, color: mutedTextColor }}
+          className="et-admin-glass et-dashboard-enter p-12 border rounded-2xl text-center space-y-3"
+        >
+          <div
+            className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-r-transparent"
+            style={{ borderColor: `${cardHighlight} transparent ${cardHighlight} ${cardHighlight}` }}
+          />
           <div className="text-xs font-medium">Audit napló adatok betöltése...</div>
         </div>
       ) : filteredLogs.length === 0 ? (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-12 border rounded-xl text-center space-y-2 shadow-sm">
-          <Activity size={36} className="mx-auto text-gray-500" />
-          <h3 className="text-base font-bold text-gray-300">Nincs a szűrésnek megfelelő audit bejegyzés</h3>
-          <p className="text-xs text-gray-400">Próbáld meg megváltoztatni a keresési feltételeket vagy a modul szűrőt.</p>
-        </div>
+        <AdminEmptyState
+          icon={<Activity size={24} />}
+          title="Nincs a szűrésnek megfelelő audit bejegyzés"
+          description="Próbáld meg megváltoztatni a keresési feltételeket vagy a modul szűrőt."
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
+        />
       ) : (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-xl overflow-hidden shadow-lg">
-          <div style={{ borderColor: cardBorder }} className="divide-y divide-gray-800/60">
+        <div
+          style={{ borderColor: cardBorder }}
+          className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden"
+        >
+          <div style={{ borderColor: cardBorder }} className="divide-y divide-white/5">
             {filteredLogs.map((log) => {
               const badgeInfo = getActionBadgeClass(log.action);
               const moduleName = MODULE_LABELS[log.targetModule.toLowerCase()] || log.targetModule;
 
               return (
-                <div key={log.id} className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div
+                  key={log.id}
+                  className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-white/[0.03] transition-colors"
+                >
                   <div className="space-y-1.5 flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded border uppercase font-mono ${badgeInfo.labelClass}`}>
+                      <span className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2.5 py-0.5 rounded-lg border uppercase font-mono ${badgeInfo.labelClass}`}>
                         {badgeInfo.icon}
                         {log.action}
                       </span>
-                      <span className="text-[11px] font-semibold text-gray-400 bg-white/5 border border-white/10 px-2 py-0.5 rounded">
+                      <span
+                        style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+                        className="text-[11px] font-semibold border px-2 py-0.5 rounded-lg"
+                      >
                         Modul: {moduleName}
                       </span>
                     </div>
@@ -244,14 +283,17 @@ export default function AdminAuditPage() {
                       {log.details || '—'}
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                      <User size={12} className="text-gray-500" />
-                      <span className="font-mono text-gray-300">{log.actorEmail}</span>
+                    <div className="flex items-center gap-2 text-xs" style={{ color: mutedTextColor }}>
+                      <User size={12} />
+                      <span className="font-mono">{log.actorEmail}</span>
                     </div>
                   </div>
 
-                  <div className="text-xs text-gray-400 flex items-center gap-1.5 shrink-0 self-start md:self-auto font-mono bg-white/5 px-2.5 py-1 rounded-md border border-white/5">
-                    <Clock size={13} className="text-gray-500" />
+                  <div
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }}
+                    className="text-xs flex items-center gap-1.5 shrink-0 self-start md:self-auto font-mono px-2.5 py-1.5 rounded-xl border"
+                  >
+                    <Clock size={13} />
                     {new Date(log.timestamp).toLocaleString('hu-HU', {
                       year: 'numeric',
                       month: '2-digit',
