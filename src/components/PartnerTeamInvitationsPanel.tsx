@@ -108,7 +108,7 @@ export default function PartnerTeamInvitationsPanel({
       const [membersRes, invList] = await Promise.all([
         supabase
           .from('partner_users')
-          .select('partner_id, user_id, member_role, created_at, profiles(id, full_name, email)')
+          .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(id, full_name, email)')
           .eq('partner_id', partnerId)
           .order('created_at', { ascending: true }),
         listInvitations(partnerId),
