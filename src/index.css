@@ -14,6 +14,18 @@
   --color-admin-card-border: #3c404b;
   --color-admin-card-highlight: #EC4899;
   --color-admin-card-highlight-bg: rgba(236, 72, 153, 0.11);
+
+  --et-glass-bg-opacity: 66%;
+  --et-glass-hero-opacity: 70%;
+  --et-glow-intensity: 1;
+  --et-glass-blur: 16px;
+  --et-glass-blur-hero: 20px;
+  --et-shadow-intensity: 1;
+  --et-motion-intensity: 1;
+  --et-motion-speed: 1;
+  --et-motion-fast: 160ms;
+  --et-motion-base: 260ms;
+  --et-motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 /* Ensure accessible contrast on accent CTA buttons and badges (WCAG AA min 4.5:1) */
@@ -141,6 +153,112 @@
   animation: none !important;
 }
 
+@keyframes etDashboardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(10px * var(--et-motion-intensity, 1))) scale(calc(1 - 0.01 * var(--et-motion-intensity, 1)));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.et-dashboard-enter {
+  animation: etDashboardEnter var(--et-motion-base, 260ms) var(--et-motion-ease, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.et-admin-glass {
+  background-color: var(--color-admin-card-bg, #111111);
+  background-color: color-mix(in srgb, var(--color-admin-card-bg, #111111) var(--et-glass-bg-opacity, 66%), transparent);
+  background-image: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(255, 255, 255, 0.015) 48%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  backdrop-filter: blur(var(--et-glass-blur, 16px)) saturate(125%);
+  -webkit-backdrop-filter: blur(var(--et-glass-blur, 16px)) saturate(125%);
+  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) 75%, rgba(255, 255, 255, 0.16));
+  box-shadow:
+    0 18px 40px -18px rgba(0, 0, 0, calc(0.62 * var(--et-shadow-intensity, 1))),
+    0 2px 10px -4px rgba(0, 0, 0, calc(0.35 * var(--et-shadow-intensity, 1))),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22);
+}
+
+.et-admin-glass-hero {
+  background-color: var(--color-admin-card-bg, #111111);
+  background-color: color-mix(in srgb, var(--color-admin-card-bg, #111111) var(--et-glass-hero-opacity, 70%), transparent);
+  background-image: linear-gradient(
+    125deg,
+    color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) calc(14% * var(--et-glow-intensity, 1)), transparent) 0%,
+    rgba(255, 255, 255, 0.06) 35%,
+    rgba(0, 0, 0, 0.16) 100%
+  );
+  backdrop-filter: blur(var(--et-glass-blur-hero, 20px)) saturate(135%);
+  -webkit-backdrop-filter: blur(var(--et-glass-blur-hero, 20px)) saturate(135%);
+  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) 68%, rgba(255, 255, 255, 0.22));
+  box-shadow:
+    0 22px 50px -20px rgba(0, 0, 0, calc(0.7 * var(--et-shadow-intensity, 1))),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+
+.et-admin-kpi-card {
+  transition:
+    transform var(--et-motion-fast, 160ms) var(--et-motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--et-motion-fast, 160ms) ease,
+    box-shadow var(--et-motion-base, 260ms) ease;
+}
+
+.et-admin-kpi-card:hover {
+  transform: translateY(calc(-3px * var(--et-motion-intensity, 1)));
+  border-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 48%, rgba(255, 255, 255, 0.22)) !important;
+  box-shadow:
+    0 22px 44px -18px rgba(0, 0, 0, calc(0.72 * var(--et-shadow-intensity, 1))),
+    0 0 24px -10px color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) calc(35% * var(--et-glow-intensity, 1)), transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.et-admin-glass-tile {
+  background-color: rgba(255, 255, 255, 0.035);
+  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.06) 0%, transparent 70%);
+  box-shadow:
+    0 6px 18px -10px rgba(0, 0, 0, calc(0.45 * var(--et-shadow-intensity, 1))),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition:
+    transform var(--et-motion-fast, 160ms) var(--et-motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
+    border-color var(--et-motion-fast, 160ms) ease,
+    background-color var(--et-motion-fast, 160ms) ease,
+    box-shadow var(--et-motion-base, 260ms) ease;
+}
+
+.et-admin-glass-tile:hover {
+  transform: translateY(calc(-2px * var(--et-motion-intensity, 1)));
+  background-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 10%, rgba(255, 255, 255, 0.05));
+  border-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 45%, rgba(255, 255, 255, 0.2)) !important;
+  box-shadow:
+    0 14px 28px -14px rgba(0, 0, 0, calc(0.6 * var(--et-shadow-intensity, 1))),
+    0 0 18px -10px color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) calc(32% * var(--et-glow-intensity, 1)), transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+@media (max-width: 767px) {
+  .et-admin-glass,
+  .et-admin-glass-hero {
+    background-color: color-mix(in srgb, var(--color-admin-card-bg, #111111) 92%, transparent);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.et-focus-ring:focus-visible {
+  outline: 2px solid var(--color-admin-card-highlight, #FFC400);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-banner-fade-in,
   .animate-banner-float,
@@ -149,9 +267,14 @@
   .banner-trans-fade,
   .banner-trans-slide-left,
   .banner-trans-slide-up,
-  .banner-trans-zoom {
+  .banner-trans-zoom,
+  .et-dashboard-enter,
+  .et-admin-kpi-card,
+  .et-admin-glass-tile,
+  .animate-pulse {
     animation: none !important;
     transform: none !important;
+    transition: none !important;
   }
 }
 

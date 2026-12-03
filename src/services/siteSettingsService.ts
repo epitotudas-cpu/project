@@ -1,6 +1,103 @@
 import { useState, useEffect } from 'react';
 import { readAppConfig, writeAppConfig } from './appConfigService';
 
+export interface VisualEffectsSettings {
+  glassOpacity: number;
+  glowIntensity: number;
+  glassBlur: number;
+  shadowIntensity: number;
+  motionIntensity: number;
+  motionSpeed: number;
+}
+
+export const DEFAULT_VISUAL_EFFECTS: VisualEffectsSettings = {
+  glassOpacity: 66,
+  glowIntensity: 100,
+  glassBlur: 16,
+  shadowIntensity: 100,
+  motionIntensity: 100,
+  motionSpeed: 1,
+};
+
+export const VISUAL_EFFECT_BOUNDS = {
+  glassOpacity: { min: 45, max: 95, step: 1 },
+  glowIntensity: { min: 0, max: 150, step: 5 },
+  glassBlur: { min: 0, max: 28, step: 1 },
+  shadowIntensity: { min: 0, max: 150, step: 5 },
+  motionIntensity: { min: 0, max: 150, step: 5 },
+  motionSpeed: { min: 0.5, max: 2, step: 0.1 },
+} as const;
+
+function clampEffectNumber(value: unknown, min: number, max: number, fallback: number, decimals = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  const clamped = Math.min(max, Math.max(min, value));
+  if (decimals <= 0) return Math.round(clamped);
+  const factor = Math.pow(10, decimals);
+  return Math.round(clamped * factor) / factor;
+}
+
+export function normalizeVisualEffects(input?: unknown): VisualEffectsSettings {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ...DEFAULT_VISUAL_EFFECTS };
+  }
+  const raw = input as Partial<Record<keyof VisualEffectsSettings, unknown>>;
+  return {
+    glassOpacity: clampEffectNumber(
+      raw.glassOpacity,
+      VISUAL_EFFECT_BOUNDS.glassOpacity.min,
+      VISUAL_EFFECT_BOUNDS.glassOpacity.max,
+      DEFAULT_VISUAL_EFFECTS.glassOpacity
+    ),
+    glowIntensity: clampEffectNumber(
+      raw.glowIntensity,
+      VISUAL_EFFECT_BOUNDS.glowIntensity.min,
+      VISUAL_EFFECT_BOUNDS.glowIntensity.max,
+      DEFAULT_VISUAL_EFFECTS.glowIntensity
+    ),
+    glassBlur: clampEffectNumber(
+      raw.glassBlur,
+      VISUAL_EFFECT_BOUNDS.glassBlur.min,
+      VISUAL_EFFECT_BOUNDS.glassBlur.max,
+      DEFAULT_VISUAL_EFFECTS.glassBlur
+    ),
+    shadowIntensity: clampEffectNumber(
+      raw.shadowIntensity,
+      VISUAL_EFFECT_BOUNDS.shadowIntensity.min,
+      VISUAL_EFFECT_BOUNDS.shadowIntensity.max,
+      DEFAULT_VISUAL_EFFECTS.shadowIntensity
+    ),
+    motionIntensity: clampEffectNumber(
+      raw.motionIntensity,
+      VISUAL_EFFECT_BOUNDS.motionIntensity.min,
+      VISUAL_EFFECT_BOUNDS.motionIntensity.max,
+      DEFAULT_VISUAL_EFFECTS.motionIntensity
+    ),
+    motionSpeed: clampEffectNumber(
+      raw.motionSpeed,
+      VISUAL_EFFECT_BOUNDS.motionSpeed.min,
+      VISUAL_EFFECT_BOUNDS.motionSpeed.max,
+      DEFAULT_VISUAL_EFFECTS.motionSpeed,
+      1
+    ),
+  };
+}
+
+export function getVisualEffectsCssVars(input?: Partial<VisualEffectsSettings> | null): Record<string, string> {
+  const v = normalizeVisualEffects(input);
+  return {
+    '--et-glass-bg-opacity': `${v.glassOpacity}%`,
+    '--et-glass-hero-opacity': `${Math.min(98, v.glassOpacity + 4)}%`,
+    '--et-glow-intensity': (v.glowIntensity / 100).toFixed(2),
+    '--et-glass-blur': `${v.glassBlur}px`,
+    '--et-glass-blur-hero': `${Math.min(32, v.glassBlur + 4)}px`,
+    '--et-shadow-intensity': (v.shadowIntensity / 100).toFixed(2),
+    '--et-motion-intensity': (v.motionIntensity / 100).toFixed(2),
+    '--et-motion-speed': v.motionSpeed.toString(),
+    '--et-motion-fast': `${Math.round(160 / v.motionSpeed)}ms`,
+    '--et-motion-base': `${Math.round(260 / v.motionSpeed)}ms`,
+  };
+}
+
 export interface SiteSettings {
   // Branding & Design
   siteTitle: string;
@@ -14,6 +111,9 @@ export interface SiteSettings {
   adminBgColor?: string;
   adminCardBgColor?: string;
   adminCardHighlightColor?: string;
+
+  // Centralized Visual Effects (Dashboard / Glassmorphism & Motion)
+  visualEffects?: VisualEffectsSettings;
 
   // Customizable Section Texts & Content Styling
   heroMainTitle: string;
@@ -141,6 +241,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   adminBgColor: '#423f3e',
   adminCardBgColor: '#2b2e36',
   adminCardHighlightColor: '#EC4899',
+  visualEffects: { ...DEFAULT_VISUAL_EFFECTS },
 
   heroMainTitle: 'Magyarország építőipari tudásbázisa',
   heroSubtitle: 'Szakmai enciklopédia, megbízható útmutatók, kalkulátorok és szerszámkatalógus szakembereknek, tanulóknak és kivitelezőknek egyaránt.',
@@ -345,6 +446,11 @@ export function applySiteSettings(settings: SiteSettings): void {
     document.documentElement.style.setProperty('--color-admin-card-highlight', adminCardHighlight);
     document.documentElement.style.setProperty('--color-admin-card-highlight-bg', `${adminCardHighlight}1C`);
 
+    const effectVars = getVisualEffectsCssVars(settings?.visualEffects);
+    for (const [varName, varValue] of Object.entries(effectVars)) {
+      document.documentElement.style.setProperty(varName, varValue);
+    }
+
     const activeHash = typeof window !== 'undefined' ? window.location.hash.replace(/^#\/?/, '') : '';
     if (settings?.siteTitle && (!activeHash || activeHash === 'home')) {
       document.title = `${settings.siteTitle} - ${settings.tagline || 'Építőipari Tudásbázis & Szakmai Enciklopédia'}`;
@@ -464,6 +570,7 @@ export function getSiteSettings(): SiteSettings {
     // 1. Check in-memory global window cache first
     if (typeof window !== 'undefined' && window.__GLOBAL_SITE_SETTINGS__) {
       window.__GLOBAL_SITE_SETTINGS__.logoUrl = sanitizeLogoUrl(window.__GLOBAL_SITE_SETTINGS__.logoUrl);
+      window.__GLOBAL_SITE_SETTINGS__.visualEffects = normalizeVisualEffects(window.__GLOBAL_SITE_SETTINGS__.visualEffects);
       return window.__GLOBAL_SITE_SETTINGS__;
     }
 
@@ -479,6 +586,7 @@ export function getSiteSettings(): SiteSettings {
           ...DEFAULT_SITE_SETTINGS.enabledNavItems,
           ...(init.enabledNavItems || {}),
         },
+        visualEffects: normalizeVisualEffects(init.visualEffects),
       };
       window.__GLOBAL_SITE_SETTINGS__ = settings;
       applySiteSettings(settings);
@@ -499,6 +607,7 @@ export function getSiteSettings(): SiteSettings {
           ...DEFAULT_SITE_SETTINGS.enabledNavItems,
           ...(parsed.enabledNavItems || {}),
         },
+        visualEffects: normalizeVisualEffects(parsed.visualEffects),
       };
       if (typeof window !== 'undefined') {
         window.__GLOBAL_SITE_SETTINGS__ = settings;
@@ -524,6 +633,7 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
   try {
     const updatedSettings: SiteSettings = {
       ...settings,
+      visualEffects: normalizeVisualEffects(settings.visualEffects),
       iconsUpdatedAt: Date.now(),
     };
     if (typeof window !== 'undefined') {
@@ -595,6 +705,7 @@ export async function fetchSiteSettingsFromCloud(): Promise<SiteSettings | null>
               ...DEFAULT_SITE_SETTINGS.enabledNavItems,
               ...(parsed.enabledNavItems || {}),
             },
+            visualEffects: normalizeVisualEffects(parsed.visualEffects),
           };
 
           if (typeof window !== 'undefined') {
