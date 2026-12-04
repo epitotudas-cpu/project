@@ -70,6 +70,7 @@ const AdminCategoriesPage = lazy(() => import('./pages/AdminCategoriesPage'));
 const AdminGlossaryPage = lazy(() => import('./pages/AdminGlossaryPage'));
 const AdminBooksPage = lazy(() => import('./pages/AdminBooksPage'));
 const AdminToolsPage = lazy(() => import('./pages/AdminToolsPage'));
+const AdminSoftwarePage = lazy(() => import('./pages/AdminSoftwarePage'));
 const AdminTradesPage = lazy(() => import('./pages/AdminTradesPage'));
 const AdminJobsPage = lazy(() => import('./pages/AdminJobsPage'));
 const AdminCoursesPage = lazy(() => import('./pages/AdminCoursesPage'));
@@ -385,6 +386,7 @@ function EditorPanelContent({ onNavigate }: { onNavigate: (page: string) => void
       {editorView === 'safety' && (canView('safety') ? <AdminKnowledgeHubPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
       {editorView === 'materials' && (canView('catalog') ? <AdminMaterialsPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
       {editorView === 'tools' && (canView('catalog') ? <AdminToolsPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
+      {editorView === 'software' && (canView('catalog') ? <AdminSoftwarePage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
       {editorView === 'books' && (canView('catalog') ? <AdminBooksPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
       {editorView === 'moderation' && (canView('moderation') ? <AdminModerationPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
       {editorView === 'settings' && <EditorSettingsPage />}
@@ -1601,6 +1603,7 @@ function AppContent() {
               if (view === 'trades') return <AdminTradesPage initialSearchQuery={searchQuery} />;
               if (view === 'books') return <AdminBooksPage initialSearchQuery={searchQuery} />;
               if (view === 'tools') return <AdminToolsPage initialSearchQuery={searchQuery} />;
+              if (view === 'software') return <AdminSoftwarePage initialSearchQuery={searchQuery} />;
               if (view === 'jobs') return <AdminJobsPage initialSearchQuery={searchQuery} />;
               if (view === 'courses') return <AdminCoursesPage initialSearchQuery={searchQuery} />;
               if (view === 'users') return <AdminUsersPage initialSearchQuery={searchQuery} />;

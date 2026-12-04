@@ -27,6 +27,8 @@ interface EditToolModalProps {
   tool: Tool | null; // null = create mode
   onClose: () => void;
   onSaved: (saved: Tool) => void;
+  defaultType?: string;
+  excludeSoftwareCategory?: boolean;
 }
 
 interface FormState {
@@ -159,10 +161,18 @@ function AutoGrowTextarea(
   );
 }
 
-export default function EditToolModal({ tool, onClose, onSaved }: EditToolModalProps) {
+export default function EditToolModal({
+  tool,
+  onClose,
+  onSaved,
+  defaultType,
+  excludeSoftwareCategory = false,
+}: EditToolModalProps) {
   const isCreate = tool === null;
   const [activeTab, setActiveTab] = useState<'basic' | 'content' | 'specs' | 'media' | 'products' | 'seo'>('basic');
-  const [form, setForm] = useState<FormState>(() => (tool ? formFromTool(tool) : EMPTY_FORM));
+  const [form, setForm] = useState<FormState>(() =>
+    tool ? formFromTool(tool) : { ...EMPTY_FORM, type: defaultType || EMPTY_FORM.type }
+  );
   const [products, setProducts] = useState<RecommendedProduct[]>(() =>
     tool?.recommended_products ? (JSON.parse(JSON.stringify(tool.recommended_products)) as RecommendedProduct[]) : []
   );
@@ -203,7 +213,7 @@ export default function EditToolModal({ tool, onClose, onSaved }: EditToolModalP
       setParts(partsFromTool(tool));
       setSlugTouched(true);
     } else {
-      setForm({ ...EMPTY_FORM });
+      setForm({ ...EMPTY_FORM, type: defaultType || EMPTY_FORM.type });
       setProducts([]);
       setCustomSpecs([]);
       setParts([]);
@@ -213,7 +223,7 @@ export default function EditToolModal({ tool, onClose, onSaved }: EditToolModalP
     setContentSubTab('edit');
     setError(null);
     setSaveStatus('idle');
-  }, [tool]);
+  }, [tool, defaultType]);
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -601,7 +611,10 @@ export default function EditToolModal({ tool, onClose, onSaved }: EditToolModalP
                     placeholder="pl. Gépek és kisgépek"
                   />
                   <datalist id="tool-category-suggestions">
-                    {TOOL_CATEGORY_SUGGESTIONS.map((cat) => (
+                    {(excludeSoftwareCategory
+                      ? TOOL_CATEGORY_SUGGESTIONS.filter((c) => c !== 'Digitális eszközök és szoftverek')
+                      : TOOL_CATEGORY_SUGGESTIONS
+                    ).map((cat) => (
                       <option key={cat} value={cat} />
                     ))}
                   </datalist>

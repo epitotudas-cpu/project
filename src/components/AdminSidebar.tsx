@@ -1,5 +1,5 @@
 import { useState, useRef, useLayoutEffect, useEffect, useCallback } from 'react';
-import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare, ChevronDown } from 'lucide-react';
+import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Laptop, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare, ChevronDown } from 'lucide-react';
 import { useSiteSettings, adjustColorBrightness, getContrastTextColor, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
@@ -15,6 +15,7 @@ export type AdminView =
   | 'trades'
   | 'books'
   | 'tools'
+  | 'software'
   | 'jobs'
   | 'courses'
   | 'users'
@@ -64,6 +65,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'glossary', label: 'Szakmai Kislexikon', icon: BookOpen },
       { id: 'knowledge-hub', label: 'Munkavédelem & Szabványok', icon: HardHat },
       { id: 'tools', label: 'Eszközök & gépek enciklopédiája', icon: Drill },
+      { id: 'software', label: 'Szoftverek', icon: Laptop },
       { id: 'books', label: 'Szakmai Könyvek', icon: Library },
     ],
   },

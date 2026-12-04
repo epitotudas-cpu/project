@@ -14,6 +14,7 @@ import {
   Construction,
   BrickWall,
   Drill,
+  Laptop,
   Library,
   Home,
   LogOut,
@@ -35,6 +36,7 @@ export type EditorView =
   | 'safety'
   | 'materials'
   | 'tools'
+  | 'software'
   | 'books'
   | 'moderation'
   | 'settings';
@@ -58,6 +60,7 @@ const EDITOR_NAV_ITEMS: Array<{ id: EditorView; moduleId: string; label: string;
   { id: 'safety', moduleId: 'safety', label: 'Munkavédelem', icon: HardHat },
   { id: 'materials', moduleId: 'catalog', label: 'Építőipari Anyagok', icon: BrickWall },
   { id: 'tools', moduleId: 'catalog', label: 'Eszközök & gépek enciklopédiája', icon: Drill },
+  { id: 'software', moduleId: 'catalog', label: 'Szoftverek', icon: Laptop },
   { id: 'books', moduleId: 'catalog', label: 'Szakmai Könyvek', icon: Library },
   { id: 'moderation', moduleId: 'moderation', label: 'Moderáció & Felülvizsgálat', icon: CheckSquare },
   { id: 'settings', moduleId: 'settings', label: 'Téma & Beállítások', icon: Settings },

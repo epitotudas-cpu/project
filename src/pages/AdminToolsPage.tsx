@@ -11,6 +11,7 @@ import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '..
 type StatusFilter = 'all' | Tool['status'];
 
 const ITEMS_PER_PAGE = 20;
+const SOFTWARE_TOOL_TYPE = 'Digitális eszközök és szoftverek';
 
 function normalizeSearchText(value: string): string {
   return value
@@ -66,19 +67,24 @@ export default function AdminToolsPage({ initialSearchQuery, readOnly = false }:
     loadTools();
   }, [loadTools]);
 
+  const nonSoftwareTools = useMemo(
+    () => tools.filter((t) => (t.type ?? '').trim() !== SOFTWARE_TOOL_TYPE),
+    [tools]
+  );
+
   const availableCategories = useMemo(() => {
     return Array.from(
       new Set(
-        tools
+        nonSoftwareTools
           .map((t) => (t.type ?? '').trim())
           .filter((type) => type.length > 0)
       )
     ).sort((a, b) => a.localeCompare(b, 'hu'));
-  }, [tools]);
+  }, [nonSoftwareTools]);
 
   const filtered = useMemo(() => {
     const q = normalizeSearchText(search);
-    return tools.filter((t) => {
+    return nonSoftwareTools.filter((t) => {
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
       if (categoryFilter !== 'all' && (t.type ?? '').trim() !== categoryFilter) return false;
       if (!q) return true;
@@ -89,7 +95,7 @@ export default function AdminToolsPage({ initialSearchQuery, readOnly = false }:
         normalizeSearchText(t.brand ?? '').includes(q)
       );
     });
-  }, [tools, search, categoryFilter, statusFilter]);
+  }, [nonSoftwareTools, search, categoryFilter, statusFilter]);
 
   const {
     currentPage,
@@ -333,7 +339,7 @@ export default function AdminToolsPage({ initialSearchQuery, readOnly = false }:
             <Wrench style={{ color: cardHighlight }} size={28} /> Eszközök &amp; gépek enciklopédiája
           </h1>
           <p className="text-sm text-gray-400 mt-1">
-            Összesen {tools.length} bejegyzés
+            Összesen {nonSoftwareTools.length} bejegyzés
             {(search.trim() || categoryFilter !== 'all' || statusFilter !== 'all') && (
               <span> (szűrt találat: {filtered.length})</span>
             )}
@@ -531,6 +537,7 @@ export default function AdminToolsPage({ initialSearchQuery, readOnly = false }:
           tool={editing}
           onClose={closeEditor}
           onSaved={handleSaved}
+          excludeSoftwareCategory
         />
       )}
 
