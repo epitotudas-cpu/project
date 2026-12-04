@@ -289,9 +289,70 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
   const strength = passwordStrength(password);
 
   return (
-    <div className="min-h-screen bg-[#081B35] flex flex-col justify-between items-center px-3 sm:px-4 py-6 sm:py-10 text-white selection:bg-[#4165b4] selection:text-white max-w-full overflow-x-hidden">
+    <div className="relative min-h-screen bg-[#081B35] flex flex-col justify-between items-center px-3 sm:px-4 py-6 sm:py-10 text-white selection:bg-[#4165b4] selection:text-white max-w-full overflow-x-hidden">
+      <style>{`
+        @keyframes etRegCardEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 10px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+        @keyframes etRegStepEnter {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 6px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+        @keyframes etRegAmbientDrift {
+          0% {
+            transform: translate3d(0, 0, 0) scale(1);
+          }
+          100% {
+            transform: translate3d(18px, -14px, 0) scale(1.06);
+          }
+        }
+        .et-reg-card-enter {
+          animation: etRegCardEnter 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .et-reg-step-enter {
+          animation: etRegStepEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+        }
+        .et-reg-ambient-drift {
+          animation: etRegAmbientDrift 18s ease-in-out infinite alternate;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .et-reg-card-enter,
+          .et-reg-step-enter,
+          .et-reg-ambient-drift {
+            animation: none !important;
+            opacity: 1 !important;
+            transform: none !important;
+          }
+        }
+      `}</style>
+
+      {/* Subtle ambient background depth */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div
+          className="absolute inset-0"
+          style={{
+            background: 'radial-gradient(ellipse 80% 50% at 50% 0%, rgba(65, 101, 180, 0.16), transparent 70%)',
+          }}
+        />
+        <div className="et-reg-ambient-drift absolute -top-28 -left-24 w-80 h-80 sm:w-[440px] sm:h-[440px] rounded-full bg-[#4165b4]/15 blur-[110px]" />
+        <div className="et-reg-ambient-drift absolute -bottom-32 -right-24 w-80 h-80 sm:w-[460px] sm:h-[460px] rounded-full bg-[#1E3A64]/35 blur-[120px]" style={{ animationDelay: '-9s' }} />
+      </div>
+
       {/* Top Bar / Back button */}
-      <div className="w-full max-w-lg flex items-center justify-between">
+      <div className="relative z-10 w-full max-w-lg flex items-center justify-between">
         <button
           onClick={() => {
             if (step !== 'type_selection') {
@@ -300,7 +361,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
               onNavigate('home');
             }
           }}
-          className="inline-flex items-center gap-2 text-xs font-semibold text-gray-400 hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-2 text-xs font-semibold text-gray-400 hover:text-white transition-colors cursor-pointer rounded-md px-1.5 py-1 -ml-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
         >
           <ArrowLeft size={14} />
           {step !== 'type_selection' ? 'Vissza a típusválasztáshoz' : 'Vissza a főoldalra'}
@@ -308,19 +369,20 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
       </div>
 
       {/* Centered Auth Card */}
-      <div className="w-full max-w-lg my-auto py-4 sm:py-6 overflow-hidden min-w-0">
-        <div className="bg-[#0C213E]/90 backdrop-blur-md border border-[#1E3A64] rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-10 shadow-2xl space-y-6 overflow-hidden min-w-0">
+      <div className="relative z-10 w-full max-w-lg my-auto py-4 sm:py-6 min-w-0">
+        <div className="et-reg-card-enter relative bg-[#0C213E]/85 backdrop-blur-xl border border-[#264778]/85 rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-10 shadow-[0_24px_64px_-16px_rgba(2,8,20,0.78),0_8px_24px_-8px_rgba(8,27,53,0.65),0_0_0_1px_rgba(65,101,180,0.12),inset_0_1px_0_0_rgba(255,255,255,0.08)] space-y-6 overflow-hidden min-w-0">
+          <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#4165b4]/60 to-transparent" />
           {/* Brand Logo & Header */}
           <div className="text-center space-y-3">
             <button
               onClick={() => onNavigate('home')}
-              className="inline-flex items-center gap-3 group focus:outline-none cursor-pointer"
+              className="inline-flex items-center gap-3 group rounded-xl px-2 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60 cursor-pointer"
               aria-label="ÉpítőTudás főoldal"
             >
               <img
                 src={logoUrl}
                 alt={`${siteSettings.siteTitle || 'ÉpítőTudás'} logó`}
-                className="h-10 max-h-12 max-w-[220px] w-auto object-contain transition-transform group-hover:scale-105 shrink-0"
+                className="h-10 max-h-12 max-w-[220px] w-auto object-contain transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100 shrink-0"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/logo.png';
                 }}
@@ -341,7 +403,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
 
           {/* STEP 0: TYPE SELECTION CARD SYSTEM */}
           {step === 'type_selection' && (
-            <div className="space-y-6 pt-2">
+            <div key="step-type-selection" className="et-reg-step-enter space-y-6 pt-2">
               <div className="text-center">
                 <h2 className="text-sm font-bold text-gray-300 uppercase tracking-wider">
                   Miért regisztrálsz? Válaszd ki a célodat:
@@ -356,7 +418,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     setUserType('tanulo');
                     setStep('standard_form');
                   }}
-                  className="group relative flex items-start gap-4 p-5 bg-[#081528] hover:bg-[#112a4f] border border-[#1E3A64] hover:border-[#4165b4] rounded-2xl transition-all duration-200 text-left shadow-md cursor-pointer hover:shadow-xl hover:scale-[1.01]"
+                  className="group relative flex items-start gap-4 p-5 bg-[#081528]/90 hover:bg-[#112a4f]/90 border border-[#1E3A64] hover:border-[#4165b4] rounded-2xl transition-all duration-200 text-left shadow-[0_8px_24px_-10px_rgba(2,8,20,0.65),inset_0_1px_0_0_rgba(255,255,255,0.04)] hover:shadow-[0_16px_32px_-12px_rgba(2,8,20,0.75)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/70 motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 cursor-pointer"
                 >
                   <div className="p-3 bg-[#4165b4]/20 border border-[#4165b4]/40 rounded-xl text-[#4165b4] group-hover:bg-[#4165b4] group-hover:text-white transition-colors shrink-0">
                     <GraduationCap size={28} />
@@ -386,7 +448,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     setUserType('szakember');
                     setStep('standard_form');
                   }}
-                  className="group relative flex items-start gap-4 p-5 bg-[#081528] hover:bg-[#112a4f] border border-[#1E3A64] hover:border-amber-500/60 rounded-2xl transition-all duration-200 text-left shadow-md cursor-pointer hover:shadow-xl hover:scale-[1.01]"
+                  className="group relative flex items-start gap-4 p-5 bg-[#081528]/90 hover:bg-[#112a4f]/90 border border-[#1E3A64] hover:border-amber-500/60 rounded-2xl transition-all duration-200 text-left shadow-[0_8px_24px_-10px_rgba(2,8,20,0.65),inset_0_1px_0_0_rgba(255,255,255,0.04)] hover:shadow-[0_16px_32px_-12px_rgba(2,8,20,0.75)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.995] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70 motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 cursor-pointer"
                 >
                   <div className="p-3 bg-amber-500/20 border border-amber-500/40 rounded-xl text-amber-400 group-hover:bg-amber-500 group-hover:text-black transition-colors shrink-0">
                     <HardHat size={28} />
@@ -415,7 +477,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                 <button
                   type="button"
                   onClick={() => setStep('invite_code_form')}
-                  className="inline-flex items-center gap-2 text-xs font-bold text-[#4165b4] hover:text-blue-300 transition-colors cursor-pointer bg-[#4165b4]/10 hover:bg-[#4165b4]/20 border border-[#4165b4]/30 px-3 sm:px-4 py-2.5 rounded-xl w-full justify-center text-center leading-normal"
+                  className="inline-flex items-center gap-2 text-xs font-bold text-[#4165b4] hover:text-blue-300 transition-all duration-200 cursor-pointer bg-[#4165b4]/10 hover:bg-[#4165b4]/20 border border-[#4165b4]/30 hover:border-[#4165b4]/55 px-3 sm:px-4 py-2.5 rounded-xl w-full justify-center text-center leading-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100"
                 >
                   <Building2 size={16} className="shrink-0" />
                   <span className="break-words">Partner vagy iskola meghívással? (Meghívókóddal regisztrálok)</span>
@@ -426,8 +488,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
 
           {/* STEP: INVITE CODE FORM */}
           {step === 'invite_code_form' && (
-            <div className="space-y-5 min-w-0">
-              <div className="p-3.5 sm:p-4 bg-[#081528] border border-[#1E3A64] rounded-2xl space-y-3 min-w-0">
+            <div key="step-invite-code" className="et-reg-step-enter space-y-5 min-w-0">
+              <div className="p-3.5 sm:p-4 bg-[#081528]/90 border border-[#1E3A64] rounded-2xl space-y-3 min-w-0 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)]">
                 <h3 className="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-2">
                   <KeyRound size={16} className="text-[#4165b4] shrink-0" />
                   <span>Adja meg a kapott meghívókódot:</span>
@@ -438,13 +500,13 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                     value={inviteCodeInput}
                     onChange={(e) => setInviteCodeInput(e.target.value.toUpperCase())}
                     placeholder="pl. ET-INV-8K92X"
-                    className="w-full sm:flex-1 min-w-0 bg-[#0C213E] border border-[#1E3A64] focus:border-[#4165b4] rounded-xl px-3.5 sm:px-4 py-2.5 text-sm text-white font-mono placeholder-gray-500 uppercase tracking-widest focus:outline-none"
+                    className="w-full sm:flex-1 min-w-0 bg-[#0C213E]/90 border border-[#1E3A64] hover:border-[#2d538a] focus:border-[#4165b4] focus:ring-2 focus:ring-[#4165b4]/35 rounded-xl px-3.5 sm:px-4 py-2.5 text-sm text-white font-mono placeholder-gray-500 uppercase tracking-widest focus:outline-none transition-all duration-200 motion-reduce:transition-none"
                   />
                   <button
                     type="button"
                     onClick={() => handleVerifyInviteCode()}
                     disabled={inviteLoading || !inviteCodeInput.trim()}
-                    className="w-full sm:w-auto px-4 py-2.5 bg-[#4165b4] hover:bg-[#325296] text-white font-bold text-xs rounded-xl disabled:opacity-50 transition-colors cursor-pointer shrink-0 whitespace-nowrap text-center"
+                    className="w-full sm:w-auto px-4 py-2.5 bg-[#4165b4] hover:bg-[#3658a1] active:bg-[#2d4a8a] text-white font-bold text-xs rounded-xl disabled:opacity-50 transition-all duration-200 shadow-[0_6px_16px_-6px_rgba(65,101,180,0.5)] cursor-pointer shrink-0 whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/70 active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100"
                   >
                     {inviteLoading ? 'Ellenőrzés...' : 'Kód ellenőrzése'}
                   </button>
@@ -491,9 +553,9 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
 
           {/* STEP 1: STANDARD REGISTRATION FORM */}
           {step === 'standard_form' && (
-            <>
+            <div key="step-standard-form" className="et-reg-step-enter space-y-4">
               {/* Type Badge Header */}
-              <div className="flex items-center justify-between p-3 bg-[#081528] border border-[#1E3A64] rounded-xl text-xs">
+              <div className="flex items-center justify-between p-3 bg-[#081528]/90 border border-[#1E3A64] rounded-xl text-xs shadow-[inset_0_1px_0_0_rgba(255,255,255,0.03)]">
                 <span className="text-gray-400">Választott felhasználói típus:</span>
                 <span className={`font-black uppercase tracking-wider px-2.5 py-1 rounded-lg border ${
                   userType === 'tanulo'
@@ -505,7 +567,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
               </div>
 
               {/* Email verification advance notice banner */}
-              <div className="p-3.5 bg-[#4165b4]/10 border border-[#4165b4]/20 rounded-xl text-xs text-blue-200 font-medium leading-relaxed flex items-start gap-2.5">
+              <div className="p-3.5 bg-[#4165b4]/10 border border-[#4165b4]/25 rounded-xl text-xs text-blue-200 font-medium leading-relaxed flex items-start gap-2.5">
                 <Info size={16} className="flex-shrink-0 mt-0.5 text-[#4165b4]" />
                 <span>A regisztráció után emailben küldünk egy megerősítő linket. A fiók használatához erősítse meg az email-címét.</span>
               </div>
@@ -516,8 +578,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <label htmlFor="register-fullname" className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5 cursor-pointer">
                     Teljes név <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
-                  <div className="relative">
-                    <User size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                  <div className="relative group">
+                    <User size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#6b8fd9] transition-colors pointer-events-none" />
                     <input
                       ref={fullNameRef}
                       id="register-fullname"
@@ -532,10 +594,10 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                         if (fieldErrors.fullName) setFieldErrors(prev => ({ ...prev, fullName: undefined }));
                       }}
                       placeholder="Kovács János"
-                      className={`w-full bg-[#081528] border rounded-xl pl-10 pr-4 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 transition-all ${
+                      className={`w-full bg-[#081528]/90 border rounded-xl pl-10 pr-4 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:bg-[#09182e] focus:ring-2 transition-all duration-200 motion-reduce:transition-none ${
                         fieldErrors.fullName
                           ? 'border-red-500/80 focus:border-red-500 focus:ring-red-500/20'
-                          : 'border-[#1E3A64] focus:border-[#4165b4] focus:ring-[#4165b4]/30'
+                          : 'border-[#1E3A64] hover:border-[#2d538a] focus:border-[#4165b4] focus:ring-[#4165b4]/35 focus:shadow-[0_0_0_3px_rgba(65,101,180,0.12)]'
                       }`}
                       autoComplete="name"
                     />
@@ -553,8 +615,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <label htmlFor="register-email" className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5 cursor-pointer">
                     Email-cím <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
-                  <div className="relative">
-                    <Mail size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                  <div className="relative group">
+                    <Mail size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#6b8fd9] transition-colors pointer-events-none" />
                     <input
                       ref={emailRef}
                       id="register-email"
@@ -567,10 +629,10 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                       onChange={(e) => handleEmailChange(e.target.value)}
                       onBlur={handleEmailBlur}
                       placeholder="pelda@email.hu"
-                      className={`w-full bg-[#081528] border rounded-xl pl-10 pr-4 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 transition-all ${
+                      className={`w-full bg-[#081528]/90 border rounded-xl pl-10 pr-4 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:bg-[#09182e] focus:ring-2 transition-all duration-200 motion-reduce:transition-none ${
                         fieldErrors.email
                           ? 'border-red-500/80 focus:border-red-500 focus:ring-red-500/20'
-                          : 'border-[#1E3A64] focus:border-[#4165b4] focus:ring-[#4165b4]/30'
+                          : 'border-[#1E3A64] hover:border-[#2d538a] focus:border-[#4165b4] focus:ring-[#4165b4]/35 focus:shadow-[0_0_0_3px_rgba(65,101,180,0.12)]'
                       }`}
                       autoComplete="email"
                     />
@@ -588,8 +650,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <label htmlFor="register-password" className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5 cursor-pointer">
                     Jelszó <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
-                  <div className="relative">
-                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                  <div className="relative group">
+                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#6b8fd9] transition-colors pointer-events-none" />
                     <input
                       ref={passwordRef}
                       id="register-password"
@@ -603,10 +665,10 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                         if (fieldErrors.password) setFieldErrors(prev => ({ ...prev, password: undefined }));
                       }}
                       placeholder="Legalább 8 karakter"
-                      className={`w-full bg-[#081528] border rounded-xl pl-10 pr-10 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 transition-all ${
+                      className={`w-full bg-[#081528]/90 border rounded-xl pl-10 pr-10 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:bg-[#09182e] focus:ring-2 transition-all duration-200 motion-reduce:transition-none ${
                         fieldErrors.password
                           ? 'border-red-500/80 focus:border-red-500 focus:ring-red-500/20'
-                          : 'border-[#1E3A64] focus:border-[#4165b4] focus:ring-[#4165b4]/30'
+                          : 'border-[#1E3A64] hover:border-[#2d538a] focus:border-[#4165b4] focus:ring-[#4165b4]/35 focus:shadow-[0_0_0_3px_rgba(65,101,180,0.12)]'
                       }`}
                       autoComplete="new-password"
                     />
@@ -615,7 +677,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                       onClick={() => setShowPassword(!showPassword)}
                       aria-pressed={showPassword}
                       aria-label={showPassword ? 'Jelszó elrejtése' : 'Jelszó megjelenítése'}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer"
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
                     >
                       {showPassword ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
@@ -623,7 +685,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   {strength && (
                     <div className="mt-2 flex items-center gap-2">
                       <div className="flex-1 h-1.5 bg-[#081528] rounded-full overflow-hidden border border-[#1E3A64]">
-                        <div className={`h-full rounded-full transition-all duration-300 ${strength.bg} ${strength.bar}`} />
+                        <div className={`h-full rounded-full transition-all duration-300 motion-reduce:transition-none ${strength.bg} ${strength.bar}`} />
                       </div>
                       <span className={`text-xs font-semibold ${strength.color}`}>{strength.label}</span>
                     </div>
@@ -635,8 +697,8 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <label htmlFor="register-confirm-password" className="block text-xs font-bold text-gray-300 uppercase tracking-wider mb-1.5 cursor-pointer">
                     Jelszó megerősítése <span className="text-red-400 font-bold" aria-hidden="true">*</span>
                   </label>
-                  <div className="relative">
-                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                  <div className="relative group">
+                    <Lock size={16} aria-hidden="true" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500 group-focus-within:text-[#6b8fd9] transition-colors pointer-events-none" />
                     <input
                       ref={confirmPasswordRef}
                       id="register-confirm-password"
@@ -651,10 +713,10 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                         if (fieldErrors.confirmPassword) setFieldErrors(prev => ({ ...prev, confirmPassword: undefined }));
                       }}
                       placeholder="Jelszó újra"
-                      className={`w-full bg-[#081528] border rounded-xl pl-10 pr-10 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:ring-2 transition-all ${
+                      className={`w-full bg-[#081528]/90 border rounded-xl pl-10 pr-10 py-3 text-base md:text-sm text-white placeholder-gray-500 focus:outline-none focus:bg-[#09182e] focus:ring-2 transition-all duration-200 motion-reduce:transition-none ${
                         fieldErrors.confirmPassword || (confirmPassword && password !== confirmPassword)
                           ? 'border-red-500/80 focus:border-red-500 focus:ring-red-500/20'
-                          : 'border-[#1E3A64] focus:border-[#4165b4] focus:ring-[#4165b4]/30'
+                          : 'border-[#1E3A64] hover:border-[#2d538a] focus:border-[#4165b4] focus:ring-[#4165b4]/35 focus:shadow-[0_0_0_3px_rgba(65,101,180,0.12)]'
                       }`}
                       autoComplete="new-password"
                     />
@@ -663,7 +725,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                       onClick={() => setShowConfirm(!showConfirm)}
                       aria-pressed={showConfirm}
                       aria-label={showConfirm ? 'Jelszó megerősítésének elrejtése' : 'Jelszó megerősítésének megjelenítése'}
-                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer"
+                      className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors p-1 cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
                     >
                       {showConfirm ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
                     </button>
@@ -684,7 +746,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
 
                 {/* Error Banner */}
                 {error && (
-                  <div role="alert" className="flex items-start gap-2.5 p-3.5 bg-red-950/60 border border-red-500/30 rounded-xl text-red-300">
+                  <div role="alert" className="flex items-start gap-2.5 p-3.5 bg-red-950/60 border border-red-500/30 rounded-xl text-red-300 shadow-sm">
                     <AlertCircle size={16} aria-hidden="true" className="flex-shrink-0 mt-0.5 text-red-400" />
                     <p className="text-xs font-medium leading-relaxed">{error}</p>
                   </div>
@@ -696,7 +758,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <button
                     type="button"
                     onClick={() => onNavigate('terms')}
-                    className="text-[#4165b4] hover:underline font-bold transition-colors cursor-pointer"
+                    className="text-[#4165b4] hover:underline font-bold transition-colors cursor-pointer rounded px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
                   >
                     Felhasználási Feltételeket
                   </button>{' '}
@@ -704,7 +766,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   <button
                     type="button"
                     onClick={() => onNavigate('privacy')}
-                    className="text-[#4165b4] hover:underline font-bold transition-colors cursor-pointer"
+                    className="text-[#4165b4] hover:underline font-bold transition-colors cursor-pointer rounded px-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
                   >
                     Adatkezelési Tájékoztatót
                   </button>
@@ -714,7 +776,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-[#4165b4] hover:bg-[#325296] text-white font-bold text-sm rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 shadow-lg cursor-pointer active:scale-[0.99]"
+                  className="w-full flex items-center justify-center gap-2 px-5 py-3.5 bg-[#4165b4] hover:bg-[#3658a1] active:bg-[#2d4a8a] text-white font-bold text-sm rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 shadow-[0_10px_24px_-8px_rgba(65,101,180,0.55),inset_0_1px_0_0_rgba(255,255,255,0.18)] hover:shadow-[0_14px_28px_-8px_rgba(65,101,180,0.65),inset_0_1px_0_0_rgba(255,255,255,0.22)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C213E] motion-reduce:transition-none motion-reduce:hover:translate-y-0 motion-reduce:active:scale-100 cursor-pointer"
                 >
                   {loading ? (
                     <div className="h-4 w-4 animate-spin rounded-full border-2 border-solid border-white border-r-transparent" />
@@ -724,14 +786,14 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
                   {loading ? 'Regisztráció folyamatban...' : 'Fiók létrehozása'}
                 </button>
               </form>
-            </>
+            </div>
           )}
 
           <div className="pt-4 border-t border-[#1E3A64]/60 text-center text-xs text-gray-400">
             Már van fiókja?{' '}
             <button
               onClick={() => onNavigate('login')}
-              className="text-[#4165b4] hover:text-blue-300 font-bold transition-colors cursor-pointer ml-1"
+              className="text-[#4165b4] hover:text-blue-300 font-bold transition-colors cursor-pointer ml-1 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4165b4]/60"
             >
               Jelentkezzen be
             </button>
@@ -740,7 +802,7 @@ export default function RegisterPage({ onNavigate }: RegisterPageProps) {
       </div>
 
       {/* Footer copyright */}
-      <div className="text-center text-xs text-gray-500">
+      <div className="relative z-10 text-center text-xs text-gray-500">
         © 2026 ÉpítőTudás. Minden jog fenntartva.
       </div>
     </div>
