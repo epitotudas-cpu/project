@@ -1300,10 +1300,10 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
+    <div className="fixed inset-0 z-[1100] flex justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
       <div
         style={{ borderColor: cardBorder, color: textColor }}
-        className="et-admin-glass et-admin-modal border w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="et-admin-glass et-admin-modal border w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden my-auto"
       >
         {/* MODAL HEADER */}
         <div

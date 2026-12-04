@@ -46,6 +46,17 @@ const STATUS_BADGES: Record<Article['status'], { label: string; class: string }>
   archived: { label: 'Archivált', class: 'bg-gray-700/10 text-gray-500 border-gray-700/20' },
 };
 
+const DIFFICULTY_LABELS: Record<string, string> = {
+  beginner: 'Kezdő',
+  kezdő: 'Kezdő',
+  intermediate: 'Középhaladó',
+  középhaladó: 'Középhaladó',
+  advanced: 'Haladó',
+  haladó: 'Haladó',
+  expert: 'Mester',
+  mester: 'Mester',
+};
+
 const TRADES_LIST = [
   'Hőszigetelő',
   'Kőműves',
@@ -338,7 +349,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
             type="button"
             onClick={() => handleOpenCreateModal()}
             style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
-            className="et-admin-btn-primary et-focus-ring px-5 py-2.5 shadow-md"
+            className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
           >
             <Plus size={16} strokeWidth={2.5} />
             <span>Új Kivitelezési Útmutató</span>
@@ -377,7 +388,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       {/* 3. Sub-navigation Tabs */}
       <div
         style={{ borderColor: cardBorder }}
-        className="et-admin-glass et-dashboard-enter border p-2.5 flex items-center gap-2 overflow-x-auto"
+        className="et-admin-glass et-dashboard-enter border p-2.5 flex flex-wrap items-center gap-2"
       >
         {(
           [
@@ -398,7 +409,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                   ? { backgroundColor: cardHighlight, color: highlightTextColor }
                   : { color: mutedTextColor }
               }
-              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 shrink-0 ${
+              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
                 isActive ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
@@ -417,14 +428,14 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {/* Live Search Input */}
               <div className="relative lg:col-span-2">
-                <Search size={16} style={{ color: mutedTextColor }} className="absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <Search size={16} style={{ color: mutedTextColor }} className="absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Keresés cím, szakma vagy szerző alapján..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   style={fieldStyle}
-                  className="et-admin-input w-full pl-10 pr-4 py-2 text-xs"
+                  className="et-admin-input et-focus-ring w-full pl-9 pr-3 py-2 text-xs"
                 />
               </div>
 
@@ -433,7 +444,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 style={fieldStyle}
-                className="et-admin-input text-xs font-bold px-3 py-2"
+                className="et-admin-input et-focus-ring text-xs px-3 py-2"
               >
                 <option value="all">Minden Státusz</option>
                 <option value="published">Közzétéve</option>
@@ -447,7 +458,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                 value={tradeFilter}
                 onChange={(e) => setTradeFilter(e.target.value)}
                 style={fieldStyle}
-                className="et-admin-input text-xs font-bold px-3 py-2"
+                className="et-admin-input et-focus-ring text-xs px-3 py-2"
               >
                 <option value="all">Minden Szakma</option>
                 {TRADES_LIST.map((tr) => (
@@ -462,7 +473,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
                 style={fieldStyle}
-                className="et-admin-input text-xs font-bold px-3 py-2"
+                className="et-admin-input et-focus-ring text-xs px-3 py-2"
               >
                 <option value="all">Minden Kategória</option>
                 {categories.map((c) => (
@@ -477,7 +488,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                 value={difficultyFilter}
                 onChange={(e) => setDifficultyFilter(e.target.value)}
                 style={fieldStyle}
-                className="et-admin-input text-xs font-bold px-3 py-2"
+                className="et-admin-input et-focus-ring text-xs px-3 py-2"
               >
                 <option value="all">Minden Nehézségi Szint</option>
                 <option value="kezdő">Kezdő</option>
@@ -539,7 +550,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                       return (
                         <tr key={art.id}>
                           <td className="px-6 py-4">
-                            <div className="font-extrabold text-sm leading-snug line-clamp-1" style={{ color: textColor }}>
+                            <div className="font-bold text-sm leading-snug" style={{ color: textColor }}>
                               {art.title}
                             </div>
                             {art.excerpt && (
@@ -562,8 +573,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                             </div>
                           </td>
                           <td className="px-4 py-4">
-                            <span className="capitalize text-xs font-semibold" style={{ color: textColor }}>
-                              {art.difficulty || 'Középhaladó'}
+                            <span className="text-xs font-semibold" style={{ color: textColor }}>
+                              {DIFFICULTY_LABELS[(art.difficulty || '').toLowerCase()] || art.difficulty || 'Középhaladó'}
                             </span>
                           </td>
                           <td className="px-4 py-4">
@@ -579,8 +590,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               <button
                                 type="button"
                                 onClick={() => setPreviewArticle(art)}
-                                style={{ color: mutedTextColor }}
-                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+                                style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                                className="et-focus-ring p-1.5 border text-blue-400 hover:bg-blue-500/15 rounded-lg transition-colors cursor-pointer"
                                 title="Előnézet"
                               >
                                 <Eye size={15} />
@@ -591,8 +602,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                                   setEditingArticle(art);
                                   setEditorOpen(true);
                                 }}
-                                style={{ color: badgeTextColor }}
-                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors font-bold cursor-pointer"
+                                style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                                className="et-focus-ring p-1.5 border text-amber-400 hover:bg-amber-500/15 rounded-lg transition-colors font-bold cursor-pointer"
                                 title="Szerkesztés"
                               >
                                 <Pencil size={15} />
@@ -600,10 +611,11 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               <button
                                 type="button"
                                 onClick={() => handleTogglePublish(art)}
-                                className={`et-focus-ring p-2 rounded-lg transition-colors cursor-pointer ${
+                                style={{ borderColor: cardBorder }}
+                                className={`et-focus-ring p-1.5 border rounded-lg transition-colors cursor-pointer ${
                                   art.status === 'published'
-                                    ? 'text-amber-400 hover:bg-amber-400/10'
-                                    : 'text-emerald-400 hover:bg-emerald-400/10'
+                                    ? 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+                                    : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
                                 }`}
                                 title={art.status === 'published' ? 'Visszavonás piszkozatba' : 'Közzététel'}
                               >
@@ -612,8 +624,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               <button
                                 type="button"
                                 onClick={() => handleDuplicate(art.id)}
-                                style={{ color: mutedTextColor }}
-                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+                                style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                                className="et-focus-ring p-1.5 border text-cyan-400 hover:bg-cyan-500/15 rounded-lg transition-colors cursor-pointer"
                                 title="Duplikálás"
                               >
                                 <Copy size={15} />
@@ -621,7 +633,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               <button
                                 type="button"
                                 onClick={() => setDeletingArticle(art)}
-                                className="et-focus-ring p-2 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors cursor-pointer"
+                                style={{ borderColor: cardBorder }}
+                                className="et-focus-ring p-1.5 border bg-red-500/10 text-red-400 hover:bg-red-500/20 rounded-lg transition-colors cursor-pointer"
                                 title="Törlés"
                               >
                                 <Trash2 size={15} />
@@ -662,7 +675,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                     </div>
                     <span
                       style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
-                      className="text-xs font-bold px-3 py-1 rounded-full border"
+                      className="text-xs font-bold px-3 py-1 rounded-full border shrink-0 whitespace-nowrap"
                     >
                       {tradeArticles.length} útmutató
                     </span>
@@ -857,10 +870,10 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
 
       {/* PREVIEW MODAL */}
       {previewArticle && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[1100] bg-black/80 backdrop-blur-sm flex justify-center p-4 overflow-y-auto">
           <div
             style={{ borderColor: cardBorder, color: textColor }}
-            className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6"
+            className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6 my-auto"
           >
             <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
               <div className="flex items-center gap-2 text-xs font-bold" style={{ color: badgeTextColor }}>
@@ -889,7 +902,9 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
             </div>
 
             <div className="max-w-none text-xs leading-relaxed" style={{ color: textColor }}>
-              <div className="whitespace-pre-wrap">{previewArticle.content}</div>
+              <div className="whitespace-pre-wrap">
+                {(previewArticle.content || '').replace(/\[EPITOTUDAS_BLOCKS_DATA:[\s\S]*$/m, '').trim()}
+              </div>
             </div>
 
             <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex justify-end">
