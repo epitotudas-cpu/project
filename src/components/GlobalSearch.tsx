@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Search, Loader2, FileText, FolderTree, BookOpen, Drill, BrickWall, BookMarked, Users, X, Calculator } from 'lucide-react';
 import { searchAll } from '../services/searchService';
 import type { AdminView } from './AdminSidebar';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface GlobalSearchProps {
   onNavigateView: (view: AdminView, searchQuery?: string) => void;
@@ -32,6 +33,18 @@ interface CalculatorRow { id: string; name: string; tab: string; description: st
 interface MaterialRow { id: string; name: string; brand?: string; category_name?: string }
 
 export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
+  const {
+    cardBg,
+    cardBorder,
+    headerBg,
+    inputBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeBgColor,
+    badgeTextColor,
+    isLightCard,
+  } = useAdminTheme();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
   const [loading, setLoading] = useState(false);
@@ -220,7 +233,12 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
   return (
     <div ref={containerRef} className="relative w-full max-w-md">
       <div className="relative">
-        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+        <Search
+          size={15}
+          aria-hidden="true"
+          style={{ color: mutedTextColor }}
+          className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+        />
         <input
           type="text"
           value={query}
@@ -231,48 +249,72 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           placeholder="Keresés cikkek, szerszámok, anyagok, kalkulátorok..."
-          className="w-full bg-[#0A0A0A] border border-[#1E1E1E] rounded-lg pl-9 pr-9 py-2 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-[#FFC400]/50 transition-colors"
+          style={{
+            backgroundColor: inputBg,
+            borderColor: cardBorder,
+            color: inputTextColor,
+          }}
+          className={`et-admin-input w-full pl-9 pr-9 py-2 text-xs sm:text-sm placeholder:opacity-60 ${
+            isLightCard ? 'hover:border-slate-900/30' : 'hover:border-white/25'
+          }`}
         />
         {loading && (
-          <Loader2 size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 animate-spin" />
+          <Loader2
+            size={15}
+            style={{ color: mutedTextColor }}
+            className="absolute right-3 top-1/2 -translate-y-1/2 animate-spin"
+          />
         )}
         {!loading && query && (
           <button
+            type="button"
             onClick={() => {
               setQuery('');
               setDebounced('');
               setGroups([]);
               setActiveIndex(-1);
             }}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 hover:text-gray-400"
+            aria-label="Keresés törlése"
+            style={{ color: mutedTextColor }}
+            className="et-focus-ring absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md hover:opacity-80 transition-opacity cursor-pointer"
           >
-            <X size={15} />
+            <X size={14} />
           </button>
         )}
       </div>
 
       {open && debounced.length >= 2 && (
-        <div className="absolute top-full left-0 right-0 mt-2 bg-[#111] border border-[#1E1E1E] rounded-xl shadow-2xl overflow-hidden z-50 max-h-[70vh] overflow-y-auto">
+        <div
+          style={{
+            backgroundColor: cardBg,
+            borderColor: cardBorder,
+            color: textColor,
+          }}
+          className="et-admin-glass absolute top-full left-0 right-0 mt-2 border rounded-2xl shadow-2xl overflow-hidden z-50 max-h-[70vh] overflow-y-auto admin-scroll"
+        >
           {loading && flatCount === 0 && (
             <div className="px-4 py-8 flex flex-col items-center gap-2">
-              <Loader2 size={18} className="text-gray-600 animate-spin" />
-              <p className="text-xs text-gray-600">Keresés...</p>
+              <Loader2 size={18} style={{ color: mutedTextColor }} className="animate-spin" />
+              <p className="text-xs" style={{ color: mutedTextColor }}>Keresés...</p>
             </div>
           )}
 
           {!loading && flatCount === 0 && (
             <div className="px-4 py-8 text-center">
-              <p className="text-sm text-gray-500">Nincs találat a „{debounced}” keresésre.</p>
+              <p className="text-sm" style={{ color: mutedTextColor }}>Nincs találat a „{debounced}” keresésre.</p>
             </div>
           )}
 
           {!loading &&
             groups.map((g) => (
-              <div key={g.title} className="border-b border-[#1E1E1E]/60 last:border-b-0">
-                <div className="px-4 py-2 flex items-center gap-2 bg-[#0D0D0D] sticky top-0 z-10">
-                  <g.icon size={13} className="text-[#FFC400]" />
-                  <span className="text-xs font-bold text-gray-400 uppercase tracking-wide">{g.title}</span>
-                  <span className="text-xs text-gray-600 ml-auto">{g.items.length}</span>
+              <div key={g.title} style={{ borderColor: cardBorder }} className="border-b last:border-b-0">
+                <div
+                  style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+                  className="px-4 py-2 flex items-center gap-2 sticky top-0 z-10 border-b"
+                >
+                  <g.icon size={13} style={{ color: badgeTextColor }} />
+                  <span className="text-xs font-bold uppercase tracking-wide" style={{ color: mutedTextColor }}>{g.title}</span>
+                  <span className="text-xs ml-auto" style={{ color: mutedTextColor }}>{g.items.length}</span>
                 </div>
                 {g.items.map((item) => {
                   runningIndex += 1;
@@ -281,16 +323,23 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
                   return (
                     <button
                       key={`${g.view}-${item.id}`}
+                      type="button"
                       onClick={() => select(g, item)}
                       onMouseEnter={() => setActiveIndex(idx)}
-                      className={`w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
-                        active ? 'bg-[#FFC400]/10' : 'hover:bg-[#1E1E1E]/40'
+                      style={{ backgroundColor: active ? badgeBgColor : 'transparent' }}
+                      className={`et-focus-ring w-full flex items-center gap-3 px-4 py-2.5 text-left transition-colors cursor-pointer ${
+                        active ? '' : isLightCard ? 'hover:bg-black/[0.04]' : 'hover:bg-white/[0.04]'
                       }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className={`text-sm truncate ${active ? 'text-white font-bold' : 'text-gray-300'}`}>{item.label}</p>
+                        <p
+                          style={{ color: textColor }}
+                          className={`text-sm truncate ${active ? 'font-bold' : ''}`}
+                        >
+                          {item.label}
+                        </p>
                         {item.sublabel && (
-                          <p className="text-xs text-gray-500 truncate capitalize">{item.sublabel}</p>
+                          <p className="text-xs truncate capitalize" style={{ color: mutedTextColor }}>{item.sublabel}</p>
                         )}
                       </div>
                     </button>
@@ -301,10 +350,14 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
 
           {!loading && flatCount > 0 && (
             <button
+              type="button"
               onClick={() => select(groups[0], groups[0].items[0])}
-              className="w-full px-4 py-2.5 text-left text-xs text-gray-400 border-t border-[#1E1E1E] hover:text-amber-400 hover:bg-[#1E1E1E]/30 transition-colors cursor-pointer font-bold"
+              style={{ borderColor: cardBorder, color: mutedTextColor }}
+              className={`et-focus-ring w-full px-4 py-2.5 text-left text-xs border-t transition-colors cursor-pointer font-bold ${
+                isLightCard ? 'hover:bg-black/[0.04]' : 'hover:bg-white/[0.04]'
+              }`}
             >
-              Enter → Ugrás az első találathoz ({groups[0].items[0]?.label})
+              Enter → Ugrás az első találathoz (<span style={{ color: badgeTextColor }}>{groups[0].items[0]?.label}</span>)
             </button>
           )}
         </div>

@@ -39,10 +39,13 @@ import {
   type BookDigitalAccess,
   type BookStoreOffer,
 } from '../services/bookService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
 import { generateCoverFromPdfUrl, getPdfPageCount } from '../services/pdfCoverGenerator';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 
 interface AdminBooksPageProps {
   initialSearchQuery?: string;
@@ -665,56 +668,61 @@ export default function AdminBooksPage({ initialSearchQuery }: AdminBooksPagePro
     }
   }, [searchQuery, filteredBooks]);
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    isLightCard,
+  } = useAdminTheme();
 
   return (
-    <div className="p-6 lg:p-8 space-y-6" style={{ color: textColor }}>
+    <div className="space-y-6" style={{ color: textColor }}>
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4" style={{ borderColor: cardBorder }}>
-        <div>
-          <h1 style={{ color: textColor }} className="text-2xl font-black flex items-center gap-2.5">
-            <BookOpen style={{ color: cardHighlight }} size={28} /> Szakmai Könyvek &amp; Szakirodalom Kezelő
-          </h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Építőipari szakkönyvek, digitális kiadványok és könyvesbolti ajánlatok központi szerkesztése.
-          </p>
-        </div>
+      <AdminPageHeader
+        title="Szakmai Könyvek & Szakirodalom Kezelő"
+        description="Építőipari szakkönyvek, digitális kiadványok és könyvesbolti ajánlatok központi szerkesztése."
+        icon={<BookOpen size={22} />}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleOpenCategoryModal}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
+            >
+              <FolderEdit size={15} style={{ color: badgeTextColor }} /> Kategóriák Szerkesztése
+            </button>
 
-        <div className="flex items-center gap-3 shrink-0 flex-wrap">
-          {/* Category Editor Button */}
-          <button
-            type="button"
-            onClick={handleOpenCategoryModal}
-            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-            className="px-4 py-2.5 border text-gray-300 font-bold text-xs rounded-xl hover:text-white transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <FolderEdit size={16} className="text-accent" /> Kategóriák Szerkesztése
-          </button>
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
+            >
+              <RotateCcw size={14} /> Alapértelmezett
+            </button>
 
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-            className="px-4 py-2.5 border text-gray-300 font-bold text-xs rounded-xl hover:text-white transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <RotateCcw size={14} /> Alapértelmezett
-          </button>
-          
-          <button
-            type="button"
-            onClick={handleOpenAddModal}
-            style={{ backgroundColor: cardHighlight, color: '#000000' }}
-            className="px-5 py-2.5 font-extrabold text-xs rounded-xl shadow-lg hover:opacity-90 transition-all flex items-center gap-2 cursor-pointer"
-          >
-            <Plus size={16} /> Új Szakkönyv Hozzáadása
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={handleOpenAddModal}
+              style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
+              className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-lg"
+            >
+              <Plus size={15} /> Új Szakkönyv Hozzáadása
+            </button>
+          </div>
+        }
+      />
 
       {savedSuccess && (
         <div className="p-4 bg-green-500/10 border border-green-500/30 text-green-400 rounded-2xl flex items-center gap-3 animate-fade-in text-sm font-bold">
@@ -724,128 +732,173 @@ export default function AdminBooksPage({ initialSearchQuery }: AdminBooksPagePro
       )}
 
       {/* Filters & Search */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 border p-4 rounded-2xl shadow-sm">
-        <div className="relative flex-1 max-w-md">
-          <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+      <div style={{ borderColor: cardBorder }} className="et-admin-glass flex flex-col lg:flex-row lg:items-center justify-between gap-4 border p-4 rounded-2xl">
+        <div className="relative w-full lg:w-80 shrink-0">
+          <Search size={15} aria-hidden="true" style={{ color: mutedTextColor }} className="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Keresés cím, szerző vagy ISBN szerint..."
-            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-            className="w-full border rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-gray-500 focus:outline-none transition-colors"
+            style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+            className="et-admin-input w-full pl-9 pr-3 py-2 text-xs placeholder:opacity-60"
           />
         </div>
 
         {/* Dynamic Category Buttons */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0">
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              onClick={() => setSelectedCategory(cat.id)}
-              style={
-                selectedCategory === cat.id
-                  ? { backgroundColor: cardHighlight, color: '#000000' }
-                  : {}
-              }
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                selectedCategory === cat.id
-                  ? 'shadow-md font-extrabold'
-                  : 'text-gray-400 hover:text-white'
-              }`}
-            >
-              {cat.label}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 flex-wrap">
+          {categories.map((cat) => {
+            const isSelected = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                style={
+                  isSelected
+                    ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
+                    : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
+                }
+                className={`et-focus-ring px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  isSelected ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {/* Books Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredBooks.map((book) => {
-          const offersCount = book.storeOffers?.filter((o) => o.isActive).length || 0;
+      {filteredBooks.length === 0 ? (
+        <AdminEmptyState
+          icon={<BookOpen size={24} />}
+          title="Nincs megjeleníthető szakkönyv"
+          description="Próbálj meg más keresőkifejezést vagy kategóriaszűrőt választani."
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredBooks.map((book) => {
+            const offersCount = book.storeOffers?.filter((o) => o.isActive).length || 0;
 
-          return (
-            <div
-              key={book.id}
-              id={`admin-book-${book.id}`}
-              className="bg-[#111111] border border-[#1E1E1E] rounded-3xl overflow-hidden shadow-xl flex flex-col justify-between group hover:border-accent/40 transition-all"
-            >
-              <div>
-                {/* Cover & Badges */}
-                <div className="relative h-48 overflow-hidden bg-[#0A0A0A]">
-                  <img
-                    src={book.coverImage}
-                    alt={book.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-80"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/article-default.jpg';
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-transparent to-transparent" />
-                  <span className="absolute top-3 left-3 px-2.5 py-1 bg-black/80 backdrop-blur-md border border-accent/40 text-accent font-bold text-[10px] rounded-full">
-                    {book.badge}
-                  </span>
-                  <span className="absolute bottom-3 right-3 px-2 py-0.5 bg-black/80 text-amber-400 text-xs font-bold rounded flex items-center gap-1">
-                    <Star size={12} fill="currentColor" /> {book.rating.toFixed(1)}
-                  </span>
-                </div>
-
-                <div className="p-5 space-y-3">
-                  <div className="text-[11px] font-bold text-accent uppercase tracking-wider">
-                    {book.categoryLabel}
+            return (
+              <div
+                key={book.id}
+                id={`admin-book-${book.id}`}
+                style={{ borderColor: cardBorder, color: textColor }}
+                className="et-admin-glass et-admin-kpi-card !p-0 border rounded-2xl overflow-hidden flex flex-col justify-between group transition-all"
+              >
+                <div>
+                  {/* Cover & Badges */}
+                  <div className="relative h-48 overflow-hidden" style={{ backgroundColor: inputBg }}>
+                    <img
+                      src={book.coverImage}
+                      alt={book.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 opacity-85"
+                      onError={(e) => {
+                        (e.target as HTMLImageElement).src = '/article-default.jpg';
+                      }}
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0"
+                      style={{ background: `linear-gradient(to top, ${cardBg}, transparent 65%)` }}
+                    />
+                    <span
+                      style={{
+                        backgroundColor: `${cardBg}E6`,
+                        borderColor: `${cardHighlight}66`,
+                        color: badgeTextColor,
+                      }}
+                      className="absolute top-3 left-3 px-2.5 py-1 backdrop-blur-md border font-bold text-[10px] rounded-full shadow-sm"
+                    >
+                      {book.badge}
+                    </span>
+                    <span
+                      style={{ backgroundColor: `${cardBg}E6`, borderColor: cardBorder }}
+                      className={`absolute bottom-3 right-3 px-2 py-0.5 backdrop-blur-md border text-xs font-bold rounded flex items-center gap-1 ${
+                        isLightCard ? 'text-amber-600' : 'text-amber-400'
+                      }`}
+                    >
+                      <Star size={12} fill="currentColor" /> {book.rating.toFixed(1)}
+                    </span>
                   </div>
-                  <h3 className="text-base font-extrabold text-white leading-snug line-clamp-2">
-                    {book.title}
-                  </h3>
-                  <p className="text-xs text-gray-400 line-clamp-2">
-                    {book.subtitle || book.description}
-                  </p>
 
-                  <div className="pt-2 border-t border-[#222] text-xs text-gray-400 space-y-1 font-mono">
-                    <div>Szerző: <span className="text-gray-200">{book.author}</span></div>
-                    <div>ISBN: <span className="text-gray-300">{book.isbn}</span></div>
-                    <div className="flex items-center gap-2 pt-1 flex-wrap">
-                      {book.digitalAccess && book.digitalAccess.accessType !== 'none' && (
-                        <span className="px-2 py-0.5 bg-blue-500/10 text-blue-400 border border-blue-500/30 rounded text-[10px] font-bold flex items-center gap-1">
-                          <Globe size={11} /> Digitális elérés
-                        </span>
-                      )}
-                      {offersCount > 0 && (
-                        <span className="px-2 py-0.5 bg-amber-500/10 text-amber-400 border border-amber-500/30 rounded text-[10px] font-bold flex items-center gap-1">
-                          <ShoppingBag size={11} /> {offersCount} bolti ajánlat
-                        </span>
-                      )}
+                  <div className="p-5 space-y-3">
+                    <div style={{ color: badgeTextColor }} className="text-[11px] font-bold uppercase tracking-wider">
+                      {book.categoryLabel}
+                    </div>
+                    <h3 style={{ color: textColor }} className="text-base font-extrabold leading-snug line-clamp-2">
+                      {book.title}
+                    </h3>
+                    <p style={{ color: mutedTextColor }} className="text-xs line-clamp-2">
+                      {book.subtitle || book.description}
+                    </p>
+
+                    <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="pt-2 border-t text-xs space-y-1 font-mono">
+                      <div>Szerző: <span style={{ color: textColor }}>{book.author}</span></div>
+                      <div>ISBN: <span style={{ color: textColor }}>{book.isbn}</span></div>
+                      <div className="flex items-center gap-2 pt-1 flex-wrap">
+                        {book.digitalAccess && book.digitalAccess.accessType !== 'none' && (
+                          <span
+                            className={`px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 ${
+                              isLightCard
+                                ? 'bg-blue-500/15 text-blue-700 border-blue-500/30'
+                                : 'bg-blue-500/10 text-blue-400 border-blue-500/30'
+                            }`}
+                          >
+                            <Globe size={11} /> Digitális elérés
+                          </span>
+                        )}
+                        {offersCount > 0 && (
+                          <span
+                            className={`px-2 py-0.5 border rounded text-[10px] font-bold flex items-center gap-1 ${
+                              isLightCard
+                                ? 'bg-amber-500/15 text-amber-800 border-amber-500/35'
+                                : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
+                            }`}
+                          >
+                            <ShoppingBag size={11} /> {offersCount} bolti ajánlat
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
 
-              {/* Actions */}
-              <div className="p-4 bg-[#141414] border-t border-[#222] flex items-center justify-between">
-                <span className="text-[11px] font-mono text-gray-500">{book.pages} oldal • {book.format}</span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEditModal(book)}
-                    className="px-3 py-1.5 bg-[#222] hover:bg-[#333] text-gray-200 hover:text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
-                  >
-                    <Edit3 size={13} /> Szerkesztés
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteBook(book.id)}
-                    className="p-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg transition-colors cursor-pointer"
-                    title="Törlés"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                {/* Actions */}
+                <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="p-4 border-t flex items-center justify-between gap-2">
+                  <span style={{ color: mutedTextColor }} className="text-[11px] font-mono">{book.pages} oldal • {book.format}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(book)}
+                      style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                      className="et-admin-btn-secondary et-focus-ring border px-3 py-1.5 !min-h-0 text-xs"
+                    >
+                      <Edit3 size={13} /> Szerkesztés
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteBook(book.id)}
+                      className="et-admin-btn-danger et-focus-ring !p-1.5 !min-h-0"
+                      title="Törlés"
+                      aria-label="Törlés"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* ════════════════ CATEGORY EDITOR MODAL ════════════════ */}
       {showCategoryModal && (
