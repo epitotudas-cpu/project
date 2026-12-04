@@ -765,6 +765,8 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
       }
     }
     applySiteSettings(updatedSettings);
+    cachedCloudSettings = updatedSettings;
+    lastCloudFetchTime = Date.now();
     window.dispatchEvent(new Event('site-settings-changed'));
 
     // Log to Audit System

@@ -719,14 +719,60 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
       setSaveStatus('success');
       setSavedSuccess(true);
+      toast.success('A beállítások sikeresen elmentve és alkalmazva!');
 
       setTimeout(() => {
         setSaveStatus((prev) => (prev === 'success' ? 'idle' : prev));
         setSavedSuccess(false);
       }, 3500);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'A mentés nem sikerült. Próbáld újra.';
       setSaveStatus('error');
-      setSaveErrorMsg(err instanceof Error ? err.message : 'A mentés nem sikerült. Próbáld újra.');
+      setSaveErrorMsg(msg);
+      toast.error(msg);
+    }
+  };
+
+  const handleSaveDesign = async () => {
+    if (saveStatus === 'saving') return;
+    setSaveStatus('saving');
+    setSaveErrorMsg(null);
+
+    try {
+      await saveSiteSettings(settings);
+      setSaveStatus('success');
+      setSavedSuccess(true);
+      toast.success('Az arculat és a színek sikeresen elmentve!');
+
+      setTimeout(() => {
+        setSaveStatus((prev) => (prev === 'success' ? 'idle' : prev));
+        setSavedSuccess(false);
+      }, 3500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'A színek mentése nem sikerült. Próbáld újra.';
+      setSaveStatus('error');
+      setSaveErrorMsg(msg);
+      toast.error(msg);
+    }
+  };
+
+  const updateColorPreview = (patch: Partial<SiteSettings>) => {
+    setSettings((prev) => {
+      const updated = { ...prev, ...patch };
+      applySiteSettings(updated);
+      return updated;
+    });
+  };
+
+  const applyAndSaveColorPreset = async (patch: Partial<SiteSettings>) => {
+    const updated = { ...settings, ...patch };
+    setSettings(updated);
+    applySiteSettings(updated);
+    try {
+      await saveSiteSettings(updated);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'A szín mentése nem sikerült.';
+      toast.error(msg);
     }
   };
 
@@ -1700,11 +1746,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   <button
                     key={preset.name}
                     type="button"
-                    onClick={() => {
-                      const updated = { ...settings, primaryColor: preset.primary };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onClick={() => void applyAndSaveColorPreset({ primaryColor: preset.primary })}
                     style={
                       settings.primaryColor === preset.primary
                         ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
@@ -1725,21 +1767,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                 <input
                   type="color"
                   value={settings.primaryColor}
-                  onChange={(e) => {
-                    const updated = { ...settings, primaryColor: e.target.value };
-                    setSettings(updated);
-                    saveSiteSettings(updated);
-                  }}
+                  onChange={(e) => updateColorPreview({ primaryColor: e.target.value })}
                   className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
                 />
                 <input
                   type="text"
                   value={settings.primaryColor}
-                  onChange={(e) => {
-                    const updated = { ...settings, primaryColor: e.target.value };
-                    setSettings(updated);
-                    saveSiteSettings(updated);
-                  }}
+                  onChange={(e) => updateColorPreview({ primaryColor: e.target.value })}
                   style={fieldStyle}
                   className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                 />
@@ -1785,11 +1819,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     <button
                       key={preset.name}
                       type="button"
-                      onClick={() => {
-                        const updated = { ...settings, adminAccentColor: preset.color };
-                        setSettings(updated);
-                        saveSiteSettings(updated);
-                      }}
+                      onClick={() => void applyAndSaveColorPreset({ adminAccentColor: preset.color })}
                       style={
                         (settings.adminAccentColor || '#FFC400') === preset.color
                           ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
@@ -1807,21 +1837,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   <input
                     type="color"
                     value={settings.adminAccentColor || '#FFC400'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminAccentColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
                     className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
                   />
                   <input
                     type="text"
                     value={settings.adminAccentColor || '#FFC400'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminAccentColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
                     style={fieldStyle}
                     className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                   />
@@ -1836,11 +1858,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     <button
                       key={preset.name}
                       type="button"
-                      onClick={() => {
-                        const updated = { ...settings, adminBgColor: preset.color };
-                        setSettings(updated);
-                        saveSiteSettings(updated);
-                      }}
+                      onClick={() => void applyAndSaveColorPreset({ adminBgColor: preset.color })}
                       style={
                         (settings.adminBgColor || '#0A0A0A') === preset.color
                           ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
@@ -1858,21 +1876,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   <input
                     type="color"
                     value={settings.adminBgColor || '#0A0A0A'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminBgColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
                     className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
                   />
                   <input
                     type="text"
                     value={settings.adminBgColor || '#0A0A0A'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminBgColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
                     style={fieldStyle}
                     className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                   />
@@ -1887,11 +1897,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     <button
                       key={preset.name}
                       type="button"
-                      onClick={() => {
-                        const updated = { ...settings, adminCardBgColor: preset.color };
-                        setSettings(updated);
-                        saveSiteSettings(updated);
-                      }}
+                      onClick={() => void applyAndSaveColorPreset({ adminCardBgColor: preset.color })}
                       style={
                         (settings.adminCardBgColor || '#111111') === preset.color
                           ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
@@ -1909,21 +1915,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   <input
                     type="color"
                     value={settings.adminCardBgColor || '#111111'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminCardBgColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
                     className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
                   />
                   <input
                     type="text"
                     value={settings.adminCardBgColor || '#111111'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminCardBgColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
                     style={fieldStyle}
                     className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                   />
@@ -1938,11 +1936,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     <button
                       key={preset.name}
                       type="button"
-                      onClick={() => {
-                        const updated = { ...settings, adminCardHighlightColor: preset.color };
-                        setSettings(updated);
-                        saveSiteSettings(updated);
-                      }}
+                      onClick={() => void applyAndSaveColorPreset({ adminCardHighlightColor: preset.color })}
                       style={
                         (settings.adminCardHighlightColor || '#FFC400') === preset.color
                           ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
@@ -1960,21 +1954,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   <input
                     type="color"
                     value={settings.adminCardHighlightColor || '#FFC400'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminCardHighlightColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
                     className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
                   />
                   <input
                     type="text"
                     value={settings.adminCardHighlightColor || '#FFC400'}
-                    onChange={(e) => {
-                      const updated = { ...settings, adminCardHighlightColor: e.target.value };
-                      setSettings(updated);
-                      saveSiteSettings(updated);
-                    }}
+                    onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
                     style={fieldStyle}
                     className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                   />
@@ -2331,15 +2317,39 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
               </div>
 
               {/* Explicit Arculat Mentése Button */}
-              <div style={{ borderColor: cardBorder }} className="pt-6 border-t flex items-center justify-between gap-4">
-                <p className="text-xs" style={{ color: mutedTextColor }}>A kiválasztott arculati és admin színek azonnal mentésre és alkalmazásra kerülnek.</p>
+              <div style={{ borderColor: cardBorder }} className="pt-6 border-t flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs" style={{ color: mutedTextColor }}>
+                    A kiválasztott arculati és admin színek az alábbi gombbal menthetők el véglegesen.
+                  </p>
+                  {saveStatus === 'success' && (
+                    <p className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 size={14} /> Az arculat és a színek sikeresen elmentve!
+                    </p>
+                  )}
+                  {saveStatus === 'error' && (
+                    <p className="text-xs font-bold text-red-400 flex items-center gap-1.5">
+                      <AlertCircle size={14} /> {saveErrorMsg || 'A mentés nem sikerült. Próbáld újra.'}
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={handleSave}
+                  onClick={handleSaveDesign}
+                  disabled={saveStatus === 'saving'}
                   style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
-                  className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-lg shrink-0"
+                  className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-lg shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Save size={16} /> Arculat &amp; Színek Mentése
+                  {saveStatus === 'saving' ? (
+                    <>
+                      <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                      Mentés...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={16} /> Arculat &amp; Színek Mentése
+                    </>
+                  )}
                 </button>
               </div>
             </div>
