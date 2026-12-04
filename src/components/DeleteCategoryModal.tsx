@@ -5,6 +5,7 @@ import { deleteCategoryAndReassignArticles } from '../services/categoryService';
 import { getArticlesLocal } from '../services/articleService';
 import { logAuditAction } from '../services/auditLogService';
 import { useToast } from './ToastProvider';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface DeleteCategoryModalProps {
   category: Category;
@@ -22,6 +23,16 @@ export default function DeleteCategoryModal({
   onSuccess,
 }: DeleteCategoryModalProps) {
   const toast = useToast();
+  const {
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+  } = useAdminTheme();
   const [targetCategoryId, setTargetCategoryId] = useState<string>('');
   const [affectedArticleCount, setAffectedArticleCount] = useState<number>(0);
   const [submitting, setSubmitting] = useState(false);
@@ -75,33 +86,41 @@ export default function DeleteCategoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#121212] border border-red-500/30 rounded-2xl max-w-lg w-full p-6 text-white shadow-2xl space-y-5">
-        <div className="flex items-center justify-between border-b border-gray-800 pb-4">
+      <div
+        style={{ borderColor: 'rgba(239, 68, 68, 0.35)', color: textColor }}
+        className="et-admin-glass et-admin-modal border max-w-lg w-full p-6 space-y-5"
+      >
+        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
           <div className="flex items-center gap-3 text-red-400">
             <AlertTriangle className="h-6 w-6" />
-            <h3 className="text-lg font-bold">Kategória törlése megerősítéssel</h3>
+            <h3 className="text-lg font-bold" style={{ color: textColor }}>Kategória törlése megerősítéssel</h3>
           </div>
-          <button onClick={onClose} className="p-1 text-gray-400 hover:text-white rounded-lg transition-colors">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ color: mutedTextColor }}
+            className="et-focus-ring p-1 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
+          >
             <X size={20} />
           </button>
         </div>
 
-        <div className="space-y-4 text-sm text-gray-300">
+        <div className="space-y-4 text-sm" style={{ color: mutedTextColor }}>
           <p>
-            Biztosan törölni szeretnéd a(z) <span className="font-bold text-white">"{category.name}"</span> kategóriát?
+            Biztosan törölni szeretnéd a(z) <span className="font-bold" style={{ color: textColor }}>"{category.name}"</span> kategóriát?
           </p>
 
-          <div className="bg-gray-900/80 border border-gray-800 p-4 rounded-xl space-y-2">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border p-4 rounded-xl space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-gray-400">Érintett cikkek száma:</span>
-              <span className="font-extrabold text-amber-400 text-base">{affectedArticleCount} cikk</span>
+              <span style={{ color: mutedTextColor }}>Érintett cikkek száma:</span>
+              <span className="font-extrabold text-base" style={{ color: badgeTextColor }}>{affectedArticleCount} cikk</span>
             </div>
             {affectedArticleCount > 0 ? (
-              <p className="text-xs text-gray-400">
+              <p className="et-admin-muted" style={{ color: mutedTextColor }}>
                 A törlés előtt a kategóriában található cikkeket kötelezően át kell sorolni egy másik aktív kategóriába.
               </p>
             ) : (
-              <p className="text-xs text-green-400">
+              <p className="et-admin-muted text-emerald-400">
                 Ebben a kategóriában jelenleg nincsenek cikkek.
               </p>
             )}
@@ -109,13 +128,14 @@ export default function DeleteCategoryModal({
 
           {affectedArticleCount > 0 && (
             <div className="space-y-2">
-              <label className="block text-xs font-bold text-gray-300">
+              <label className="block text-xs font-bold" style={{ color: textColor }}>
                 Válassz célkategóriát a cikkek áthelyezéséhez:
               </label>
               <select
                 value={targetCategoryId}
                 onChange={(e) => setTargetCategoryId(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-amber-400"
+                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                className="et-admin-input w-full px-3 py-2.5 text-sm"
               >
                 {otherCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
@@ -127,12 +147,13 @@ export default function DeleteCategoryModal({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-800">
+        <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="-mx-6 -mb-6 px-6 py-4 rounded-b-[var(--et-radius-modal,24px)] flex items-center justify-end gap-3 border-t">
           <button
             type="button"
             onClick={onClose}
             disabled={submitting}
-            className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 font-medium text-xs rounded-xl transition-colors"
+            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+            className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
           >
             Mégse
           </button>
@@ -140,7 +161,7 @@ export default function DeleteCategoryModal({
             type="button"
             onClick={handleDelete}
             disabled={submitting || (affectedArticleCount > 0 && !targetCategoryId)}
-            className="flex items-center gap-2 px-5 py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold text-xs rounded-xl shadow-lg transition-colors disabled:opacity-50"
+            className="et-admin-btn-danger et-focus-ring px-5 py-2"
           >
             <Trash2 size={16} />
             {submitting ? 'Törlés folyamatban...' : 'Kategória törlése és áthelyezés'}

@@ -19,6 +19,13 @@
       "skillPath": "skills/cf-cli/SKILL.md",
       "computedHash": "2e05ef054a100c652513e6028ed478b16f7db01a4b397544bd20ced39a4591e9"
     },
+    "chrome-extensions": {
+      "source": "GoogleChrome/modern-web-guidance",
+      "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "sourceType": "github",
+      "skillPath": "skills/chrome-extensions/SKILL.md",
+      "computedHash": "802ef1e0135ebd69e0eec533914754ba8ed0f080af86e55400de6e7fb22e6bae"
+    },
     "cloudflare": {
       "source": "cloudflare/skills",
       "sourceType": "github",
@@ -72,6 +79,13 @@
       "sourceType": "github",
       "skillPath": "skills/k2/SKILL.md",
       "computedHash": "29ab07c312e862a15017cee1169cd58d719b840e3190f14add5aa59aa21c9237"
+    },
+    "modern-web-guidance": {
+      "source": "GoogleChrome/modern-web-guidance",
+      "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "sourceType": "github",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "computedHash": "3bbe99737af239ef4acf33763f7cdf2c9695a0f9a46d07597908a264708d7002"
     },
     "nextjs-on-cloudflare": {
       "source": "cloudflare/skills",

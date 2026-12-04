@@ -29,7 +29,7 @@ import {
   type GlossaryImportResult,
 } from '../lib/glossaryImportService';
 import { getAuthDebugInfo, type AuthDebugInfo } from '../lib/authService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface ImportGlossaryValidationModalProps {
   isOpen: boolean;
@@ -45,7 +45,7 @@ export default function ImportGlossaryValidationModal({
   isOpen,
   onClose,
 }: ImportGlossaryValidationModalProps) {
-  const siteSettings = useSiteSettings();
+  const { cardHighlight, cardBorder, textColor, mutedTextColor } = useAdminTheme();
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [authInfo, setAuthInfo] = useState<AuthDebugInfo | null>(null);
@@ -204,29 +204,25 @@ export default function ImportGlossaryValidationModal({
     }
   };
 
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const textColor = getContrastTextColor(cardBg);
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="rounded-xl border w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="sticky top-0 border-b px-6 py-4 flex items-center justify-between z-10">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div style={{ borderColor: cardBorder }} className="sticky top-0 border-b bg-white/[0.03] backdrop-blur-md px-6 py-4 flex items-center justify-between z-10">
           <h2 style={{ color: textColor }} className="text-lg font-bold">
             Fogalomtár JSON import — Validálás
           </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 hover:bg-white/10 rounded transition-colors cursor-pointer"
+            className="et-focus-ring p-1 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
           >
             <X size={18} className="text-gray-400" />
           </button>
         </div>
 
         <div className="p-6 space-y-4">
-          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
-            <p className="text-blue-400 text-xs leading-relaxed">
+          <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-xl">
+            <p className="text-blue-300 text-xs leading-relaxed">
               A JSON fájlnak egy tömböt kell tartalmaznia ezekkel a kötelező
               mezőkkel:
               <br />
@@ -242,7 +238,7 @@ export default function ImportGlossaryValidationModal({
 
           {authInfo && (
             <div
-              className={`p-3 rounded-lg border flex gap-3 ${
+              className={`p-3 rounded-xl border flex gap-3 ${
                 canValidate
                   ? 'bg-green-500/10 border-green-500/20'
                   : 'bg-red-500/10 border-red-500/20'
@@ -266,17 +262,17 @@ export default function ImportGlossaryValidationModal({
                     : 'Nincs admin session — validálás tiltva!'}
                 </p>
                 {authInfo.userEmail && (
-                  <p className="text-gray-400 mt-0.5">Email: {authInfo.userEmail}</p>
+                  <p style={{ color: mutedTextColor }} className="mt-0.5">Email: {authInfo.userEmail}</p>
                 )}
                 {authInfo.error && (
-                  <p className="text-red-400/70 mt-0.5 italic">{authInfo.error}</p>
+                  <p className="text-red-400/80 mt-0.5 italic">{authInfo.error}</p>
                 )}
               </div>
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-semibold text-gray-300 mb-2">
+            <label style={{ color: textColor }} className="block text-sm font-semibold mb-2">
               JSON fájl kiválasztása
             </label>
             <div className="relative">
@@ -290,16 +286,17 @@ export default function ImportGlossaryValidationModal({
               />
               <label
                 htmlFor="glossary-validation-file-input"
-                className={`flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed rounded-lg cursor-pointer hover:border-[#FFC400]/40 transition-colors bg-[#111] ${
-                  canValidate ? 'border-[#1E1E1E]' : 'border-red-500/30 opacity-50'
+                style={{ borderColor: canValidate ? cardBorder : 'rgba(239,68,68,0.35)' }}
+                className={`et-focus-ring flex items-center justify-center gap-2 w-full p-4 border-2 border-dashed rounded-xl cursor-pointer hover:border-amber-400/50 transition-colors bg-white/[0.03] ${
+                  canValidate ? '' : 'opacity-50'
                 }`}
               >
-                <FileJson size={18} className="text-gray-400" />
+                <FileJson size={18} style={{ color: mutedTextColor }} />
                 <div className="text-center">
-                  <div className="text-sm font-medium text-gray-300">
+                  <div style={{ color: textColor }} className="text-sm font-medium">
                     {file ? file.name : 'Kattints a fájl kiválasztásához'}
                   </div>
-                  <div className="text-xs text-gray-500 mt-0.5">
+                  <div style={{ color: mutedTextColor }} className="text-xs mt-0.5">
                     {file ? `${(file.size / 1024).toFixed(1)} KB` : 'vagy húzd ide a fájlt'}
                   </div>
                 </div>
@@ -311,9 +308,10 @@ export default function ImportGlossaryValidationModal({
 
           {canProceed && !preview && (
             <button
+              type="button"
               onClick={handleBuildPreview}
               disabled={previewLoading}
-              className="w-full px-4 py-2.5 bg-[#FFC400] text-black rounded-lg font-bold hover:bg-[#E6B000] disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+              className="et-admin-btn-primary et-focus-ring w-full px-4 py-2.5 disabled:opacity-50 disabled:cursor-not-allowed gap-2 cursor-pointer"
             >
               {previewLoading ? (
                 <>
@@ -330,13 +328,14 @@ export default function ImportGlossaryValidationModal({
             </button>
           )}
 
-          {preview && <PreviewView preview={preview} />}
+          {preview && <PreviewView preview={preview} cardBorder={cardBorder} cardHighlight={cardHighlight} textColor={textColor} />}
 
           {preview && !preview.fatal && !importResult && (
             <button
+              type="button"
               onClick={handleStartImportClick}
               disabled={importing || preview.terms.length === 0}
-              className="w-full px-4 py-2.5 bg-green-600 text-white rounded-lg font-bold hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+              className="et-focus-ring w-full px-4 py-2.5 bg-green-600 text-white rounded-xl font-bold hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               {importing ? (
                 <>
@@ -355,10 +354,10 @@ export default function ImportGlossaryValidationModal({
           {importResult && <ImportResultView result={importResult} />}
 
           <div>
-            <label className="block text-xs font-semibold text-gray-400 mb-2">
+            <label style={{ color: mutedTextColor }} className="block text-xs font-semibold mb-2">
               Formátum példa:
             </label>
-            <pre className="bg-[#111] border border-[#1E1E1E] rounded p-2 text-xs text-gray-400 overflow-x-auto">
+            <pre style={{ borderColor: cardBorder, color: mutedTextColor }} className="bg-black/30 border rounded-xl p-3 text-xs overflow-x-auto">
 {`[
   {
     "id": "001",
@@ -375,21 +374,24 @@ export default function ImportGlossaryValidationModal({
 
           <div className="flex gap-3 pt-4">
             <button
+              type="button"
               onClick={handleReset}
-              className="flex-1 px-4 py-2 border border-[#1E1E1E] rounded-lg text-gray-300 hover:bg-[#1E1E1E] transition-colors font-medium"
+              className="et-admin-btn-secondary et-focus-ring flex-1 px-4 py-2 cursor-pointer"
             >
               Új fájl
             </button>
             <button
+              type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2 border border-[#1E1E1E] rounded-lg text-gray-300 hover:bg-[#1E1E1E] transition-colors font-medium"
+              className="et-admin-btn-secondary et-focus-ring flex-1 px-4 py-2 cursor-pointer"
             >
               Bezárás
             </button>
             <button
+              type="button"
               onClick={handleValidate}
               disabled={!file || loading || !canValidate}
-              className="flex-1 px-4 py-2 bg-[#FFC400] text-black rounded-lg font-bold hover:bg-[#E6B000] disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-2"
+              className="et-admin-btn-primary et-focus-ring flex-1 px-4 py-2 disabled:opacity-50 disabled:cursor-not-allowed gap-2 cursor-pointer"
             >
               {loading ? (
                 <>
@@ -406,7 +408,7 @@ export default function ImportGlossaryValidationModal({
           </div>
 
           {canProceed && !preview && (
-            <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg flex items-start gap-2">
+            <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-xl flex items-start gap-2">
               <CheckCircle size={16} className="text-green-400 flex-shrink-0 mt-0.5" />
               <p className="text-xs text-green-400 leading-relaxed">
                 Validálás sikeres: {summary.validCount} fogalom készen áll az
@@ -417,13 +419,13 @@ export default function ImportGlossaryValidationModal({
           )}
 
           {preview && !preview.fatal && !importResult && (
-            <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-lg flex items-start gap-2">
+            <div className="p-3 bg-green-500/10 border border-green-500/20 rounded-xl flex items-start gap-2">
               <CheckCircle size={16} className="text-green-400 flex-shrink-0 mt-0.5" />
               <p className="text-xs text-green-400 leading-relaxed">
                 Dry run kész: {preview.totalTerms} fogalom ({preview.newTerms} új,
                 {' '}{preview.existingTerms} frissítendő), {preview.relationCount}{' '}kapcsolat ({preview.resolvedRelations} feloldva,
                 {' '}{preview.unresolvedRelations} hiányzó).<br />
-                <span className="text-gray-400">
+                <span style={{ color: mutedTextColor }}>
                   Kattints az "Import indítása" gombra a tényleges importhoz.
                 </span>
               </p>
@@ -437,6 +439,10 @@ export default function ImportGlossaryValidationModal({
           newTerms={preview.newTerms}
           updatedTerms={preview.existingTerms}
           relations={preview.resolvedRelations}
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
           onCancel={() => setConfirmOpen(false)}
           onConfirm={handleConfirmImport}
         />
@@ -548,10 +554,20 @@ function ValidationSummaryView({
   );
 }
 
-function PreviewView({ preview }: { preview: GlossaryImportPreview }) {
+function PreviewView({
+  preview,
+  cardBorder,
+  cardHighlight,
+  textColor,
+}: {
+  preview: GlossaryImportPreview;
+  cardBorder: string;
+  cardHighlight: string;
+  textColor: string;
+}) {
   if (preview.fatal) {
     return (
-      <div className="p-4 rounded-lg border bg-red-500/10 border-red-500/20 flex items-start gap-3">
+      <div className="p-4 rounded-xl border bg-red-500/10 border-red-500/20 flex items-start gap-3">
         <AlertCircle size={18} className="text-red-400 flex-shrink-0 mt-0.5" />
         <p className="text-sm text-red-400">
           {preview.error || 'Nem sikerült elkészíteni az import előnézetet.'}
@@ -564,9 +580,9 @@ function PreviewView({ preview }: { preview: GlossaryImportPreview }) {
 
   return (
     <div className="space-y-4">
-      <div className="p-4 rounded-lg border border-[#1E1E1E] bg-[#111]">
-        <p className="text-sm font-bold text-white flex items-center gap-2 mb-3">
-          <Eye size={16} className="text-[#FFC400]" />
+      <div style={{ borderColor: cardBorder }} className="p-4 rounded-xl border bg-white/[0.03]">
+        <p style={{ color: textColor }} className="text-sm font-bold flex items-center gap-2 mb-3">
+          <Eye size={16} style={{ color: cardHighlight }} />
           Import előnézet (dry run)
         </p>
 
@@ -640,8 +656,8 @@ function PreviewView({ preview }: { preview: GlossaryImportPreview }) {
         </div>
       )}
 
-      <div className="p-4 rounded-lg border border-[#1E1E1E] bg-[#111]">
-        <p className="text-xs font-bold text-gray-300 mb-2">Fogalmak előnézete:</p>
+      <div style={{ borderColor: cardBorder }} className="p-4 rounded-xl border bg-white/[0.03]">
+        <p style={{ color: textColor }} className="text-xs font-bold mb-2">Fogalmak előnézete:</p>
         <ul className="text-xs space-y-1.5 max-h-48 overflow-y-auto pr-1">
           {preview.terms.slice(0, 30).map((t) => (
             <li key={t.recordIndex} className="flex items-center gap-2 flex-wrap">
@@ -676,24 +692,32 @@ function ConfirmImportDialog({
   newTerms,
   updatedTerms,
   relations,
+  cardBorder,
+  cardHighlight,
+  textColor,
+  mutedTextColor,
   onCancel,
   onConfirm,
 }: {
   newTerms: number;
   updatedTerms: number;
   relations: number;
+  cardBorder: string;
+  cardHighlight: string;
+  textColor: string;
+  mutedTextColor: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-[#0D0D0D] rounded-xl border border-[#1E1E1E] w-full max-w-sm">
-        <div className="px-6 py-4 border-b border-[#1E1E1E] flex items-center gap-2">
-          <AlertOctagon size={18} className="text-[#FFC400]" />
-          <h3 className="text-base font-bold text-white">Import megerősítése</h3>
+    <div className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border w-full max-w-sm shadow-2xl overflow-hidden">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-4 border-b bg-white/[0.03] flex items-center gap-2">
+          <AlertOctagon size={18} style={{ color: cardHighlight }} />
+          <h3 style={{ color: textColor }} className="text-base font-bold">Import megerősítése</h3>
         </div>
         <div className="p-6 space-y-3">
-          <p className="text-sm text-gray-300">
+          <p style={{ color: mutedTextColor }} className="text-sm">
             A következő módosítások kerülnek végrehajtásra a glossary_terms és
             glossary_term_relations táblákon:
           </p>
@@ -721,16 +745,18 @@ function ConfirmImportDialog({
             A nem feloldható kapcsolatok nem okoznak hibát, csak figyelmeztetést.
           </p>
         </div>
-        <div className="px-6 py-4 border-t border-[#1E1E1E] flex gap-3">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-4 border-t bg-white/[0.03] flex gap-3">
           <button
+            type="button"
             onClick={onCancel}
-            className="flex-1 px-4 py-2 border border-[#1E1E1E] rounded-lg text-gray-300 hover:bg-[#1E1E1E] transition-colors font-medium"
+            className="et-admin-btn-secondary et-focus-ring flex-1 px-4 py-2 cursor-pointer"
           >
             Mégse
           </button>
           <button
+            type="button"
             onClick={onConfirm}
-            className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg font-bold hover:bg-green-500 transition-colors flex items-center justify-center gap-2"
+            className="et-focus-ring flex-1 px-4 py-2 bg-green-600 text-white rounded-xl font-bold hover:bg-green-500 transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
             <Play size={14} />
             Végrehajtás

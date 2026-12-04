@@ -10,7 +10,7 @@ import {
 } from '../services/languageService';
 import type { GlossaryLanguage } from '../lib/supabase';
 import { useToast } from './ToastProvider';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 import ConfirmDialog from './ConfirmDialog';
 
 interface GlossaryLanguageSettingsModalProps {
@@ -18,7 +18,7 @@ interface GlossaryLanguageSettingsModalProps {
   onClose: () => void;
 }
 
-const DEFAULT_PRESET_FLAGS = ['🇬🇧', '🇩🇪', '🇷🇴', '🇸kV', '🇸🇰', '🇭🇷', '🇮🇹', '🇫🇷', '🇪🇸', '🇵🇱', '🇺🇦', '🇹🇷'];
+const DEFAULT_PRESET_FLAGS = ['🇬🇧', '🇩🇪', '🇷🇴', '🇸🇰', '🇭🇷', '🇮🇹', '🇫🇷', '🇪🇸', '🇵🇱', '🇺🇦', '🇹🇷'];
 
 export default function GlossaryLanguageSettingsModal({
   isOpen,
@@ -160,14 +160,7 @@ export default function GlossaryLanguageSettingsModal({
     }
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const { cardHighlight, cardBorder, inputBg, textColor, inputTextColor, mutedTextColor } = useAdminTheme();
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -175,7 +168,7 @@ export default function GlossaryLanguageSettingsModal({
     color: inputTextColor,
   };
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   const sortedLanguages = useMemo(() => {
@@ -187,25 +180,26 @@ export default function GlossaryLanguageSettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
       <div
-        style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-        className="border rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+        style={{ borderColor: cardBorder, color: textColor }}
+        className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
       >
         {/* Header */}
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between bg-white/[0.03] backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div style={{ backgroundColor: `${cardHighlight}20`, borderColor: `${cardHighlight}40`, color: cardHighlight }} className="p-2.5 border rounded-xl">
               <Globe size={20} />
             </div>
             <div>
               <h2 style={{ color: textColor }} className="text-lg font-black">Szótár Nyelveinek Kezelése</h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p style={{ color: mutedTextColor }} className="text-xs mt-0.5">
                 Adj hozzá új célnyelveket a többnyelvű szakszótárhoz, szerkeszd vagy kapcsolod ki azokat.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+            className="et-focus-ring p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -215,24 +209,22 @@ export default function GlossaryLanguageSettingsModal({
         <div className="p-6 overflow-y-auto space-y-6 flex-1 text-sm">
           {/* Action Bar */}
           <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div className="text-xs text-gray-400 font-bold uppercase tracking-wider flex items-center gap-2">
+            <div style={{ color: mutedTextColor }} className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
               <span>Nyelvek száma:</span>
-              <span className="text-white font-mono bg-white/10 px-2 py-0.5 rounded-full">{languages.length}</span>
+              <span style={{ color: textColor }} className="font-mono bg-white/10 px-2 py-0.5 rounded-full">{languages.length}</span>
             </div>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={refresh}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3 py-1.5 border text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                className="et-admin-btn-secondary et-focus-ring px-3 py-1.5 text-xs gap-1.5 cursor-pointer"
               >
                 <RefreshCw size={13} /> Frissítés
               </button>
               <button
                 type="button"
                 onClick={handleOpenCreate}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 cursor-pointer hover:opacity-90 shadow-md"
+                className="et-admin-btn-primary et-focus-ring px-3.5 py-1.5 text-xs gap-1.5 cursor-pointer"
               >
                 <Plus size={14} /> Új Nyelv Hozzáadása
               </button>
@@ -241,12 +233,12 @@ export default function GlossaryLanguageSettingsModal({
 
           {/* Form Modal/Accordion */}
           {showAddForm && (
-            <form onSubmit={handleSubmitForm} style={{ backgroundColor: headerBg, borderColor: `${cardHighlight}60` }} className="border-2 rounded-xl p-5 space-y-4 shadow-lg animate-fadeIn">
+            <form onSubmit={handleSubmitForm} style={{ borderColor: `${cardHighlight}60` }} className="border-2 bg-white/[0.03] rounded-xl p-5 space-y-4 animate-fadeIn">
               <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: cardBorder }}>
                 <h3 style={{ color: cardHighlight }} className="font-black text-sm flex items-center gap-2">
                   <Globe size={16} /> {editingLang ? `"${editingLang.name_hu}" Nyelv Szerkesztése` : 'Új Nyelv Felvétele'}
                 </h3>
-                <button type="button" onClick={resetForm} className="text-xs text-gray-400 hover:text-white cursor-pointer">
+                <button type="button" onClick={resetForm} className="et-focus-ring text-xs text-gray-400 hover:text-white cursor-pointer rounded px-2 py-1">
                   Mégse
                 </button>
               </div>
@@ -274,9 +266,9 @@ export default function GlossaryLanguageSettingsModal({
                       if (!shortLabel) setShortLabel(e.target.value.toUpperCase());
                     }}
                     style={fieldStyle}
-                    className="w-full border rounded-lg px-3 py-2 text-xs font-mono placeholder-gray-500 focus:outline-none transition-colors uppercase"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-mono uppercase"
                   />
-                  <p className="text-[10px] text-gray-400">Egyedi 2 betűs kód</p>
+                  <p style={{ color: mutedTextColor }} className="text-[10px]">Egyedi 2 betűs kód</p>
                 </div>
 
                 <div className="space-y-1">
@@ -288,7 +280,7 @@ export default function GlossaryLanguageSettingsModal({
                     value={nameHu}
                     onChange={(e) => setNameHu(e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-lg px-3 py-2 text-xs placeholder-gray-500 focus:outline-none transition-colors"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                   />
                 </div>
 
@@ -300,7 +292,7 @@ export default function GlossaryLanguageSettingsModal({
                     value={nativeName}
                     onChange={(e) => setNativeName(e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-lg px-3 py-2 text-xs placeholder-gray-500 focus:outline-none transition-colors"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                   />
                 </div>
               </div>
@@ -314,7 +306,7 @@ export default function GlossaryLanguageSettingsModal({
                     value={shortLabel}
                     onChange={(e) => setShortLabel(e.target.value.toUpperCase())}
                     style={fieldStyle}
-                    className="w-full border rounded-lg px-3 py-2 text-xs font-bold text-center placeholder-gray-500 focus:outline-none transition-colors uppercase"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-bold text-center uppercase"
                   />
                 </div>
 
@@ -327,7 +319,7 @@ export default function GlossaryLanguageSettingsModal({
                       onChange={(e) => setFlagEmoji(e.target.value)}
                       placeholder="🇸🇰"
                       style={fieldStyle}
-                      className="w-full border rounded-lg px-3 py-2 text-xs text-center font-bold text-base focus:outline-none transition-colors"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-center font-bold text-base"
                     />
                   </div>
                 </div>
@@ -339,7 +331,7 @@ export default function GlossaryLanguageSettingsModal({
                     value={sortOrder}
                     onChange={(e) => setSortOrder(parseInt(e.target.value) || 10)}
                     style={fieldStyle}
-                    className="w-full border rounded-lg px-3 py-2 text-xs font-bold text-center focus:outline-none transition-colors"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-bold text-center"
                   />
                 </div>
 
@@ -350,7 +342,7 @@ export default function GlossaryLanguageSettingsModal({
                       checked={isActive}
                       disabled={editingLang?.is_system_protected}
                       onChange={(e) => setIsActive(e.target.checked)}
-                      className="h-4 w-4 rounded cursor-pointer"
+                      className="et-focus-ring h-4 w-4 rounded cursor-pointer"
                     />
                     <span>Aktív</span>
                   </label>
@@ -360,7 +352,7 @@ export default function GlossaryLanguageSettingsModal({
                       type="checkbox"
                       checked={isRtl}
                       onChange={(e) => setIsRtl(e.target.checked)}
-                      className="h-4 w-4 rounded cursor-pointer"
+                      className="et-focus-ring h-4 w-4 rounded cursor-pointer"
                     />
                     <span>RTL</span>
                   </label>
@@ -369,16 +361,15 @@ export default function GlossaryLanguageSettingsModal({
 
               {/* Preset Emoji Row */}
               <div className="space-y-1 pt-1">
-                <span className="text-[11px] text-gray-400 font-bold">Válassz zászlót gyorsan:</span>
+                <span style={{ color: mutedTextColor }} className="text-[11px] font-bold">Válassz zászlót gyorsan:</span>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   {DEFAULT_PRESET_FLAGS.map((flag) => (
                     <button
                       key={flag}
                       type="button"
                       onClick={() => setFlagEmoji(flag)}
-                      className={`px-2 py-1 border rounded text-sm hover:scale-125 transition-transform ${
-                        flagEmoji === flag ? 'bg-amber-400/20 border-amber-400' : 'bg-black/20 border-gray-700'
-                      }`}
+                      style={flagEmoji === flag ? { borderColor: cardHighlight, backgroundColor: `${cardHighlight}25` } : { borderColor: cardBorder }}
+                      className="et-focus-ring px-2 py-1 border bg-black/20 rounded text-sm hover:scale-125 transition-transform cursor-pointer"
                     >
                       {flag}
                     </button>
@@ -390,16 +381,14 @@ export default function GlossaryLanguageSettingsModal({
                 <button
                   type="button"
                   onClick={resetForm}
-                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                  className="px-4 py-2 border text-xs font-bold rounded-lg hover:opacity-80 transition-colors cursor-pointer"
+                  className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-xs cursor-pointer"
                 >
                   Mégse
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-5 py-2 text-xs font-black rounded-lg transition-colors flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90 disabled:opacity-50"
+                  className="et-admin-btn-primary et-focus-ring px-5 py-2 text-xs gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Save size={14} /> {saving ? 'Mentés...' : 'Nyelv Mentése'}
                 </button>
@@ -410,11 +399,11 @@ export default function GlossaryLanguageSettingsModal({
           {/* Language List */}
           <div className="space-y-3">
             {loading ? (
-              <div className="p-8 text-center text-gray-400 font-bold animate-pulse">
+              <div style={{ color: mutedTextColor }} className="p-8 text-center font-bold animate-pulse">
                 Nyelvek betöltése...
               </div>
             ) : sortedLanguages.length === 0 ? (
-              <div className="p-8 text-center text-gray-400">
+              <div style={{ color: mutedTextColor }} className="p-8 text-center">
                 Még nincs rögzített nyelv a szótárban.
               </div>
             ) : (
@@ -422,10 +411,9 @@ export default function GlossaryLanguageSettingsModal({
                 <div
                   key={lang.id || lang.iso_code}
                   style={{
-                    backgroundColor: lang.is_active ? headerBg : `${headerBg}50`,
                     borderColor: cardBorder,
                   }}
-                  className={`p-4 border rounded-xl flex items-center justify-between gap-4 transition-all ${
+                  className={`p-4 border bg-white/[0.03] rounded-xl flex items-center justify-between gap-4 transition-all ${
                     !lang.is_active ? 'opacity-60' : ''
                   }`}
                 >
@@ -440,7 +428,7 @@ export default function GlossaryLanguageSettingsModal({
                         <span style={{ backgroundColor: `${cardHighlight}20`, borderColor: `${cardHighlight}40`, color: cardHighlight }} className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border">
                           {lang.short_label}
                         </span>
-                        <span className="text-[10px] text-gray-400 font-mono">({lang.iso_code})</span>
+                        <span style={{ color: mutedTextColor }} className="text-[10px] font-mono">({lang.iso_code})</span>
                         {lang.is_system_protected && (
                           <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 px-2 py-0.5 rounded text-[10px] font-bold flex items-center gap-1">
                             <Shield size={10} /> Alapértelmezett Rendszernyelv
@@ -452,8 +440,8 @@ export default function GlossaryLanguageSettingsModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs text-gray-400 mt-0.5">
-                        Natív: <span className="text-gray-300 italic">{lang.name_native}</span> • Sorrend: {lang.sort_order}
+                      <p style={{ color: mutedTextColor }} className="text-xs mt-0.5">
+                        Natív: <span style={{ color: textColor }} className="italic">{lang.name_native}</span> • Sorrend: {lang.sort_order}
                       </p>
                     </div>
                   </div>
@@ -464,10 +452,10 @@ export default function GlossaryLanguageSettingsModal({
                       type="button"
                       disabled={lang.is_system_protected || lang.iso_code === 'hu'}
                       onClick={() => handleToggleActive(lang)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
+                      className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-all border cursor-pointer ${
                         lang.is_active
                           ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
-                          : 'bg-gray-800 text-gray-400 border-gray-700 hover:text-white'
+                          : 'bg-white/5 text-gray-400 border-white/15 hover:text-white'
                       } ${lang.is_system_protected || lang.iso_code === 'hu' ? 'opacity-50 cursor-not-allowed' : ''}`}
                     >
                       {lang.is_active ? 'Aktív' : 'Inaktív'}
@@ -476,8 +464,7 @@ export default function GlossaryLanguageSettingsModal({
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(lang)}
-                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                      className="p-2 border rounded-lg text-xs font-bold hover:opacity-80 transition-colors cursor-pointer"
+                      className="et-admin-btn-secondary et-focus-ring !p-2 rounded-lg cursor-pointer"
                       title="Szerkesztés"
                     >
                       <Pencil size={14} />
@@ -487,10 +474,10 @@ export default function GlossaryLanguageSettingsModal({
                       type="button"
                       disabled={lang.is_system_protected || lang.iso_code === 'hu'}
                       onClick={() => handleDelete(lang)}
-                      className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                      className={`et-focus-ring p-2 rounded-lg transition-colors ${
                         lang.is_system_protected || lang.iso_code === 'hu'
                           ? 'text-gray-600 cursor-not-allowed'
-                          : 'text-gray-400 hover:text-red-400 hover:bg-red-500/10'
+                          : 'et-admin-btn-danger cursor-pointer'
                       }`}
                       title={lang.is_system_protected || lang.iso_code === 'hu' ? 'A védett alapnyelv nem törölhető' : 'Nyelv törlése'}
                     >
@@ -504,15 +491,14 @@ export default function GlossaryLanguageSettingsModal({
         </div>
 
         {/* Footer */}
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 backdrop-blur-md flex items-center justify-between">
-          <div className="text-xs text-gray-400">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 bg-white/[0.03] backdrop-blur-md flex items-center justify-between">
+          <div style={{ color: mutedTextColor }} className="text-xs">
             A rendszer automatikusan szinkronizálja az aktív nyelveket a nyilvános szótárral.
           </div>
           <button
             type="button"
             onClick={onClose}
-            style={{ backgroundColor: cardHighlight, color: '#000000' }}
-            className="px-5 py-2 font-black text-xs rounded-xl transition-colors cursor-pointer hover:opacity-90 shadow-md"
+            className="et-admin-btn-primary et-focus-ring px-5 py-2 text-xs cursor-pointer"
           >
             Bezárás
           </button>

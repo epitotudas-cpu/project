@@ -4,7 +4,7 @@ import { slugify } from '../lib/slugify';
 import type { GlossaryTerm } from '../lib/supabase';
 import { createGlossaryTerm, updateGlossaryTerm, listTermTranslations, upsertTermTranslation, deleteTermTranslation } from '../services/glossaryService';
 import { useGlossaryLanguages } from '../services/languageService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 function isValidUrl(url: string): boolean {
   if (!url.trim()) return true;
@@ -445,19 +445,16 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
     }
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const { cardBg, cardHighlight, cardBorder, inputBg, textColor, inputTextColor, mutedTextColor } = useAdminTheme();
 
-  const fieldStyle = { backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor };
-  const labelStyle = { color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563' };
+  const fieldStyle: React.CSSProperties = {
+    backgroundColor: inputBg,
+    borderColor: cardBorder,
+    color: inputTextColor,
+  };
+  const labelStyle = { color: mutedTextColor };
   const labelClass = 'block text-xs font-bold mb-1';
-  const fieldClass = 'w-full border rounded-lg px-3 py-2 text-sm focus:outline-none transition-colors';
+  const fieldClass = 'et-admin-input et-focus-ring w-full px-3 py-2 text-sm';
 
   // Candidate languages for the "Add Translation" picker
   const candidateLanguages = activeLanguages.filter((l) => {
@@ -481,20 +478,21 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
       <div
-        style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-        className="border rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
+        style={{ borderColor: cardBorder, color: textColor }}
+        className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden relative"
       >
         {/* Fejléc */}
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between bg-white/[0.03] backdrop-blur-md">
           <div className="flex items-center gap-3">
             <h2 style={{ color: textColor }} className="text-lg font-black">
               {isCreate ? 'Új fogalom létrehozása' : `Fogalom szerkesztése: ${term.term}`}
             </h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={saving}
-            className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-40"
+            className="et-focus-ring p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-40"
           >
             <X size={18} />
           </button>
@@ -512,14 +510,14 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
 
             {/* 1. MAGYAR ALAPADATOK */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b pb-2 border-gray-700/50">
+              <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-2">
                 <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider flex items-center gap-2">
                   🇭🇺 Magyar Alapadatok (Alapnyelv)
                 </h3>
               </div>
 
               {/* Fogalom típusa */}
-              <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="p-3 border rounded-xl flex items-center gap-4">
+              <div style={{ borderColor: cardBorder }} className="p-3 border bg-white/[0.03] rounded-xl flex flex-wrap items-center gap-4">
                 <span style={labelStyle} className="text-xs font-bold">Fogalom Típusa:</span>
                 <label className="flex items-center gap-2 cursor-pointer text-xs font-bold">
                   <input
@@ -527,6 +525,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                     name="entry_type"
                     checked={form.entry_type === 'technical_concept'}
                     onChange={() => update('entry_type', 'technical_concept')}
+                    className="et-focus-ring"
                   />
                   📘 Szakmai Fogalom
                 </label>
@@ -536,6 +535,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                     name="entry_type"
                     checked={form.entry_type === 'industry_term'}
                     onChange={() => update('entry_type', 'industry_term')}
+                    className="et-focus-ring"
                   />
                   🗣 Zsargon / Szleng
                 </label>
@@ -584,7 +584,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
 
               {/* Zsargon-specifikus mezők */}
               {form.entry_type === 'industry_term' && (
-                <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-3 shadow-sm">
+                <div style={{ borderColor: cardBorder }} className="p-4 border bg-white/[0.03] rounded-xl space-y-3">
                   <h4 style={{ color: cardHighlight }} className="text-xs font-bold uppercase tracking-wider">
                     Zsargon &amp; Szleng Részletek
                   </h4>
@@ -609,11 +609,11 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                         value={form.jargon_subtype}
                         onChange={(e) => update('jargon_subtype', e.target.value as FormState['jargon_subtype'])}
                       >
-                        <option value="">— Válassz —</option>
-                        <option value="brand_name">Márkanév (pl. Flex, Hilti)</option>
-                        <option value="german_origin">Német eredetű szakszó (pl. Stafni)</option>
-                        <option value="workplace_slang">Munkaterületi szleng (pl. Malter)</option>
-                        <option value="synonym">Szinonima / Rövidítés</option>
+                        <option value="" style={{ backgroundColor: cardBg, color: textColor }}>— Válassz —</option>
+                        <option value="brand_name" style={{ backgroundColor: cardBg, color: textColor }}>Márkanév (pl. Flex, Hilti)</option>
+                        <option value="german_origin" style={{ backgroundColor: cardBg, color: textColor }}>Német eredetű szakszó (pl. Stafni)</option>
+                        <option value="workplace_slang" style={{ backgroundColor: cardBg, color: textColor }}>Munkaterületi szleng (pl. Malter)</option>
+                        <option value="synonym" style={{ backgroundColor: cardBg, color: textColor }}>Szinonima / Rövidítés</option>
                       </select>
                     </div>
                   </div>
@@ -683,7 +683,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                 </>
               )}
 
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label style={labelStyle} className={labelClass}>Kategória / Szakág</label>
                   <input style={fieldStyle} className={fieldClass} value={form.category} onChange={(e) => update('category', e.target.value)} placeholder="pl. Falazás" />
@@ -701,31 +701,30 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
             </div>
 
             {/* 2. FORDÍTÁSOK SZAKASZ */}
-            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="border rounded-2xl overflow-hidden shadow-sm transition-all">
+            <div style={{ borderColor: cardBorder }} className="border bg-white/[0.03] rounded-2xl overflow-hidden transition-all">
               {/* Panel Fejléc */}
-              <div className="p-4 flex items-center justify-between flex-wrap gap-3 border-b border-gray-700/40">
+              <div style={{ borderColor: cardBorder }} className="p-4 flex items-center justify-between flex-wrap gap-3 border-b">
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={() => setIsTranslationsPanelOpen((prev) => !prev)}
-                    className="flex items-center gap-2 hover:opacity-80 transition-opacity text-left cursor-pointer"
+                    className="et-focus-ring flex items-center gap-2 hover:opacity-80 transition-opacity text-left cursor-pointer rounded-lg"
                   >
-                    <Globe size={18} className="text-amber-400" />
+                    <Globe size={18} style={{ color: cardHighlight }} />
                     <span style={{ color: textColor }} className="font-extrabold text-sm">
                       Fordítások
                     </span>
                     <span className="text-xs px-2.5 py-0.5 rounded-full font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
                       {addedLanguagesCount > 0 ? `${addedLanguagesCount} nyelv hozzáadva` : 'Nincs fordítás hozzáadva'}
                     </span>
-                    {isTranslationsPanelOpen ? <ChevronUp size={16} className="text-gray-400" /> : <ChevronDown size={16} className="text-gray-400" />}
+                    {isTranslationsPanelOpen ? <ChevronUp size={16} style={{ color: mutedTextColor }} /> : <ChevronDown size={16} style={{ color: mutedTextColor }} />}
                   </button>
                 </div>
 
                 <button
                   type="button"
                   onClick={() => setAddLangModalOpen(true)}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-3.5 py-1.5 font-bold text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-sm hover:opacity-90 cursor-pointer"
+                  className="et-admin-btn-primary et-focus-ring px-3.5 py-1.5 text-xs gap-1.5 cursor-pointer"
                 >
                   <Plus size={15} /> Fordítás hozzáadása
                 </button>
@@ -735,11 +734,11 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
               {isTranslationsPanelOpen && (
                 <div className="p-4 space-y-3">
                   {addedLanguagesCount === 0 ? (
-                    <div className="p-5 text-center border border-dashed rounded-xl border-gray-700/60 text-gray-400 text-xs space-y-2">
-                      <Globe size={24} className="mx-auto text-gray-500 opacity-60" />
+                    <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="p-5 text-center border border-dashed rounded-xl text-xs space-y-2">
+                      <Globe size={24} className="mx-auto opacity-60" />
                       <p>Kezdetben csak a magyar alapadatok jelennek meg.</p>
-                      <p className="text-gray-500">
-                        Új fordítási nyelv felvételéhez kattints a feljebb található <strong className="text-amber-400">+ Fordítás hozzáadása</strong> gombra.
+                      <p className="opacity-80">
+                        Új fordítási nyelv felvételéhez kattints a feljebb található <strong style={{ color: cardHighlight }}>+ Fordítás hozzáadása</strong> gombra.
                       </p>
                     </div>
                   ) : (
@@ -755,8 +754,8 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                         return (
                           <div
                             key={code}
-                            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-                            className="border rounded-xl overflow-hidden transition-all shadow-xs"
+                            style={{ borderColor: cardBorder }}
+                            className="border bg-white/[0.03] rounded-xl overflow-hidden transition-all"
                           >
                             {/* Kompakt Összecsukható Sor Fejléc */}
                             <div
@@ -769,7 +768,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                   {nameHu} ({shortLabel})
                                 </span>
                                 {hasTerm && (
-                                  <span className="text-xs font-mono text-gray-400 hidden sm:inline truncate max-w-[150px]">
+                                  <span style={{ color: mutedTextColor }} className="text-xs font-mono hidden sm:inline truncate max-w-[150px]">
                                     — {item.translated_term}
                                   </span>
                                 )}
@@ -783,7 +782,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                       : item.status === 'reviewed'
                                       ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                                      : 'bg-gray-500/20 text-gray-400 border-gray-500/40'
+                                      : 'bg-gray-500/20 text-gray-300 border-gray-500/40'
                                   }`}
                                 >
                                   {item.status === 'published'
@@ -800,7 +799,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                     e.stopPropagation();
                                     setOpenTranslationKey(isExpanded ? null : code);
                                   }}
-                                  className="px-2.5 py-1 text-xs font-bold rounded-lg border border-gray-700 bg-black/20 hover:bg-white/10 transition-colors flex items-center gap-1 cursor-pointer"
+                                  className="et-admin-btn-secondary et-focus-ring px-2.5 py-1 text-xs gap-1 cursor-pointer"
                                 >
                                   <Edit3 size={13} />
                                   <span>{isExpanded ? 'Bezárás' : 'Szerkesztés'}</span>
@@ -814,7 +813,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                     setRemoveConfirmIso(code);
                                   }}
                                   title="Fordítás eltávolítása"
-                                  className="p-1.5 text-red-400 hover:text-red-300 hover:bg-red-500/20 rounded-lg transition-colors cursor-pointer"
+                                  className="et-admin-btn-danger et-focus-ring !p-1.5 rounded-lg cursor-pointer"
                                 >
                                   <Trash2 size={15} />
                                 </button>
@@ -824,15 +823,15 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                             {/* Kibontott Szerkesztő Űrlap */}
                             {isExpanded && (
                               <div
-                                style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-                                className="p-4 border-t space-y-3 animate-fadeIn"
+                                style={{ borderColor: cardBorder }}
+                                className="p-4 border-t bg-white/[0.02] space-y-3 animate-fadeIn"
                               >
                                 {/* Readonly címke */}
-                                <div className="flex items-center justify-between bg-black/30 px-3 py-1.5 rounded-lg border border-gray-800 text-xs">
-                                  <span className="text-gray-400 font-medium">
-                                    Nyelv: <strong className="text-amber-400">{flag} {nameHu} ({shortLabel})</strong> — csak olvasható címke
+                                <div style={{ borderColor: cardBorder }} className="flex items-center justify-between bg-black/25 px-3 py-1.5 rounded-lg border text-xs">
+                                  <span style={{ color: mutedTextColor }} className="font-medium">
+                                    Nyelv: <strong style={{ color: cardHighlight }}>{flag} {nameHu} ({shortLabel})</strong> — csak olvasható címke
                                   </span>
-                                  <span className="text-[10px] font-mono text-gray-500">ISO: {code}</span>
+                                  <span style={{ color: mutedTextColor }} className="text-[10px] font-mono">ISO: {code}</span>
                                 </div>
 
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -842,7 +841,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                       Idegen Nyelvű Szakkifejezés *
                                     </label>
                                     <input
-                                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                                      style={fieldStyle}
                                       className={fieldClass}
                                       value={item.translated_term}
                                       onChange={(e) => {
@@ -863,7 +862,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                       Fordítás Állapota
                                     </label>
                                     <select
-                                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                                      style={fieldStyle}
                                       className={fieldClass}
                                       value={item.status}
                                       onChange={(e) => {
@@ -874,9 +873,9 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                         }));
                                       }}
                                     >
-                                      <option value="published">🟢 Publikált (published)</option>
-                                      <option value="reviewed">🟡 Ellenőrzött (reviewed)</option>
-                                      <option value="draft">⚪ Piszkozat (draft)</option>
+                                      <option value="published" style={{ backgroundColor: cardBg, color: textColor }}>🟢 Publikált (published)</option>
+                                      <option value="reviewed" style={{ backgroundColor: cardBg, color: textColor }}>🟡 Ellenőrzött (reviewed)</option>
+                                      <option value="draft" style={{ backgroundColor: cardBg, color: textColor }}>⚪ Piszkozat (draft)</option>
                                     </select>
                                   </div>
                                 </div>
@@ -888,7 +887,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                   </label>
                                   <textarea
                                     rows={2}
-                                    style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                                    style={fieldStyle}
                                     className={`${fieldClass} resize-none`}
                                     value={item.definition}
                                     onChange={(e) => {
@@ -909,7 +908,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                       Szinonimák ({shortLabel}) — Vesszővel
                                     </label>
                                     <input
-                                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                                      style={fieldStyle}
                                       className={fieldClass}
                                       value={item.synonyms}
                                       onChange={(e) => {
@@ -929,7 +928,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                       Forrás vagy Megjegyzés — Opcionális
                                     </label>
                                     <input
-                                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: inputTextColor }}
+                                      style={fieldStyle}
                                       className={fieldClass}
                                       value={item.source || ''}
                                       onChange={(e) => {
@@ -948,7 +947,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                                   <button
                                     type="button"
                                     onClick={() => setOpenTranslationKey(null)}
-                                    className="px-3 py-1 text-xs font-bold text-gray-400 hover:text-white transition-colors cursor-pointer"
+                                    className="et-focus-ring px-3 py-1 text-xs font-bold text-gray-400 hover:text-white transition-colors cursor-pointer rounded-lg"
                                   >
                                     Összecsukás ▲
                                   </button>
@@ -965,7 +964,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
             </div>
 
             {/* Média / URL-ek */}
-            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-3 shadow-sm">
+            <div style={{ borderColor: cardBorder }} className="p-4 border bg-white/[0.03] rounded-xl space-y-3">
               <h4 style={{ color: cardHighlight }} className="text-xs font-bold uppercase tracking-wider">
                 Média / URL-ek
               </h4>
@@ -997,21 +996,19 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
           </div>
 
           {/* Modal Footer */}
-          <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 backdrop-blur-md flex items-center justify-between">
+          <div style={{ borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 bg-white/[0.03] backdrop-blur-md flex items-center justify-between">
             <button
               type="button"
               onClick={onClose}
               disabled={saving}
-              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-              className="px-4 py-2 border font-bold text-xs rounded-xl hover:opacity-80 disabled:opacity-40 transition-colors cursor-pointer"
+              className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-xs disabled:opacity-40 cursor-pointer"
             >
               Mégse
             </button>
             <button
               type="submit"
               disabled={saving}
-              style={{ backgroundColor: cardHighlight, color: '#000000' }}
-              className="px-5 py-2 font-black text-xs rounded-xl transition-colors flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="et-admin-btn-primary et-focus-ring px-5 py-2 text-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save size={14} /> {saving ? 'Mentés...' : 'Fogalom Mentése'}
             </button>
@@ -1023,12 +1020,12 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
       {addLangModalOpen && (
         <div className="fixed inset-0 z-60 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
           <div
-            style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-            className="border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
+            style={{ borderColor: cardBorder, color: textColor }}
+            className="et-admin-glass et-admin-modal border w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[80vh]"
           >
-            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-5 py-4 border-b flex items-center justify-between">
+            <div style={{ borderColor: cardBorder }} className="px-5 py-4 border-b flex items-center justify-between bg-white/[0.03] backdrop-blur-md">
               <div className="flex items-center gap-2">
-                <Globe size={18} className="text-amber-400" />
+                <Globe size={18} style={{ color: cardHighlight }} />
                 <h3 className="font-extrabold text-sm" style={{ color: textColor }}>
                   Fordítási nyelv hozzáadása
                 </h3>
@@ -1036,20 +1033,20 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
               <button
                 type="button"
                 onClick={() => setAddLangModalOpen(false)}
-                className="p-1 text-gray-400 hover:text-white rounded-lg cursor-pointer"
+                className="et-focus-ring p-1 text-gray-400 hover:text-white rounded-lg cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
 
             <div className="p-4 space-y-3 flex-1 overflow-y-auto">
-              <p className="text-xs text-gray-400">
+              <p style={{ color: mutedTextColor }} className="text-xs">
                 Válassz ki egy nyelvet a központi nyelvkezelésben elérhető aktív nyelvek közül:
               </p>
 
               {/* Keresőmező */}
               <div className="relative">
-                <Search size={15} className="absolute left-3 top-2.5 text-gray-400" />
+                <Search size={15} style={{ color: mutedTextColor }} className="absolute left-3 top-2.5" />
                 <input
                   type="text"
                   value={addLangSearch}
@@ -1063,7 +1060,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
 
               {/* Nyelvlista */}
               {filteredCandidateLanguages.length === 0 ? (
-                <div className="p-6 text-center text-xs text-gray-400 border border-dashed rounded-xl border-gray-700">
+                <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="p-6 text-center text-xs border border-dashed rounded-xl">
                   {candidateLanguages.length === 0
                     ? 'Minden elérhető aktív nyelv hozzá van már adva ehhez a fogalomhoz!'
                     : 'Nincs a keresésnek megfelelő elérhető nyelv.'}
@@ -1075,8 +1072,8 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                       key={lang.id}
                       type="button"
                       onClick={() => handleAddLanguage(lang.iso_code)}
-                      style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-                      className="w-full p-3 border rounded-xl flex items-center justify-between hover:border-amber-400 hover:bg-white/5 transition-all text-left group cursor-pointer"
+                      style={{ borderColor: cardBorder }}
+                      className="et-focus-ring w-full p-3 border bg-white/[0.03] rounded-xl flex items-center justify-between hover:border-amber-400 hover:bg-white/5 transition-all text-left group cursor-pointer"
                     >
                       <div className="flex items-center gap-3">
                         <span className="text-xl leading-none">{lang.flag_emoji || '🌐'}</span>
@@ -1084,7 +1081,7 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
                           <div style={{ color: textColor }} className="font-bold text-xs group-hover:text-amber-400 transition-colors">
                             {lang.name_hu} ({lang.short_label})
                           </div>
-                          <div className="text-[10px] text-gray-400 font-mono">
+                          <div style={{ color: mutedTextColor }} className="text-[10px] font-mono">
                             {lang.name_native} — ISO: {lang.iso_code}
                           </div>
                         </div>
@@ -1102,12 +1099,11 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
               )}
             </div>
 
-            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-5 py-3 border-t flex justify-end">
+            <div style={{ borderColor: cardBorder }} className="px-5 py-3 border-t bg-white/[0.03] flex justify-end">
               <button
                 type="button"
                 onClick={() => setAddLangModalOpen(false)}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-4 py-1.5 text-xs font-bold rounded-xl border hover:opacity-80 transition-colors cursor-pointer"
+                className="et-admin-btn-secondary et-focus-ring px-4 py-1.5 text-xs cursor-pointer"
               >
                 Mégse
               </button>
@@ -1120,14 +1116,14 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
       {removeConfirmIso && (
         <div className="fixed inset-0 z-70 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
           <div
-            style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-            className="border rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-sm"
+            style={{ borderColor: cardBorder, color: textColor }}
+            className="et-admin-glass et-admin-modal border w-full max-w-md shadow-2xl p-6 space-y-4 text-sm"
           >
             <div className="flex items-center gap-3 text-red-400">
               <div className="p-2 bg-red-500/20 border border-red-500/30 rounded-xl">
                 <AlertCircle size={20} />
               </div>
-              <h3 className="font-extrabold text-base text-white">Fordítás eltávolítása</h3>
+              <h3 style={{ color: textColor }} className="font-extrabold text-base">Fordítás eltávolítása</h3>
             </div>
 
             {(() => {
@@ -1136,9 +1132,9 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
               const flag = langInfo?.flag_emoji || '🌐';
 
               return (
-                <div className="space-y-2 text-xs text-gray-300">
+                <div className="space-y-2 text-xs" style={{ color: mutedTextColor }}>
                   <p>
-                    Biztosan el szeretnéd távolítani a(z) <strong className="text-white font-bold">{flag} {nameHu} ({removeConfirmIso.toUpperCase()})</strong> fordítást erről a fogalomról?
+                    Biztosan el szeretnéd távolítani a(z) <strong style={{ color: textColor }} className="font-bold">{flag} {nameHu} ({removeConfirmIso.toUpperCase()})</strong> fordítást erről a fogalomról?
                   </p>
                   <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-[11px] text-amber-300">
                     💡 <strong>Megjegyzés:</strong> Ez a művelet kizárólag ennek a konkrét fogalomnak a fordítását törli. A nyelv megmarad a központi nyelvkezelőben és más fogalmak fordításaiban.
@@ -1151,15 +1147,14 @@ export default function EditGlossaryTermModal({ term, onClose, onSaved }: EditGl
               <button
                 type="button"
                 onClick={() => setRemoveConfirmIso(null)}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-4 py-2 border font-bold text-xs rounded-xl hover:opacity-80 transition-colors cursor-pointer"
+                className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-xs cursor-pointer"
               >
                 Mégse
               </button>
               <button
                 type="button"
                 onClick={handleConfirmRemoveTranslation}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white font-black text-xs rounded-xl shadow-md transition-colors flex items-center gap-1.5 cursor-pointer"
+                className="et-admin-btn-danger et-focus-ring px-4 py-2 text-xs gap-1.5 cursor-pointer"
               >
                 <Trash2 size={14} /> Igen, fordítás törlése
               </button>

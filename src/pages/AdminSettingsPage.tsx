@@ -57,10 +57,14 @@ import {
   DEFAULT_SITE_SETTINGS,
   DEFAULT_VISUAL_EFFECTS,
   VISUAL_EFFECT_BOUNDS,
-  getVisualEffectsCssVars,
+  DEFAULT_ADMIN_DESIGN,
+  ADMIN_DESIGN_BOUNDS,
+  getAdminScopeCssVars,
   normalizeVisualEffects,
+  normalizeAdminDesign,
   type SiteSettings,
   type VisualEffectsSettings,
+  type AdminDesignSettings,
 } from '../services/siteSettingsService';
 import {
   getImpressumData,
@@ -310,6 +314,12 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
   const navItems = useNavigationItems();
 
   const [activeTab, setActiveTab] = useState<SettingsCategoryKey>('overview');
+  const [openDesignGroups, setOpenDesignGroups] = useState<Record<'glass' | 'shape' | 'typography' | 'motion', boolean>>({
+    glass: true,
+    shape: false,
+    typography: false,
+    motion: false,
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -934,6 +944,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
   const inputBg = adjustColorBrightness(cardBg, -4);
   const textColor = getContrastTextColor(cardBg);
   const inputTextColor = getContrastTextColor(inputBg);
+  const mutedTextColor = `color-mix(in srgb, ${textColor} var(--et-muted-contrast, ${normalizeAdminDesign(settings.adminDesign).mutedContrast}%), transparent)`;
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -1970,13 +1981,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                 </div>
               </div>
 
-              {/* Visual Effects Controls (Local Preview until saved) */}
+              {/* Central Admin Design System Controls (Local Preview until saved) */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <SlidersHorizontal size={15} style={{ color: cardHighlight }} />
-                    <span className="text-xs font-bold text-gray-200">
-                      Vizuális effektek (Glassmorphism &amp; Animáció)
+                    <span className="text-xs font-bold" style={{ color: textColor }}>
+                      Központi Admin Design System (Üveg, Formák, Tipográfia, Animáció)
                     </span>
                   </div>
                   <button
@@ -1985,10 +1996,11 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                       setSettings((prev) => ({
                         ...prev,
                         visualEffects: { ...DEFAULT_VISUAL_EFFECTS },
+                        adminDesign: { ...DEFAULT_ADMIN_DESIGN },
                       }))
                     }
                     style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-bold hover:opacity-90 cursor-pointer transition-all"
+                    className="et-admin-btn-secondary et-focus-ring px-3 py-1.5 border text-[11px]"
                   >
                     <RotateCcw size={12} />
                     <span>Alaphelyzet</span>
@@ -1997,6 +2009,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
                 {(() => {
                   const currentEffects = normalizeVisualEffects(settings.visualEffects);
+                  const currentDesign = normalizeAdminDesign(settings.adminDesign);
                   const updateEffect = <K extends keyof VisualEffectsSettings>(key: K, value: number) => {
                     setSettings((prev) => ({
                       ...prev,
@@ -2006,83 +2019,167 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                       }),
                     }));
                   };
+                  const updateDesign = <K extends keyof AdminDesignSettings>(key: K, value: AdminDesignSettings[K]) => {
+                    setSettings((prev) => ({
+                      ...prev,
+                      adminDesign: normalizeAdminDesign({
+                        ...normalizeAdminDesign(prev.adminDesign),
+                        [key]: value,
+                      }),
+                    }));
+                  };
+                  const toggleGroup = (groupKey: 'glass' | 'shape' | 'typography' | 'motion') => {
+                    setOpenDesignGroups((prev) => ({ ...prev, [groupKey]: !prev[groupKey] }));
+                  };
+
+                  const renderSlider = (
+                    id: string,
+                    label: string,
+                    value: number,
+                    unit: string,
+                    bounds: { min: number; max: number; step: number },
+                    onChange: (val: number) => void,
+                    decimals = 0
+                  ) => (
+                    <label
+                      key={id}
+                      style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+                      className="p-3 rounded-xl border space-y-1.5 block"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-semibold" style={{ color: textColor }}>
+                          {label}
+                        </span>
+                        <span className="text-[11px] font-bold tabular-nums shrink-0" style={{ color: cardHighlight }}>
+                          {decimals > 0 ? value.toFixed(decimals) : value}
+                          {unit}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={bounds.min}
+                        max={bounds.max}
+                        step={bounds.step}
+                        value={value}
+                        aria-label={label}
+                        onChange={(e) => onChange(Number(e.target.value))}
+                        style={{ accentColor: cardHighlight }}
+                        className="w-full cursor-pointer"
+                      />
+                    </label>
+                  );
 
                   return (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {(
-                        [
-                          {
-                            key: 'glassOpacity',
-                            label: 'Üvegfelületek áttetszősége',
-                            unit: '%',
-                            bounds: VISUAL_EFFECT_BOUNDS.glassOpacity,
-                          },
-                          {
-                            key: 'glowIntensity',
-                            label: 'Ragyogás intenzitása',
-                            unit: '%',
-                            bounds: VISUAL_EFFECT_BOUNDS.glowIntensity,
-                          },
-                          {
-                            key: 'glassBlur',
-                            label: 'Háttérelmosás (blur)',
-                            unit: ' px',
-                            bounds: VISUAL_EFFECT_BOUNDS.glassBlur,
-                          },
-                          {
-                            key: 'shadowIntensity',
-                            label: 'Árnyék intenzitása',
-                            unit: '%',
-                            bounds: VISUAL_EFFECT_BOUNDS.shadowIntensity,
-                          },
-                          {
-                            key: 'motionIntensity',
-                            label: 'Animáció intenzitása',
-                            unit: '%',
-                            bounds: VISUAL_EFFECT_BOUNDS.motionIntensity,
-                          },
-                          {
-                            key: 'motionSpeed',
-                            label: 'Animáció sebessége',
-                            unit: '×',
-                            bounds: VISUAL_EFFECT_BOUNDS.motionSpeed,
-                          },
-                        ] as const
-                      ).map(({ key, label, unit, bounds }) => {
-                        const val = currentEffects[key];
-                        const formatted = key === 'motionSpeed' ? val.toFixed(1) : String(val);
-                        return (
-                          <label
-                            key={key}
-                            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-                            className="p-3 rounded-xl border space-y-1.5 block"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-semibold" style={{ color: textColor }}>
-                                {label}
-                              </span>
-                              <span
-                                className="text-[11px] font-bold tabular-nums shrink-0"
-                                style={{ color: cardHighlight }}
-                              >
-                                {formatted}
-                                {unit}
-                              </span>
+                    <div className="space-y-3">
+                      {/* Group 1: Üvegfelületek, kontraszt és mélység */}
+                      <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup('glass')}
+                          className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                          style={{ color: textColor }}
+                        >
+                          <span>Üvegfelületek, kontraszt és mélység (6 beállítás)</span>
+                          {openDesignGroups.glass ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </button>
+                        {openDesignGroups.glass && (
+                          <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {renderSlider('glassOpacity', 'Üvegfelületek áttetszősége', currentEffects.glassOpacity, '%', VISUAL_EFFECT_BOUNDS.glassOpacity, (v) => updateEffect('glassOpacity', v))}
+                            {renderSlider('glassBlur', 'Háttérelmosás (blur)', currentEffects.glassBlur, ' px', VISUAL_EFFECT_BOUNDS.glassBlur, (v) => updateEffect('glassBlur', v))}
+                            {renderSlider('shadowIntensity', 'Árnyék intenzitása', currentEffects.shadowIntensity, '%', VISUAL_EFFECT_BOUNDS.shadowIntensity, (v) => updateEffect('shadowIntensity', v))}
+                            {renderSlider('glowIntensity', 'Ragyogás intenzitása', currentEffects.glowIntensity, '%', VISUAL_EFFECT_BOUNDS.glowIntensity, (v) => updateEffect('glowIntensity', v))}
+                            {renderSlider('borderIntensity', 'Keretek és elválasztók intenzitása', currentDesign.borderIntensity, '%', ADMIN_DESIGN_BOUNDS.borderIntensity, (v) => updateDesign('borderIntensity', v))}
+                            {renderSlider('mutedContrast', 'Másodlagos szöveg kontraszt', currentDesign.mutedContrast, '%', ADMIN_DESIGN_BOUNDS.mutedContrast, (v) => updateDesign('mutedContrast', v))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 2: Formák és térközök */}
+                      <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup('shape')}
+                          className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                          style={{ color: textColor }}
+                        >
+                          <span>Formák és térközök (6 beállítás)</span>
+                          {openDesignGroups.shape ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </button>
+                        {openDesignGroups.shape && (
+                          <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {renderSlider('cardRadius', 'Kártyák lekerekítése', currentDesign.cardRadius, ' px', ADMIN_DESIGN_BOUNDS.cardRadius, (v) => updateDesign('cardRadius', v))}
+                            {renderSlider('controlRadius', 'Gombok és inputok lekerekítése', currentDesign.controlRadius, ' px', ADMIN_DESIGN_BOUNDS.controlRadius, (v) => updateDesign('controlRadius', v))}
+                            {renderSlider('modalRadius', 'Modálok lekerekítése', currentDesign.modalRadius, ' px', ADMIN_DESIGN_BOUNDS.modalRadius, (v) => updateDesign('modalRadius', v))}
+                            {renderSlider('cardGap', 'Kártyák közötti távolság', currentDesign.cardGap, ' px', ADMIN_DESIGN_BOUNDS.cardGap, (v) => updateDesign('cardGap', v))}
+                            {renderSlider('cardPadding', 'Belső kártyapadding', currentDesign.cardPadding, ' px', ADMIN_DESIGN_BOUNDS.cardPadding, (v) => updateDesign('cardPadding', v))}
+                            {renderSlider('controlHeight', 'Vezérlőelemek magassága', currentDesign.controlHeight, ' px', ADMIN_DESIGN_BOUNDS.controlHeight, (v) => updateDesign('controlHeight', v))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 3: Tipográfia */}
+                      <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup('typography')}
+                          className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                          style={{ color: textColor }}
+                        >
+                          <span>Tipográfia (4 beállítás)</span>
+                          {openDesignGroups.typography ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </button>
+                        {openDesignGroups.typography && (
+                          <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            {renderSlider('baseFontSize', 'Alap betűméret', currentDesign.baseFontSize, ' px', ADMIN_DESIGN_BOUNDS.baseFontSize, (v) => updateDesign('baseFontSize', v))}
+                            {renderSlider('headingFontScale', 'Címsorok méretaránya', currentDesign.headingFontScale, '%', ADMIN_DESIGN_BOUNDS.headingFontScale, (v) => updateDesign('headingFontScale', v))}
+                            {renderSlider('mutedFontScale', 'Másodlagos szövegek mérete', currentDesign.mutedFontScale, '%', ADMIN_DESIGN_BOUNDS.mutedFontScale, (v) => updateDesign('mutedFontScale', v))}
+                            {renderSlider('headingWeight', 'Címsorok betűvastagsága', currentDesign.headingWeight, '', ADMIN_DESIGN_BOUNDS.headingWeight, (v) => updateDesign('headingWeight', v))}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Group 4: Animációk és interakciók */}
+                      <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup('motion')}
+                          className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                          style={{ color: textColor }}
+                        >
+                          <span>Animációk és interakciók (5 beállítás)</span>
+                          {openDesignGroups.motion ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        </button>
+                        {openDesignGroups.motion && (
+                          <div className="px-4 pb-4 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              {renderSlider('motionIntensity', 'Animáció intenzitása', currentEffects.motionIntensity, '%', VISUAL_EFFECT_BOUNDS.motionIntensity, (v) => updateEffect('motionIntensity', v))}
+                              {renderSlider('motionSpeed', 'Animáció sebessége', currentEffects.motionSpeed, '×', VISUAL_EFFECT_BOUNDS.motionSpeed, (v) => updateEffect('motionSpeed', v), 1)}
+                              {renderSlider('hoverLift', 'Hover kiemelés', currentDesign.hoverLift, '%', ADMIN_DESIGN_BOUNDS.hoverLift, (v) => updateDesign('hoverLift', v))}
+                              {renderSlider('focusRingWidth', 'Fókuszkeret vastagsága', currentDesign.focusRingWidth, ' px', ADMIN_DESIGN_BOUNDS.focusRingWidth, (v) => updateDesign('focusRingWidth', v))}
                             </div>
-                            <input
-                              type="range"
-                              min={bounds.min}
-                              max={bounds.max}
-                              step={bounds.step}
-                              value={val}
-                              aria-label={label}
-                              onChange={(e) => updateEffect(key, Number(e.target.value))}
-                              style={{ accentColor: cardHighlight }}
-                              className="w-full cursor-pointer"
-                            />
-                          </label>
-                        );
-                      })}
+                            <label
+                              style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+                              className="p-3 rounded-xl border flex items-center justify-between gap-3 cursor-pointer"
+                            >
+                              <div>
+                                <div className="text-[11px] font-semibold" style={{ color: textColor }}>
+                                  Mozgások csökkentése / kikapcsolása
+                                </div>
+                                <div className="text-[10px]" style={{ color: mutedTextColor }}>
+                                  Kikapcsolja a belépő és hover animációkat az Admin felületen.
+                                </div>
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={currentDesign.reducedMotion}
+                                onChange={(e) => updateDesign('reducedMotion', e.target.checked)}
+                                style={{ accentColor: cardHighlight }}
+                                className="w-4 h-4 cursor-pointer"
+                              />
+                            </label>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   );
                 })()}
@@ -2090,16 +2187,16 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
               {/* Live Admin Layout Preview */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-2">
-                <span className="text-xs font-bold text-gray-400 block">Admin Panel Élő Előnézete (Oldalsáv + Kártyák + Effektek)</span>
+                <span className="text-xs font-bold block" style={{ color: mutedTextColor }}>
+                  Admin Panel Élő Előnézete (Kártya, Gomb, Input, Táblázat, Modál)
+                </span>
                 <div
                   className="relative overflow-hidden p-4 rounded-2xl border transition-all space-y-3 shadow-md"
                   style={{
                     backgroundColor: settings.adminBgColor || '#0A0A0A',
                     borderColor: `${settings.adminAccentColor || '#FFC400'}40`,
-                    ...(getVisualEffectsCssVars(settings.visualEffects) as CSSProperties),
-                    '--color-admin-card-bg': settings.adminCardBgColor || '#111111',
-                    '--color-admin-card-border': adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
-                    '--color-admin-card-highlight': settings.adminCardHighlightColor || '#FFC400',
+                    ...(getAdminScopeCssVars(settings) as CSSProperties),
+                    fontSize: 'var(--et-font-size-base, 14px)',
                   } as CSSProperties}
                 >
                   <div
@@ -2111,34 +2208,31 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     }}
                   />
                   <div className="relative flex items-center justify-between border-b pb-2" style={{ borderColor: `${settings.adminAccentColor || '#FFC400'}30` }}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black uppercase tracking-wider" style={{ color: settings.adminAccentColor || '#FFC400' }}>
-                        ADMIN PANEL
-                      </span>
-                    </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded font-bold text-black" style={{ backgroundColor: settings.adminAccentColor || '#FFC400' }}>
+                    <span className="et-admin-heading uppercase tracking-wider" style={{ color: settings.adminAccentColor || '#FFC400' }}>
+                      ADMIN PANEL
+                    </span>
+                    <span
+                      className="text-[10px] px-2 py-0.5 rounded font-bold"
+                      style={{
+                        backgroundColor: settings.adminAccentColor || '#FFC400',
+                        color: getContrastTextColor(settings.adminAccentColor || '#FFC400'),
+                      }}
+                    >
                       Aktív Szín
                     </span>
                   </div>
 
-                  <div className="relative grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {/* Sidebar menu item preview */}
-                    <div className="p-3 rounded-xl border space-y-1.5" style={{ backgroundColor: `${settings.adminAccentColor || '#FFC400'}1C`, borderColor: settings.adminAccentColor || '#FFC400' }}>
-                      <div className="font-bold text-[11px]" style={{ color: settings.adminAccentColor || '#FFC400' }}>
-                        ● Menüpont Kijelölés
-                      </div>
-                      <div className="text-[10px] text-gray-400">Oldalsáv aktív nézet</div>
-                    </div>
-
-                    {/* Admin Stat Card / Tile preview */}
+                  {/* Card + Controls Preview */}
+                  <div className="relative grid grid-cols-1 sm:grid-cols-2 et-admin-grid text-xs">
                     <div
-                      className="et-admin-glass et-admin-kpi-card p-3 rounded-xl border space-y-2"
+                      className="et-admin-glass et-admin-kpi-card border space-y-2.5"
                       style={{
                         borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                        color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
                       }}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-bold text-gray-300">Csempe / Kártya</span>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="et-admin-heading text-sm">Kártya &amp; Vezérlők</span>
                         <span
                           className="text-[10px] font-bold px-2 py-0.5 rounded border"
                           style={{
@@ -2147,10 +2241,90 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                             borderColor: `${settings.adminCardHighlightColor || '#FFC400'}40`,
                           }}
                         >
-                          Csempe Kiemelés
+                          42 Cikk
                         </span>
                       </div>
-                      <div style={{ color: getContrastTextColor(settings.adminCardBgColor || '#111111') }} className="text-[11px] font-extrabold">42 Aktív Cikk</div>
+                      <input
+                        type="text"
+                        readOnly
+                        value="Keresőmező előnézet..."
+                        aria-label="Előnézeti keresőmező"
+                        style={{
+                          backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', -4),
+                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 14),
+                          color: getContrastTextColor(adjustColorBrightness(settings.adminCardBgColor || '#111111', -4)),
+                        }}
+                        className="et-admin-input w-full px-3 text-xs"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          style={{
+                            backgroundColor: settings.adminCardHighlightColor || '#FFC400',
+                            color: getContrastTextColor(settings.adminCardHighlightColor || '#FFC400'),
+                          }}
+                          className="et-admin-btn-primary et-focus-ring px-3"
+                        >
+                          Elsődleges
+                        </button>
+                        <button
+                          type="button"
+                          style={{
+                            backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 4),
+                            borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 14),
+                            color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
+                          }}
+                          className="et-admin-btn-secondary et-focus-ring border px-3"
+                        >
+                          Másodlagos
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Modal & Table Preview */}
+                    <div className="space-y-2.5">
+                      <div
+                        className="et-admin-glass et-admin-modal border p-3 space-y-1.5"
+                        style={{
+                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                          color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
+                        }}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-[11px]">Modál ablak minta</span>
+                          <span className="et-admin-muted" style={{ color: `color-mix(in srgb, ${getContrastTextColor(settings.adminCardBgColor || '#111111')} var(--et-muted-contrast, 62%), transparent)` }}>
+                            Esc
+                          </span>
+                        </div>
+                        <p className="et-admin-muted" style={{ color: `color-mix(in srgb, ${getContrastTextColor(settings.adminCardBgColor || '#111111')} var(--et-muted-contrast, 62%), transparent)` }}>
+                          Kerekítés, padding és másodlagos szöveg előnézete.
+                        </p>
+                      </div>
+
+                      <div
+                        className="et-admin-glass border overflow-hidden"
+                        style={{
+                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                          color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
+                        }}
+                      >
+                        <div className="et-admin-table-wrap">
+                          <table className="et-admin-table">
+                            <thead style={{ backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 4) }}>
+                              <tr>
+                                <th className="px-3 py-1.5 text-[10px]">Elem</th>
+                                <th className="px-3 py-1.5 text-[10px]">Állapot</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              <tr>
+                                <td className="px-3 py-1.5 text-[11px]">Táblázat sor</td>
+                                <td className="px-3 py-1.5 text-[11px]" style={{ color: settings.adminCardHighlightColor || '#FFC400' }}>Aktív</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2158,12 +2332,12 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
               {/* Explicit Arculat Mentése Button */}
               <div style={{ borderColor: cardBorder }} className="pt-6 border-t flex items-center justify-between gap-4">
-                <p className="text-xs text-gray-400">A kiválasztott arculati és admin színek azonnal mentésre és alkalmazásra kerülnek.</p>
+                <p className="text-xs" style={{ color: mutedTextColor }}>A kiválasztott arculati és admin színek azonnal mentésre és alkalmazásra kerülnek.</p>
                 <button
                   type="button"
                   onClick={handleSave}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-6 py-2.5 font-extrabold text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 cursor-pointer shrink-0 hover:opacity-90"
+                  style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
+                  className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-lg shrink-0"
                 >
                   <Save size={16} /> Arculat &amp; Színek Mentése
                 </button>

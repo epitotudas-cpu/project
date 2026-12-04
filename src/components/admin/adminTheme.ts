@@ -2,6 +2,7 @@ import {
   useSiteSettings,
   adjustColorBrightness,
   getContrastTextColor,
+  normalizeAdminDesign,
 } from '../../services/siteSettingsService';
 
 function normalizeHex6(color: string | undefined, fallback: string): string {
@@ -21,11 +22,12 @@ function normalizeHex6(color: string | undefined, fallback: string): string {
  */
 export function useAdminTheme() {
   const siteSettings = useSiteSettings();
+  const adminDesign = normalizeAdminDesign(siteSettings.adminDesign);
   const cardBg = normalizeHex6(siteSettings.adminCardBgColor, '#111111');
   const cardHighlight = normalizeHex6(siteSettings.adminCardHighlightColor, '#FFC400');
   const textColor = getContrastTextColor(cardBg);
   const isLightCard = textColor === '#000000';
-  const mutedTextColor = isLightCard ? '#475569' : '#94A3B8';
+  const mutedTextColor = `color-mix(in srgb, ${textColor} var(--et-muted-contrast, ${adminDesign.mutedContrast}%), transparent)`;
   const cardBorder = isLightCard
     ? 'rgba(15, 23, 42, 0.14)'
     : adjustColorBrightness(cardBg, 14);
@@ -43,6 +45,7 @@ export function useAdminTheme() {
 
   return {
     siteSettings,
+    adminDesign,
     cardBg,
     cardHighlight,
     cardBorder,

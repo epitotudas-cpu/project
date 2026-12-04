@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { X, Plus, Trash2, BookOpen, Layers, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
 import { saveCourse } from '../services/learningService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface EditCourseModalProps {
   course?: LearningCourse | null;
@@ -11,6 +12,7 @@ interface EditCourseModalProps {
   onSaved: () => void;
   partnerId?: string | null;
   partnerName?: string | null;
+  forceAdminTheme?: boolean;
 }
 
 export default function EditCourseModal({
@@ -20,15 +22,21 @@ export default function EditCourseModal({
   onSaved,
   partnerId,
   partnerName,
+  forceAdminTheme = false,
 }: EditCourseModalProps) {
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || siteSettings.adminAccentColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const adminTheme = useAdminTheme();
+  const isPartnerContext = Boolean(partnerId) && !forceAdminTheme;
+  const cardBg = isPartnerContext ? '#0f172a' : adminTheme.cardBg;
+  const cardHighlight = isPartnerContext ? '#3b82f6' : adminTheme.cardHighlight;
+  const cardBorder = isPartnerContext ? '#1e293b' : adminTheme.cardBorder;
+  const headerBg = isPartnerContext ? '#0f172a' : adminTheme.headerBg;
+  const inputBg = isPartnerContext ? '#020617' : adminTheme.inputBg;
+  const innerCardBg = isPartnerContext ? 'rgba(30, 41, 59, 0.5)' : adminTheme.innerCardBg;
+  const textColor = isPartnerContext ? '#f1f5f9' : adminTheme.textColor;
+  const inputTextColor = isPartnerContext ? '#f1f5f9' : adminTheme.inputTextColor;
+  const mutedTextColor = isPartnerContext ? '#94a3b8' : adminTheme.mutedTextColor;
+  const badgeTextColor = isPartnerContext ? '#60a5fa' : adminTheme.badgeTextColor;
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -188,13 +196,21 @@ export default function EditCourseModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="rounded-3xl border max-w-4xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8">
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+      <div
+        style={{ backgroundColor: isPartnerContext ? cardBg : undefined, borderColor: cardBorder, color: textColor }}
+        className={`${isPartnerContext ? 'rounded-3xl shadow-2xl' : 'et-admin-glass et-admin-modal'} border max-w-4xl w-full p-6 sm:p-8 space-y-6 my-8`}
+      >
+        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
           <h3 style={{ color: textColor }} className="text-xl font-black flex items-center gap-2">
-            <BookOpen size={20} style={{ color: cardHighlight }} />
+            <BookOpen size={20} style={{ color: badgeTextColor }} />
             {course ? 'Tananyag Szerkesztése' : 'Új Tananyag Létrehozása'}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-white font-bold p-1 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ color: mutedTextColor }}
+            className="et-focus-ring hover:bg-white/10 rounded-lg font-bold p-1.5 cursor-pointer"
+          >
             <X size={20} />
           </button>
         </div>
@@ -203,36 +219,36 @@ export default function EditCourseModal({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             
             <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-gray-300 mb-1">Tananyag Címe *</label>
+              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Tananyag Címe *</label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-sm font-bold"
+                className="et-admin-input w-full px-4 py-2.5 text-sm font-bold"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-gray-300 mb-1">Rövid Összefoglaló (Excerpt) *</label>
+              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Rövid Összefoglaló (Excerpt) *</label>
               <textarea
                 required
                 rows={2}
                 value={excerpt}
                 onChange={(e) => setExcerpt(e.target.value)}
                 style={fieldStyle}
-                className="w-full border rounded-xl p-3 text-xs font-medium"
+                className="et-admin-input w-full p-3 text-xs font-medium"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1">Nehézségi Szint</label>
+              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Nehézségi Szint</label>
               <select
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value as CourseDifficulty)}
                 style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer"
+                className="et-admin-input w-full px-4 py-2.5 text-xs font-bold cursor-pointer"
               >
                 <option value="beginner" style={{ backgroundColor: cardBg, color: textColor }}>Kezdő</option>
                 <option value="intermediate" style={{ backgroundColor: cardBg, color: textColor }}>Középhaladó</option>
@@ -295,16 +311,16 @@ export default function EditCourseModal({
           </div>
 
           {/* FEJEZETEK SECTION */}
-          <div className="space-y-4 pt-4 border-t border-white/10">
+          <div style={{ borderColor: cardBorder }} className="space-y-4 pt-4 border-t">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-black text-white uppercase tracking-wider flex items-center gap-2">
-                <Layers size={16} style={{ color: cardHighlight }} /> Tananyag Fejezetek ({chapters.length})
+              <h4 style={{ color: textColor }} className="text-sm font-black uppercase tracking-wider flex items-center gap-2">
+                <Layers size={16} style={{ color: badgeTextColor }} /> Tananyag Fejezetek ({chapters.length})
               </h4>
               <button
                 type="button"
                 onClick={handleAddChapter}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3.5 py-1.5 border font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer hover:border-accent"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border"
               >
                 <Plus size={14} /> Fejezet Hozzáadása
               </button>
@@ -312,13 +328,13 @@ export default function EditCourseModal({
 
             <div className="space-y-4">
               {chapters.map((chap, idx) => (
-                <div key={chap.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-3 shadow-xs">
+                <div key={chap.id} style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-amber-400">{idx + 1}. Fejezet</span>
+                    <span className="text-xs font-extrabold" style={{ color: badgeTextColor }}>{idx + 1}. Fejezet</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveChapter(chap.id)}
-                      className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                      className="et-focus-ring text-red-400 hover:text-red-300 p-1 cursor-pointer"
                     >
                       <Trash2 size={15} />
                     </button>
@@ -330,7 +346,7 @@ export default function EditCourseModal({
                     value={chap.title}
                     onChange={(e) => handleChapterChange(chap.id, 'title', e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                    className="et-admin-input w-full px-3 py-2 text-xs font-bold"
                   />
                   <textarea
                     rows={2}
@@ -338,7 +354,7 @@ export default function EditCourseModal({
                     value={chap.summary}
                     onChange={(e) => handleChapterChange(chap.id, 'summary', e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                    className="et-admin-input w-full px-3 py-2 text-xs font-medium"
                   />
                   <textarea
                     rows={5}
@@ -346,7 +362,7 @@ export default function EditCourseModal({
                     value={chap.content}
                     onChange={(e) => handleChapterChange(chap.id, 'content', e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-xl px-3 py-2 text-xs font-mono"
+                    className="et-admin-input w-full px-3 py-2 text-xs font-mono"
                   />
                 </div>
               ))}
@@ -354,16 +370,16 @@ export default function EditCourseModal({
           </div>
 
           {/* FONTOS FOGALMAK SECTION */}
-          <div className="space-y-4 pt-4 border-t border-white/10">
+          <div style={{ borderColor: cardBorder }} className="space-y-4 pt-4 border-t">
             <div className="flex items-center justify-between">
               <h4 style={{ color: textColor }} className="text-sm font-black uppercase tracking-wider flex items-center gap-2">
-                <Sparkles size={16} style={{ color: cardHighlight }} /> Fontos Fogalmak ({keyTerms.length})
+                <Sparkles size={16} style={{ color: badgeTextColor }} /> Fontos Fogalmak ({keyTerms.length})
               </h4>
               <button
                 type="button"
                 onClick={handleAddKeyTerm}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3.5 py-1.5 border font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer hover:border-accent"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border"
               >
                 <Plus size={14} /> Fogalom Hozzáadása
               </button>
@@ -430,16 +446,16 @@ export default function EditCourseModal({
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-5 py-2.5 border font-bold text-xs rounded-xl cursor-pointer hover:opacity-90 disabled:opacity-40"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-5 py-2 border"
               >
                 Mégse
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="px-6 py-2.5 font-extrabold text-xs rounded-xl shadow-lg cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-6 py-2 shadow-md"
               >
                 {saving ? 'Mentés...' : 'Tananyag Mentése'}
               </button>

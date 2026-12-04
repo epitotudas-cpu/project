@@ -2,7 +2,8 @@ import { useState, useEffect } from 'react';
 import { X, Plus, Trash2, HelpCircle, CheckCircle2, AlertCircle } from 'lucide-react';
 import type { Quiz, QuizQuestion, CourseDifficulty, LearningStatus } from '../lib/supabase';
 import { saveQuiz } from '../services/learningService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface EditQuizModalProps {
   quiz?: Quiz | null;
@@ -11,6 +12,7 @@ interface EditQuizModalProps {
   onSaved: () => void;
   partnerId?: string | null;
   partnerName?: string | null;
+  forceAdminTheme?: boolean;
 }
 
 export default function EditQuizModal({
@@ -20,15 +22,21 @@ export default function EditQuizModal({
   onSaved,
   partnerId,
   partnerName,
+  forceAdminTheme = false,
 }: EditQuizModalProps) {
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || siteSettings.adminAccentColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const adminTheme = useAdminTheme();
+  const isPartnerContext = Boolean(partnerId) && !forceAdminTheme;
+  const cardBg = isPartnerContext ? '#0f172a' : adminTheme.cardBg;
+  const cardHighlight = isPartnerContext ? '#3b82f6' : adminTheme.cardHighlight;
+  const cardBorder = isPartnerContext ? '#1e293b' : adminTheme.cardBorder;
+  const headerBg = isPartnerContext ? '#0f172a' : adminTheme.headerBg;
+  const inputBg = isPartnerContext ? '#020617' : adminTheme.inputBg;
+  const innerCardBg = isPartnerContext ? 'rgba(30, 41, 59, 0.5)' : adminTheme.innerCardBg;
+  const textColor = isPartnerContext ? '#f1f5f9' : adminTheme.textColor;
+  const inputTextColor = isPartnerContext ? '#f1f5f9' : adminTheme.inputTextColor;
+  const mutedTextColor = isPartnerContext ? '#94a3b8' : adminTheme.mutedTextColor;
+  const badgeTextColor = isPartnerContext ? '#60a5fa' : adminTheme.badgeTextColor;
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -170,13 +178,21 @@ export default function EditQuizModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="rounded-3xl border max-w-4xl w-full p-6 sm:p-8 space-y-6 shadow-2xl my-8">
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+      <div
+        style={{ backgroundColor: isPartnerContext ? cardBg : undefined, borderColor: cardBorder, color: textColor }}
+        className={`${isPartnerContext ? 'rounded-3xl shadow-2xl' : 'et-admin-glass et-admin-modal'} border max-w-4xl w-full p-6 sm:p-8 space-y-6 my-8`}
+      >
+        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
           <h3 style={{ color: textColor }} className="text-xl font-black flex items-center gap-2">
-            <HelpCircle size={20} style={{ color: cardHighlight }} />
+            <HelpCircle size={20} style={{ color: badgeTextColor }} />
             {quiz ? 'Teszt Szerkesztése' : 'Új Teszt Létrehozása'}
           </h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-white font-bold p-1 cursor-pointer">
+          <button
+            type="button"
+            onClick={onClose}
+            style={{ color: mutedTextColor }}
+            className="et-focus-ring hover:bg-white/10 rounded-lg font-bold p-1.5 cursor-pointer"
+          >
             <X size={20} />
           </button>
         </div>
@@ -185,36 +201,36 @@ export default function EditQuizModal({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             
             <div className="md:col-span-2">
-              <label style={{ color: textColor }} className="block text-xs font-bold mb-1">Teszt Neve *</label>
+              <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Teszt Neve *</label>
               <input
                 type="text"
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-sm font-bold"
+                className="et-admin-input w-full px-4 py-2.5 text-sm font-bold"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label style={{ color: textColor }} className="block text-xs font-bold mb-1">Leírás *</label>
+              <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Leírás *</label>
               <textarea
                 required
                 rows={2}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 style={fieldStyle}
-                className="w-full border rounded-xl p-3 text-xs font-medium"
+                className="et-admin-input w-full p-3 text-xs font-medium"
               />
             </div>
 
             <div>
-              <label style={{ color: textColor }} className="block text-xs font-bold mb-1">Nehézségi Szint</label>
+              <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Nehézségi Szint</label>
               <select
                 value={difficulty}
                 onChange={(e) => setDifficulty(e.target.value as CourseDifficulty)}
                 style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer"
+                className="et-admin-input w-full px-4 py-2.5 text-xs font-bold cursor-pointer"
               >
                 <option value="beginner" style={{ backgroundColor: cardBg, color: textColor }}>Kezdő</option>
                 <option value="intermediate" style={{ backgroundColor: cardBg, color: textColor }}>Középhaladó</option>
@@ -246,8 +262,8 @@ export default function EditQuizModal({
               <button
                 type="button"
                 onClick={handleAddQuestion}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3.5 py-1.5 border font-bold text-xs rounded-xl flex items-center gap-1 cursor-pointer hover:border-accent"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border"
               >
                 <Plus size={14} /> Kérdés Hozzáadása
               </button>
@@ -255,13 +271,13 @@ export default function EditQuizModal({
 
             <div className="space-y-4">
               {questions.map((q, qIdx) => (
-                <div key={q.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-3 shadow-xs">
+                <div key={q.id} style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <span style={{ color: cardHighlight }} className="text-xs font-extrabold">{qIdx + 1}. Kérdés</span>
+                    <span style={{ color: badgeTextColor }} className="text-xs font-extrabold">{qIdx + 1}. Kérdés</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveQuestion(q.id)}
-                      className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                      className="et-focus-ring text-red-400 hover:text-red-300 p-1 cursor-pointer"
                     >
                       <Trash2 size={15} />
                     </button>
@@ -273,10 +289,10 @@ export default function EditQuizModal({
                     value={q.question}
                     onChange={(e) => handleQuestionChange(q.id, 'question', e.target.value)}
                     style={fieldStyle}
-                    className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                    className="et-admin-input w-full px-3 py-2 text-xs font-bold"
                   />
 
-                  <div className="space-y-2 pt-2 border-t border-white/10">
+                  <div style={{ borderColor: cardBorder }} className="space-y-2 pt-2 border-t">
                     <label style={{ color: textColor }} className="block text-[11px] font-bold mb-1">
                       Válaszlehetőségek (Jelöld be a helyes választ!):
                     </label>
@@ -289,7 +305,8 @@ export default function EditQuizModal({
                             name={`correct-${q.id}`}
                             checked={isCorrect}
                             onChange={() => handleCorrectOptionSelect(q.id, optIdx)}
-                            className="cursor-pointer accent-amber-400"
+                            style={{ accentColor: cardHighlight }}
+                            className="cursor-pointer"
                           />
                           <input
                             type="text"
@@ -297,7 +314,7 @@ export default function EditQuizModal({
                             value={opt}
                             onChange={(e) => handleOptionChange(q.id, optIdx, e.target.value)}
                             style={fieldStyle}
-                            className="w-full border rounded-xl px-3 py-1.5 text-xs font-medium"
+                            className="et-admin-input w-full px-3 py-1.5 text-xs font-medium"
                           />
                         </div>
                       );
@@ -349,16 +366,16 @@ export default function EditQuizModal({
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-5 py-2.5 border font-bold text-xs rounded-xl cursor-pointer hover:opacity-90 disabled:opacity-40"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-5 py-2 border"
               >
                 Mégse
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="px-6 py-2.5 font-extrabold text-xs rounded-xl shadow-lg cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-6 py-2 shadow-md"
               >
                 {saving ? 'Mentés...' : 'Teszt Mentése'}
               </button>

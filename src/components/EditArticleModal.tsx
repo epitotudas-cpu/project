@@ -9,7 +9,8 @@ import {
 import { slugify } from '../lib/slugify';
 import type { Article, Category } from '../lib/supabase';
 import { createArticle, updateArticle } from '../services/articleService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 import { addArticleRedirect } from '../services/articleRedirectsService';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
@@ -1270,33 +1271,39 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     }
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const sectionBg = adjustColorBrightness(cardBg, 3);
+  const {
+    cardBg,
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
+  const sectionBg = innerCardBg;
   const blockBg = adjustColorBrightness(cardBg, -3);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const fieldClass = 'w-full border rounded-lg px-3 py-2 text-sm placeholder-gray-500 focus:outline-none transition-colors';
+  const fieldClass = 'et-admin-input w-full px-3 py-2 text-sm';
   const labelClass = 'block text-xs font-bold mb-1.5 uppercase tracking-wide';
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
       <div
-        style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-        className="border rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        style={{ borderColor: cardBorder, color: textColor }}
+        className="et-admin-glass et-admin-modal border w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden"
       >
         {/* MODAL HEADER */}
         <div
@@ -1306,16 +1313,16 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
           <div className="flex items-center gap-3">
             <div
               style={{
-                backgroundColor: `${cardHighlight}1C`,
-                borderColor: `${cardHighlight}40`,
-                color: cardHighlight,
+                backgroundColor: badgeBgColor,
+                borderColor: `${cardHighlight}45`,
+                color: badgeTextColor,
               }}
               className="p-2 border rounded-lg"
             >
               <Wrench size={20} />
             </div>
             <div>
-              <h2 className="text-base font-black text-white flex items-center gap-2">
+              <h2 className="text-base font-black flex items-center gap-2" style={{ color: textColor }}>
                 <span>
                   {isCreate
                     ? `Új ${
@@ -1376,7 +1383,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
             {/* Editor vs Preview Toggle */}
             <div
-              style={{ backgroundColor: adjustColorBrightness(cardBg, -5), borderColor: cardBorder }}
+              style={{ backgroundColor: inputBg, borderColor: cardBorder }}
               className="flex p-1 border rounded-xl"
             >
               <button
@@ -1384,10 +1391,10 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 onClick={() => setActiveTab('editor')}
                 style={
                   activeTab === 'editor'
-                    ? { backgroundColor: cardHighlight, color: '#000000' }
-                    : { color: textColor }
+                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                    : { color: mutedTextColor }
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
                   activeTab === 'editor' ? 'shadow-sm' : 'hover:opacity-80'
                 }`}
               >
@@ -1398,10 +1405,10 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 onClick={() => setActiveTab('preview')}
                 style={
                   activeTab === 'preview'
-                    ? { backgroundColor: cardHighlight, color: '#000000' }
-                    : { color: textColor }
+                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                    : { color: mutedTextColor }
                 }
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 ${
+                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
                   activeTab === 'preview' ? 'shadow-sm' : 'hover:opacity-80'
                 }`}
               >
@@ -1410,10 +1417,11 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
             </div>
 
             <button
+              type="button"
               onClick={onClose}
               disabled={saving}
               style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-              className="p-1.5 rounded-lg border hover:opacity-80 transition-colors cursor-pointer"
+              className="et-focus-ring p-1.5 rounded-lg border hover:opacity-80 transition-colors cursor-pointer"
             >
               <X size={18} />
             </button>
@@ -2896,19 +2904,20 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                     type="button"
                     onClick={onClose}
                     disabled={saving}
-                    className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                    className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
                   >
                     Mégse
                   </button>
                   <button
                     type="submit"
                     disabled={saving}
-                    style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-black rounded-xl hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-md cursor-pointer"
+                    style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                    className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-md"
                   >
                     {saving ? (
                       <>
-                        <span className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin shrink-0" />
+                        <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
                         Mentés...
                       </>
                     ) : (

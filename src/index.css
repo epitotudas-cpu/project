@@ -7,7 +7,10 @@
   --color-accent-text: #ffffff;
   --color-accent-hover: #355395;
   --color-accent-light: #5f80cc;
+}
 
+/* Scoped Admin Design System variables (never leak onto public/Partner/Teacher/School/Student portals) */
+[data-et-admin-scope="true"] {
   --color-admin-accent: #3B82F6;
   --color-admin-bg: #423f3e;
   --color-admin-card-bg: #2b2e36;
@@ -26,6 +29,25 @@
   --et-motion-fast: 160ms;
   --et-motion-base: 260ms;
   --et-motion-ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --et-muted-contrast: 62%;
+  --et-border-intensity: 1;
+  --et-radius-card: 16px;
+  --et-radius-control: 12px;
+  --et-radius-modal: 24px;
+  --et-gap-card: 16px;
+  --et-padding-card: 20px;
+  --et-control-height: 38px;
+  --et-font-size-base: 14px;
+  --et-heading-scale: 1;
+  --et-muted-scale: 1;
+  --et-font-size-heading: 18.9px;
+  --et-font-size-muted: 11.9px;
+  --et-font-weight-heading: 800;
+  --et-hover-lift: 1;
+  --et-focus-ring-width: 2px;
+
+  font-size: var(--et-font-size-base, 14px);
 }
 
 /* Ensure accessible contrast on accent CTA buttons and badges (WCAG AA min 4.5:1) */
@@ -179,7 +201,8 @@
   );
   backdrop-filter: blur(var(--et-glass-blur, 16px)) saturate(125%);
   -webkit-backdrop-filter: blur(var(--et-glass-blur, 16px)) saturate(125%);
-  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) 75%, rgba(255, 255, 255, 0.16));
+  border-radius: var(--et-radius-card, 16px);
+  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) calc(75% * var(--et-border-intensity, 1)), rgba(255, 255, 255, calc(0.16 * var(--et-border-intensity, 1))));
   box-shadow:
     0 18px 40px -18px rgba(0, 0, 0, calc(0.62 * var(--et-shadow-intensity, 1))),
     0 2px 10px -4px rgba(0, 0, 0, calc(0.35 * var(--et-shadow-intensity, 1))),
@@ -198,7 +221,8 @@
   );
   backdrop-filter: blur(var(--et-glass-blur-hero, 20px)) saturate(135%);
   -webkit-backdrop-filter: blur(var(--et-glass-blur-hero, 20px)) saturate(135%);
-  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) 68%, rgba(255, 255, 255, 0.22));
+  border-radius: var(--et-radius-card, 16px);
+  border-color: color-mix(in srgb, var(--color-admin-card-border, #3c404b) calc(68% * var(--et-border-intensity, 1)), rgba(255, 255, 255, calc(0.22 * var(--et-border-intensity, 1))));
   box-shadow:
     0 22px 50px -20px rgba(0, 0, 0, calc(0.7 * var(--et-shadow-intensity, 1))),
     0 0 0 1px rgba(255, 255, 255, 0.04),
@@ -206,7 +230,21 @@
     inset 0 -1px 0 rgba(0, 0, 0, 0.25);
 }
 
+.et-admin-modal {
+  border-radius: var(--et-radius-modal, 24px);
+}
+
+.et-admin-heading {
+  font-size: var(--et-font-size-heading, 1.25rem);
+  font-weight: var(--et-font-weight-heading, 800);
+}
+
+.et-admin-muted {
+  font-size: var(--et-font-size-muted, 0.75rem);
+}
+
 .et-admin-kpi-card {
+  padding: var(--et-padding-card, 20px);
   transition:
     transform var(--et-motion-fast, 160ms) var(--et-motion-ease, cubic-bezier(0.16, 1, 0.3, 1)),
     border-color var(--et-motion-fast, 160ms) ease,
@@ -214,7 +252,7 @@
 }
 
 .et-admin-kpi-card:hover {
-  transform: translateY(calc(-3px * var(--et-motion-intensity, 1)));
+  transform: translateY(calc(-3px * var(--et-motion-intensity, 1) * var(--et-hover-lift, 1)));
   border-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 48%, rgba(255, 255, 255, 0.22)) !important;
   box-shadow:
     0 22px 44px -18px rgba(0, 0, 0, calc(0.72 * var(--et-shadow-intensity, 1))),
@@ -225,6 +263,7 @@
 .et-admin-glass-tile {
   background-color: rgba(255, 255, 255, 0.035);
   background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.06) 0%, transparent 70%);
+  border-radius: var(--et-radius-control, 12px);
   box-shadow:
     0 6px 18px -10px rgba(0, 0, 0, calc(0.45 * var(--et-shadow-intensity, 1))),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -236,7 +275,7 @@
 }
 
 .et-admin-glass-tile:hover {
-  transform: translateY(calc(-2px * var(--et-motion-intensity, 1)));
+  transform: translateY(calc(-2px * var(--et-motion-intensity, 1) * var(--et-hover-lift, 1)));
   background-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 10%, rgba(255, 255, 255, 0.05));
   border-color: color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 45%, rgba(255, 255, 255, 0.2)) !important;
   box-shadow:
@@ -255,12 +294,13 @@
 }
 
 .et-focus-ring:focus-visible {
-  outline: 2px solid var(--color-admin-card-highlight, #FFC400);
+  outline: var(--et-focus-ring-width, 2px) solid var(--color-admin-card-highlight, #FFC400);
   outline-offset: 2px;
 }
 
 .et-admin-input {
-  border-radius: 0.75rem;
+  border-radius: var(--et-radius-control, 0.75rem);
+  min-height: var(--et-control-height, 38px);
   border-width: 1px;
   transition:
     border-color var(--et-motion-fast, 160ms) ease,
@@ -270,7 +310,7 @@
 .et-admin-input:focus {
   outline: none;
   border-color: var(--color-admin-card-highlight, #EC4899) !important;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 24%, transparent);
+  box-shadow: 0 0 0 var(--et-focus-ring-width, 2px) color-mix(in srgb, var(--color-admin-card-highlight, #EC4899) 24%, transparent);
 }
 
 .et-admin-btn-primary,
@@ -280,7 +320,8 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  border-radius: 0.75rem;
+  border-radius: var(--et-radius-control, 0.75rem);
+  min-height: var(--et-control-height, 38px);
   font-size: 0.75rem;
   line-height: 1rem;
   font-weight: 700;
@@ -290,6 +331,10 @@
     opacity var(--et-motion-fast, 160ms) ease,
     background-color var(--et-motion-fast, 160ms) ease,
     border-color var(--et-motion-fast, 160ms) ease;
+}
+
+.et-admin-grid {
+  gap: var(--et-gap-card, 16px);
 }
 
 .et-admin-btn-primary:hover:not(:disabled),

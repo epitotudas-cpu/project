@@ -1595,7 +1595,7 @@ function AppContent() {
               if (view === 'articles') return <AdminArticlesPage initialSearchQuery={searchQuery} onNavigateView={onNavigateView} />;
               if (view === 'utmutatok') return <AdminGuidesPage initialSearchQuery={searchQuery} />;
               if (view === 'learning') return <AdminLearningPage />;
-              if (view === 'partner-learning') return <PartnerLearningPage />;
+              if (view === 'partner-learning') return <PartnerLearningPage portalMode="admin" />;
               if (view === 'categories') return <AdminCategoriesPage initialSearchQuery={searchQuery} />;
               if (view === 'glossary') return <AdminGlossaryPage initialSearchQuery={searchQuery} />;
               if (view === 'trades') return <AdminTradesPage initialSearchQuery={searchQuery} />;

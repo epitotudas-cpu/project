@@ -29,7 +29,8 @@ import {
   type SafetyCardSchoolCandidate,
 } from '../services/knowledgeHubService';
 import type { SafetyCardLegalSource } from '../data/safetyCardsData';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
+import AdminEmptyState from './admin/AdminEmptyState';
 import ConfirmDialog from './ConfirmDialog';
 import { useToast } from './ToastProvider';
 
@@ -67,18 +68,12 @@ function createEmptyCard(): SafetyCardItem {
 
 export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManagerProps) {
   const toast = useToast();
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || siteSettings.adminAccentColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const { cardBg, cardHighlight, cardBorder, inputBg, textColor, mutedTextColor } = useAdminTheme();
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
-    color: inputTextColor,
+    color: textColor,
   };
 
   const [subView, setSubView] = useState<'cards' | 'access'>('cards');
@@ -451,15 +446,15 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
     <div style={{ color: textColor }} className="space-y-6">
       {/* Header & Admin Sub-navigation */}
       <div
-        style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-        className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl border shadow-xl"
+        style={{ borderColor: cardBorder }}
+        className="et-admin-glass flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl border shadow-xl"
       >
         <div>
           <h2 style={{ color: textColor }} className="text-xl font-black flex items-center gap-2">
             <ShieldCheck size={22} style={{ color: cardHighlight }} />
             Hivatalos Munkavédelmi Kártyák ({cards.length} db)
           </h2>
-          <p className="text-xs text-gray-400 mt-1">
+          <p style={{ color: mutedTextColor }} className="text-xs mt-1">
             Felhőben tárolt hivatalos munkavédelmi kártyák kezelése (optimista CAS verziókövetéssel).
             {isNewRecord && cloudLoaded && ' (Még nincs mentett felhőrekord: az első mentés létrehozza a 32 alapértelmezett kártyából.)'}
           </p>
@@ -468,26 +463,24 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {isAdmin && (
             <div
-              style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-              className="flex items-center p-1 rounded-xl border"
+              style={{ borderColor: cardBorder }}
+              className="flex items-center p-1 rounded-xl border bg-white/[0.03]"
             >
               <button
                 type="button"
                 onClick={() => setSubView('cards')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                  subView === 'cards' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  subView === 'cards' ? 'et-admin-btn-primary shadow-sm' : 'et-admin-muted hover:text-white'
                 }`}
-                style={subView === 'cards' ? { backgroundColor: cardHighlight } : undefined}
               >
                 Kártyák ({cards.length})
               </button>
               <button
                 type="button"
                 onClick={() => setSubView('access')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                  subView === 'access' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  subView === 'access' ? 'et-admin-btn-primary shadow-sm' : 'et-admin-muted hover:text-white'
                 }`}
-                style={subView === 'access' ? { backgroundColor: cardHighlight } : undefined}
               >
                 <Lock size={13} /> Szerkesztési jogosultságok
               </button>
@@ -500,8 +493,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 type="button"
                 onClick={() => void loadCardsFromCloud()}
                 disabled={loadingCloud || saving}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3.5 py-2.5 border font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer hover:border-accent disabled:opacity-50"
+                className="et-admin-btn-secondary et-focus-ring px-3.5 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw size={14} className={loadingCloud ? 'animate-spin' : ''} /> Frissítés
               </button>
@@ -509,8 +501,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 type="button"
                 onClick={handleOpenCreateModal}
                 disabled={isMutationBlocked}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="px-4 py-2.5 font-extrabold text-xs rounded-xl shadow-lg hover:opacity-90 flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                className="et-admin-btn-primary et-focus-ring px-4 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Plus size={15} /> Új kártya
               </button>
@@ -532,7 +523,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
           )}
 
           {loadingCloud && (
-            <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border text-xs text-gray-300">
+            <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="et-admin-glass p-4 rounded-2xl border text-xs">
               Hivatalos munkavédelmi kártyák betöltése a felhőből...
             </div>
           )}
@@ -546,7 +537,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 type="button"
                 onClick={() => void loadCardsFromCloud()}
                 disabled={loadingCloud}
-                className="px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
+                className="et-focus-ring px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
               >
                 Újrapróbálás
               </button>
@@ -563,7 +554,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 type="button"
                 onClick={() => void loadCardsFromCloud()}
                 disabled={loadingCloud || saving}
-                className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0 disabled:opacity-50"
+                className="et-focus-ring px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0 disabled:opacity-50"
               >
                 Friss adatok betöltése
               </button>
@@ -571,27 +562,27 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
           )}
 
           {/* Filters */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border flex flex-col md:flex-row gap-3">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass p-4 rounded-2xl border flex flex-col md:flex-row gap-3">
             <div className="relative flex-1">
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <Search size={15} style={{ color: mutedTextColor }} className="absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Keresés cím, leírás, ID vagy jogszabály szerint..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={fieldStyle}
-                className="w-full pl-9 pr-4 py-2.5 border rounded-xl text-xs font-medium focus:outline-none"
+                className="et-admin-input et-focus-ring w-full pl-9 pr-4 py-2.5 text-xs font-medium"
               />
             </div>
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               style={fieldStyle}
-              className="px-3.5 py-2.5 border rounded-xl text-xs font-bold focus:outline-none"
+              className="et-admin-input et-focus-ring px-3.5 py-2.5 text-xs font-bold cursor-pointer"
             >
-              <option value="all">Minden kártyatípus ({cards.length})</option>
+              <option value="all" style={{ backgroundColor: cardBg, color: textColor }}>Minden kártyatípus ({cards.length})</option>
               {availableTypes.map((t) => (
-                <option key={t} value={t}>
+                <option key={t} value={t} style={{ backgroundColor: cardBg, color: textColor }}>
                   {t}
                 </option>
               ))}
@@ -599,11 +590,11 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
           </div>
 
           {/* Cards Table */}
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="rounded-3xl border overflow-hidden shadow-lg">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-table-wrap rounded-3xl border overflow-hidden shadow-lg">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="et-admin-table w-full text-left border-collapse">
                 <thead>
-                  <tr style={{ borderColor: cardBorder }} className="border-b text-[11px] uppercase tracking-wider text-gray-400">
+                  <tr style={{ borderColor: cardBorder, color: mutedTextColor }} className="border-b text-[11px] uppercase tracking-wider">
                     <th className="py-3.5 px-4 font-bold">Kártya címe &amp; azonosító</th>
                     <th className="py-3.5 px-4 font-bold">Típus</th>
                     <th className="py-3.5 px-4 font-bold">Célcsoport</th>
@@ -614,27 +605,31 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 <tbody className="divide-y divide-white/5 text-xs">
                   {filteredCards.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="py-10 text-center text-gray-400">
-                        {loadingCloud ? 'Betöltés folyamatban...' : 'Nincs a szűrésnek megfelelő munkavédelmi kártya.'}
+                      <td colSpan={5} className="p-6">
+                        <AdminEmptyState
+                          icon={<ShieldCheck size={24} />}
+                          title={loadingCloud ? 'Betöltés folyamatban...' : 'Nincs megjeleníthető kártya'}
+                          description={loadingCloud ? 'A hivatalos munkavédelmi kártyák letöltése zajlik.' : 'Nincs a szűrésnek megfelelő munkavédelmi kártya.'}
+                        />
                       </td>
                     </tr>
                   ) : (
                     filteredCards.map((card) => (
                       <tr key={card.id} className="hover:bg-white/[0.02] transition-colors">
                         <td className="py-3.5 px-4 max-w-md">
-                          <div className="font-bold text-white leading-snug">{card.title}</div>
-                          <div className="text-[11px] text-gray-400 line-clamp-1 mt-0.5">{card.summary}</div>
-                          <div className="text-[10px] text-gray-500 mt-0.5 font-mono">{card.id}</div>
+                          <div style={{ color: textColor }} className="font-bold leading-snug">{card.title}</div>
+                          <div style={{ color: mutedTextColor }} className="text-[11px] line-clamp-1 mt-0.5">{card.summary}</div>
+                          <div style={{ color: mutedTextColor }} className="text-[10px] opacity-75 mt-0.5 font-mono">{card.id}</div>
                         </td>
                         <td className="py-3.5 px-4">
                           <span className="px-2.5 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px] font-bold inline-block">
                             {card.type}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-[11px] text-gray-300">
+                        <td style={{ color: mutedTextColor }} className="py-3.5 px-4 text-[11px]">
                           {card.target_audience.join(', ')}
                         </td>
-                        <td className="py-3.5 px-4 text-[11px] text-gray-300">
+                        <td style={{ color: mutedTextColor }} className="py-3.5 px-4 text-[11px]">
                           {card.legal_sources.length} forrás
                         </td>
                         <td className="py-3.5 px-4 text-right">
@@ -644,7 +639,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                               onClick={() => handleOpenEditModal(card)}
                               disabled={isMutationBlocked}
                               title="Szerkesztés"
-                              className="p-2 rounded-lg border border-white/10 hover:border-accent text-gray-200 hover:text-white cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="et-admin-btn-secondary et-focus-ring !p-2 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Edit2 size={14} />
                             </button>
@@ -653,7 +648,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                               onClick={() => setConfirmDeleteId(card.id)}
                               disabled={isMutationBlocked}
                               title="Törlés"
-                              className="p-2 rounded-lg border border-red-500/20 hover:bg-red-500/20 text-red-400 hover:text-red-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              className="et-admin-btn-danger et-focus-ring !p-2 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -672,14 +667,14 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
       {/* ── SUBVIEW 2: ADMIN-ONLY ACCESS CONTROL ── */}
       {isAdmin && subView === 'access' && (
         <div className="space-y-6">
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-5 rounded-3xl border space-y-4">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass p-5 rounded-3xl border space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                <h3 style={{ color: textColor }} className="text-base font-extrabold flex items-center gap-2">
                   <Lock size={16} style={{ color: cardHighlight }} />
                   Szerkesztési jogosultságok kezelése (`__SYSTEM_CONFIG_SAFETY_CARD_ACCESS__`)
                 </h3>
-                <p className="text-xs text-gray-400 mt-1">
+                <p style={{ color: mutedTextColor }} className="text-xs mt-1">
                   Kizárólag az itt kijelölt Editor felhasználók és a kijelölt, publikált (<code className="text-amber-300">published</code>) iskolák jogosult tagjai (<code className="text-amber-300">owner</code>, <code className="text-amber-300">admin</code>, <code className="text-amber-300">school_admin</code>, <code className="text-amber-300">partner_admin</code>, <code className="text-amber-300">instructor</code>) szerkeszthetik a hivatalos kártyákat.
                 </p>
               </div>
@@ -688,8 +683,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                   type="button"
                   onClick={() => void loadAccessManagement()}
                   disabled={accessLoading || accessSaving}
-                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                  className="px-3.5 py-2 border font-bold text-xs rounded-xl flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className="et-admin-btn-secondary et-focus-ring px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw size={14} className={accessLoading ? 'animate-spin' : ''} /> Frissítés
                 </button>
@@ -697,8 +691,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                   type="button"
                   onClick={() => void handleSaveAccessConfig()}
                   disabled={accessLoading || !accessLoaded || accessSaving || Boolean(accessError)}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-4 py-2 font-extrabold text-xs rounded-xl shadow-lg flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="et-admin-btn-primary et-focus-ring px-4 py-2 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Save size={14} /> {accessSaving ? 'Mentés...' : 'Jogosultságok mentése'}
                 </button>
@@ -706,7 +699,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
             </div>
 
             {accessLoading && (
-              <div className="text-xs text-gray-300 p-3 rounded-xl bg-white/5">
+              <div style={{ color: mutedTextColor }} className="text-xs p-3 rounded-xl bg-white/5">
                 Jogosultságok és választható felhasználók/iskolák betöltése...
               </div>
             )}
@@ -723,7 +716,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                 <button
                   type="button"
                   onClick={() => void loadAccessManagement()}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-white font-bold cursor-pointer shrink-0"
+                  className="et-focus-ring px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-white font-bold cursor-pointer shrink-0"
                 >
                   Friss adatok betöltése
                 </button>
@@ -732,9 +725,9 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Editors selection */}
-              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-3">
+              <div style={{ borderColor: cardBorder }} className="p-4 rounded-2xl border bg-white/[0.03] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <h4 style={{ color: textColor }} className="text-sm font-bold flex items-center gap-2">
                     <Users size={16} className="text-blue-400" />
                     Kijelölt Editorok ({accessConfig.editor_user_ids.length} / {editorCandidates.length})
                   </h4>
@@ -744,12 +737,12 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                   placeholder="Editor keresése név vagy e-mail alapján..."
                   value={editorSearch}
                   onChange={(e) => setEditorSearch(e.target.value)}
-                  style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                  className="w-full px-3 py-2 border rounded-xl text-xs"
+                  style={fieldStyle}
+                  className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                 />
                 <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
                   {filteredEditors.length === 0 ? (
-                    <div className="text-xs text-gray-400 py-4 text-center">
+                    <div style={{ color: mutedTextColor }} className="text-xs py-4 text-center">
                       Nincs megjeleníthető Editor felhasználó.
                     </div>
                   ) : (
@@ -763,10 +756,10 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate">
+                            <div style={{ color: textColor }} className="text-xs font-bold truncate">
                               {ed.full_name || ed.email || ed.id}
                             </div>
-                            <div className="text-[11px] text-gray-400 truncate">
+                            <div style={{ color: mutedTextColor }} className="text-[11px] truncate">
                               {ed.email || ed.id}
                             </div>
                           </div>
@@ -774,7 +767,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                             type="checkbox"
                             checked={checked}
                             onChange={() => handleToggleEditorId(ed.id)}
-                            className="w-4 h-4 accent-amber-400 cursor-pointer shrink-0"
+                            className="et-focus-ring w-4 h-4 accent-amber-400 cursor-pointer shrink-0"
                           />
                         </label>
                       );
@@ -784,9 +777,9 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
               </div>
 
               {/* Schools selection */}
-              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 rounded-2xl border space-y-3">
+              <div style={{ borderColor: cardBorder }} className="p-4 rounded-2xl border bg-white/[0.03] space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <h4 style={{ color: textColor }} className="text-sm font-bold flex items-center gap-2">
                     <GraduationCap size={16} className="text-emerald-400" />
                     Kijelölt Iskolák ({accessConfig.school_partner_ids.length} / {schoolCandidates.length})
                   </h4>
@@ -796,12 +789,12 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                   placeholder="Iskola keresése név alapján..."
                   value={schoolSearch}
                   onChange={(e) => setSchoolSearch(e.target.value)}
-                  style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                  className="w-full px-3 py-2 border rounded-xl text-xs"
+                  style={fieldStyle}
+                  className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                 />
                 <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
                   {filteredSchools.length === 0 ? (
-                    <div className="text-xs text-gray-400 py-4 text-center">
+                    <div style={{ color: mutedTextColor }} className="text-xs py-4 text-center">
                       Nincs megjeleníthető `iskola` kategóriájú partner.
                     </div>
                   ) : (
@@ -816,7 +809,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                           }`}
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-white truncate flex items-center gap-2">
+                            <div style={{ color: textColor }} className="text-xs font-bold truncate flex items-center gap-2">
                               <span className="truncate">{sc.name}</span>
                               <span
                                 className={`text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ${
@@ -828,13 +821,13 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                                 {sc.status || 'ismeretlen'}
                               </span>
                             </div>
-                            <div className="text-[11px] text-gray-400 font-mono truncate">{sc.id}</div>
+                            <div style={{ color: mutedTextColor }} className="text-[11px] font-mono truncate">{sc.id}</div>
                           </div>
                           <input
                             type="checkbox"
                             checked={checked}
                             onChange={() => handleToggleSchoolId(sc.id)}
-                            className="w-4 h-4 accent-emerald-400 cursor-pointer shrink-0"
+                            className="et-focus-ring w-4 h-4 accent-emerald-400 cursor-pointer shrink-0"
                           />
                         </label>
                       );
@@ -851,18 +844,18 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
           <div
-            style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-            className="rounded-3xl border max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5"
+            style={{ borderColor: cardBorder, color: textColor }}
+            className="et-admin-glass et-admin-modal rounded-3xl border max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl p-6 space-y-5"
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-3">
+              <h3 style={{ color: textColor }} className="text-base font-extrabold flex items-center gap-2">
                 <ShieldAlert size={18} style={{ color: cardHighlight }} />
                 {editingCard ? 'Hivatalos Munkavédelmi Kártya Szerkesztése' : 'Új Hivatalos Munkavédelmi Kártya'}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 text-gray-400 hover:text-white rounded-full cursor-pointer"
+                className="et-focus-ring p-1 text-gray-400 hover:text-white rounded-full cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -871,27 +864,27 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
             <form onSubmit={handleSaveCard} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="md:col-span-2">
-                  <label className="block font-bold mb-1">Kártya címe *</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Kártya címe *</label>
                   <input
                     type="text"
                     required
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold mb-1">Kategória / Típus</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Kategória / Típus</label>
                   <select
                     value={formData.type}
                     onChange={(e) => setFormData({ ...formData, type: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   >
                     {availableTypes.map((t) => (
-                      <option key={t} value={t}>
+                      <option key={t} value={t} style={{ backgroundColor: cardBg, color: textColor }}>
                         {t}
                       </option>
                     ))}
@@ -900,7 +893,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block font-bold mb-1">Megbízhatóság</label>
+                    <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Megbízhatóság</label>
                     <select
                       value={formData.confidence}
                       onChange={(e) =>
@@ -910,29 +903,29 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                         })
                       }
                       style={fieldStyle}
-                      className="w-full px-3 py-2 border rounded-xl"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2"
                     >
-                      <option value="magas">magas</option>
-                      <option value="közepes">közepes</option>
-                      <option value="alacsony">alacsony</option>
+                      <option value="magas" style={{ backgroundColor: cardBg, color: textColor }}>magas</option>
+                      <option value="közepes" style={{ backgroundColor: cardBg, color: textColor }}>közepes</option>
+                      <option value="alacsony" style={{ backgroundColor: cardBg, color: textColor }}>alacsony</option>
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold mb-1">Ellenőrizve</label>
+                    <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Ellenőrizve</label>
                     <input
                       type="text"
                       value={formData.source_checked_at}
                       onChange={(e) => setFormData({ ...formData, source_checked_at: e.target.value })}
                       placeholder="YYYY-MM-DD"
                       style={fieldStyle}
-                      className="w-full px-3 py-2 border rounded-xl"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2"
                     />
                   </div>
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold mb-1">Célcsoport</label>
+                <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Célcsoport</label>
                 <div className="flex items-center gap-4">
                   {(['munkavállaló', 'szakember'] as const).map((aud) => (
                     <label key={aud} className="inline-flex items-center gap-2 cursor-pointer">
@@ -940,7 +933,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                         type="checkbox"
                         checked={formData.target_audience.includes(aud)}
                         onChange={() => handleToggleAudience(aud)}
-                        className="w-4 h-4 accent-amber-400"
+                        className="et-focus-ring w-4 h-4 accent-amber-400"
                       />
                       <span>{aud}</span>
                     </label>
@@ -949,86 +942,86 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
               </div>
 
               <div>
-                <label className="block font-bold mb-1">Összefoglaló</label>
+                <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Összefoglaló</label>
                 <textarea
                   rows={2}
                   value={formData.summary}
                   onChange={(e) => setFormData({ ...formData, summary: e.target.value })}
                   style={fieldStyle}
-                  className="w-full px-3 py-2 border rounded-xl"
+                  className="et-admin-input et-focus-ring w-full px-3 py-2"
                 />
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold mb-1">Veszélyforrás / Kockázat</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Veszélyforrás / Kockázat</label>
                   <textarea
                     rows={3}
                     value={formData.danger}
                     onChange={(e) => setFormData({ ...formData, danger: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Kötelező intézkedés</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Kötelező intézkedés</label>
                   <textarea
                     rows={3}
                     value={formData.required_action}
                     onChange={(e) => setFormData({ ...formData, required_action: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Tiltott tevékenység</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Tiltott tevékenység</label>
                   <textarea
                     rows={2}
                     value={formData.prohibited_action}
                     onChange={(e) => setFormData({ ...formData, prohibited_action: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Miért fontos?</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Miért fontos?</label>
                   <textarea
                     rows={2}
                     value={formData.why_it_matters}
                     onChange={(e) => setFormData({ ...formData, why_it_matters: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Mikor alkalmazandó?</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Mikor alkalmazandó?</label>
                   <textarea
                     rows={2}
                     value={formData.when_applicable}
                     onChange={(e) => setFormData({ ...formData, when_applicable: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="block font-bold mb-1">Gyakorlati / oktatási példa</label>
+                  <label style={{ color: mutedTextColor }} className="block font-bold mb-1">Gyakorlati / oktatási példa</label>
                   <textarea
                     rows={2}
                     value={formData.practical_example}
                     onChange={(e) => setFormData({ ...formData, practical_example: e.target.value })}
                     style={fieldStyle}
-                    className="w-full px-3 py-2 border rounded-xl"
+                    className="et-admin-input et-focus-ring w-full px-3 py-2"
                   />
                 </div>
               </div>
 
               {/* Legal sources */}
-              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-3.5 rounded-2xl border space-y-2.5">
-                <div className="font-bold text-white">Jogszabályi hivatkozások ({formData.legal_sources.length})</div>
+              <div style={{ borderColor: cardBorder }} className="p-3.5 rounded-2xl border bg-white/[0.03] space-y-2.5">
+                <div style={{ color: textColor }} className="font-bold">Jogszabályi hivatkozások ({formData.legal_sources.length})</div>
                 {formData.legal_sources.map((src, idx) => (
                   <div key={`${src.name}-${idx}`} className="flex items-center justify-between gap-2 p-2 rounded-xl bg-black/20 border border-white/5">
                     <div className="min-w-0">
-                      <div className="font-bold text-white truncate">
+                      <div style={{ color: textColor }} className="font-bold truncate">
                         {src.name} {src.section ? `– ${src.section}` : ''}
                       </div>
                       {src.url && (
@@ -1040,7 +1033,7 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                     <button
                       type="button"
                       onClick={() => handleRemoveLegalSource(idx)}
-                      className="p-1 text-red-400 hover:text-red-200 cursor-pointer shrink-0"
+                      className="et-admin-btn-danger et-focus-ring !p-1.5 rounded-lg cursor-pointer shrink-0"
                     >
                       <Trash2 size={13} />
                     </button>
@@ -1053,24 +1046,24 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                     placeholder="Jogszabály neve"
                     value={srcName}
                     onChange={(e) => setSrcName(e.target.value)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                    className="px-2.5 py-1.5 border rounded-lg"
+                    style={fieldStyle}
+                    className="et-admin-input et-focus-ring px-2.5 py-1.5"
                   />
                   <input
                     type="text"
                     placeholder="Szakasz (pl. 54. §)"
                     value={srcSection}
                     onChange={(e) => setSrcSection(e.target.value)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                    className="px-2.5 py-1.5 border rounded-lg"
+                    style={fieldStyle}
+                    className="et-admin-input et-focus-ring px-2.5 py-1.5"
                   />
                   <input
                     type="text"
                     placeholder="URL (https://...)"
                     value={srcUrl}
                     onChange={(e) => setSrcUrl(e.target.value)}
-                    style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                    className="px-2.5 py-1.5 border rounded-lg"
+                    style={fieldStyle}
+                    className="et-admin-input et-focus-ring px-2.5 py-1.5"
                   />
                   <div className="flex gap-1.5">
                     <input
@@ -1078,14 +1071,13 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                       placeholder="Státusz"
                       value={srcStatus}
                       onChange={(e) => setSrcStatus(e.target.value)}
-                      style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                      className="px-2.5 py-1.5 border rounded-lg flex-1 min-w-0"
+                      style={fieldStyle}
+                      className="et-admin-input et-focus-ring px-2.5 py-1.5 flex-1 min-w-0"
                     />
                     <button
                       type="button"
                       onClick={handleAddLegalSource}
-                      style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                      className="px-3 py-1.5 rounded-lg font-bold cursor-pointer shrink-0"
+                      className="et-admin-btn-primary et-focus-ring px-3 py-1.5 rounded-lg cursor-pointer shrink-0"
                     >
                       +
                     </button>
@@ -1106,28 +1098,26 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                     type="button"
                     onClick={() => void loadCardsFromCloud()}
                     disabled={loadingCloud || saving}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-white font-bold cursor-pointer shrink-0"
+                    className="et-focus-ring px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/40 text-white font-bold cursor-pointer shrink-0"
                   >
                     Friss adatok betöltése
                   </button>
                 </div>
               )}
 
-              <div className="pt-3 border-t border-white/10 flex items-center justify-between">
+              <div style={{ borderColor: cardBorder }} className="pt-3 border-t flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   disabled={saving}
-                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                  className="px-4 py-2 border font-bold rounded-xl cursor-pointer disabled:opacity-50"
+                  className="et-admin-btn-secondary et-focus-ring px-4 py-2 cursor-pointer disabled:opacity-50"
                 >
                   Mégse
                 </button>
                 <button
                   type="submit"
                   disabled={isMutationBlocked || isEditingCardDeleted}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-5 py-2.5 font-extrabold rounded-xl shadow-lg cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="et-admin-btn-primary et-focus-ring px-5 py-2.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saving ? 'Mentés...' : 'Mentés a felhőbe'}
                 </button>

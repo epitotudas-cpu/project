@@ -21,7 +21,9 @@ import {
   type EducationalContentItem,
   type EducationalDocument,
 } from '../services/knowledgeHubService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 import { useAuth } from '../contexts/AuthContext';
@@ -37,19 +39,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
   const [hubSection, setHubSection] = useState<'articles' | 'cards'>('cards');
   const toast = useToast();
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || siteSettings.adminAccentColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
-
-  const fieldStyle: React.CSSProperties = {
-    backgroundColor: inputBg,
-    borderColor: cardBorder,
-    color: inputTextColor,
-  };
+  const { cardBg, cardHighlight, cardBorder, textColor, mutedTextColor } = useAdminTheme();
 
   const [items, setItems] = useState<EducationalContentItem[]>([]);
   const [loadingCloud, setLoadingCloud] = useState(true);
@@ -338,57 +328,53 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
   return (
     <div style={{ color: textColor }} className="space-y-6">
       {/* Header Bar */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl border shadow-xl">
-        <div>
-          <h1 style={{ color: textColor }} className="text-2xl font-black">
-            Munkavédelem &amp; Szabályok, Szabványok Kezelése
-          </h1>
-          <p className="text-xs text-gray-400 mt-1">
-            Hivatalos munkavédelmi kártyák, oktatási tartalmak, témakörök és szabványismertetők adminisztrációja.
-          </p>
-        </div>
-
-        {hubSection === 'articles' && (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => handleOpenCreateModal('safety')}
-              disabled={isMutationBlocked}
-              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-              className="px-4 py-2.5 border font-bold text-xs rounded-xl shadow-sm flex items-center gap-1.5 transition-all cursor-pointer hover:border-accent disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <ShieldAlert size={15} className="text-amber-400" /> Új Munkavédelmi Tartalom
-            </button>
-            <button
-              onClick={() => handleOpenCreateModal('standards')}
-              disabled={isMutationBlocked}
-              style={{ backgroundColor: cardHighlight, color: '#000000' }}
-              className="px-5 py-2.5 font-extrabold text-xs rounded-xl shadow-lg hover:opacity-90 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              <ShieldCheck size={15} /> Új Szabvány / Szabály
-            </button>
-          </div>
-        )}
-      </div>
+      <AdminPageHeader
+        title="Munkavédelem & Szabályok, Szabványok Kezelése"
+        subtitle="Hivatalos munkavédelmi kártyák, oktatási tartalmak, témakörök és szabványismertetők adminisztrációja."
+        actions={
+          hubSection === 'articles' ? (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenCreateModal('safety')}
+                disabled={isMutationBlocked}
+                className="et-admin-btn-secondary et-focus-ring px-4 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ShieldAlert size={15} className="text-amber-400" /> Új Munkavédelmi Tartalom
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenCreateModal('standards')}
+                disabled={isMutationBlocked}
+                className="et-admin-btn-primary et-focus-ring px-5 py-2.5 text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ShieldCheck size={15} /> Új Szabvány / Szabály
+              </button>
+            </div>
+          ) : undefined
+        }
+      />
 
       {/* Top-level Section Switcher */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="inline-flex p-1.5 rounded-2xl border gap-1.5">
+      <div
+        style={{ borderColor: cardBorder }}
+        className="et-admin-glass inline-flex flex-wrap p-1.5 rounded-2xl border gap-1.5"
+      >
         <button
           type="button"
           onClick={() => setHubSection('cards')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
-            hubSection === 'cards' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+          className={`et-focus-ring px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            hubSection === 'cards' ? 'et-admin-btn-primary shadow-sm' : 'et-admin-muted hover:text-white hover:bg-white/5'
           }`}
-          style={hubSection === 'cards' ? { backgroundColor: cardHighlight } : undefined}
         >
           <ShieldCheck size={15} /> Hivatalos Munkavédelmi Kártyák
         </button>
         <button
           type="button"
           onClick={() => setHubSection('articles')}
-          className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
-            hubSection === 'articles' ? 'text-black shadow-sm' : 'text-gray-300 hover:text-white'
+          className={`et-focus-ring px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer ${
+            hubSection === 'articles' ? 'et-admin-btn-primary shadow-sm' : 'et-admin-muted hover:text-white hover:bg-white/5'
           }`}
-          style={hubSection === 'articles' ? { backgroundColor: cardHighlight } : undefined}
         >
           <BookOpen size={15} /> Oktatási Tartalmak &amp; Szabványok ({items.length})
         </button>
@@ -400,7 +386,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
         <>
 
       {loadingCloud && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border text-xs font-medium text-gray-300">
+        <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="et-admin-glass p-4 rounded-2xl border text-xs font-medium">
           Tudástár felhős adatainak betöltése... (A szerkesztés és mentés a betöltés végéig zárolva van.)
         </div>
       )}
@@ -414,7 +400,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
             type="button"
             onClick={() => void loadFromCloud()}
             disabled={loadingCloud}
-            className="px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
+            className="et-focus-ring px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
           >
             Újrapróbálás
           </button>
@@ -428,7 +414,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
             type="button"
             onClick={() => void loadFromCloud()}
             disabled={loadingCloud}
-            className="px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
+            className="et-focus-ring px-4 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0"
           >
             Friss adatok betöltése
           </button>
@@ -436,79 +422,84 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
       )}
 
       {/* Filter Bar */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-4 rounded-2xl border shadow-lg flex flex-col md:flex-row items-center justify-between gap-4">
+      <div style={{ borderColor: cardBorder }} className="et-admin-glass p-4 rounded-2xl border flex flex-col md:flex-row items-center justify-between gap-4">
         {/* Search */}
         <div className="relative flex-1 w-full">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+          <Search size={16} style={{ color: mutedTextColor }} className="absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Keresés cím, témakör vagy szabványszám alapján..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={fieldStyle}
-            className="w-full border rounded-xl pl-9 pr-4 py-2 text-xs font-medium focus:outline-none focus:border-accent"
+            className="et-admin-input et-focus-ring w-full pl-9 pr-4 py-2 text-xs font-medium"
           />
         </div>
 
         {/* Section & Status Filters */}
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
           {/* Section Filter */}
-          <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex items-center p-1 rounded-xl text-xs font-bold border">
+          <div style={{ borderColor: cardBorder }} className="flex items-center p-1 rounded-xl text-xs font-bold border bg-white/[0.03]">
             <button
+              type="button"
               onClick={() => setSectionFilter('all')}
               style={{
                 backgroundColor: sectionFilter === 'all' ? cardHighlight : 'transparent',
                 color: sectionFilter === 'all' ? '#000000' : textColor,
               }}
-              className="px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+              className="et-focus-ring px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
               Összes modul
             </button>
             <button
+              type="button"
               onClick={() => setSectionFilter('safety')}
               style={{
-                backgroundColor: sectionFilter === 'safety' ? `${cardHighlight}40` : 'transparent',
+                backgroundColor: sectionFilter === 'safety' ? `${cardHighlight}33` : 'transparent',
                 color: sectionFilter === 'safety' ? cardHighlight : textColor,
               }}
-              className="px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+              className="et-focus-ring px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
               Munkavédelem
             </button>
             <button
+              type="button"
               onClick={() => setSectionFilter('standards')}
               style={{
-                backgroundColor: sectionFilter === 'standards' ? `${cardHighlight}40` : 'transparent',
+                backgroundColor: sectionFilter === 'standards' ? `${cardHighlight}33` : 'transparent',
                 color: sectionFilter === 'standards' ? cardHighlight : textColor,
               }}
-              className="px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+              className="et-focus-ring px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
               Szabályok, szabványok
             </button>
           </div>
 
           {/* Status Filter */}
-          <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex items-center p-1 rounded-xl text-xs font-bold border">
+          <div style={{ borderColor: cardBorder }} className="flex items-center p-1 rounded-xl text-xs font-bold border bg-white/[0.03]">
             <button
+              type="button"
               onClick={() => setStatusFilter('all')}
               style={{
                 backgroundColor: statusFilter === 'all' ? cardHighlight : 'transparent',
                 color: statusFilter === 'all' ? '#000000' : textColor,
               }}
-              className="px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
+              className="et-focus-ring px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
             >
               Összes státusz
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter('published')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`et-focus-ring px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
                 statusFilter === 'published' ? 'bg-emerald-500/30 text-emerald-300 font-extrabold' : 'text-emerald-400'
               }`}
             >
               Publikált
             </button>
             <button
+              type="button"
               onClick={() => setStatusFilter('draft')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
+              className={`et-focus-ring px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer ${
                 statusFilter === 'draft' ? 'bg-amber-500/30 text-amber-300 font-extrabold' : 'text-amber-400'
               }`}
             >
@@ -519,11 +510,11 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
       </div>
 
       {/* Table Container */}
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="rounded-3xl border shadow-xl overflow-hidden">
+      <div className="et-admin-table-wrap">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="et-admin-table w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-white/10 text-gray-400 font-bold uppercase tracking-wider">
+              <tr style={{ borderColor: cardBorder, color: mutedTextColor }} className="border-b font-bold uppercase tracking-wider">
                 <th className="py-3.5 px-4">Modul / Típus</th>
                 <th className="py-3.5 px-4">Cím &amp; Témakör</th>
                 <th className="py-3.5 px-4">Célközönség</th>
@@ -533,7 +524,18 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5">
-              {filteredItems.map((item) => (
+              {filteredItems.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="p-6">
+                    <AdminEmptyState
+                      icon={<BookOpen size={24} />}
+                      title="Nincs találat"
+                      description="Nincs a keresési vagy szűrési feltételeknek megfelelő oktatási tartalom."
+                    />
+                  </td>
+                </tr>
+              ) : (
+                filteredItems.map((item) => (
                 <tr key={item.id} className="hover:bg-white/5 transition-colors">
                   <td className="py-3.5 px-4">
                     {item.hub_type === 'safety' ? (
@@ -549,10 +551,10 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                   <td className="py-3.5 px-4">
                     <div className="space-y-0.5 max-w-md">
                       <span style={{ color: textColor }} className="font-bold block truncate">{item.title}</span>
-                      <div className="flex items-center gap-2 text-[11px] text-gray-400">
+                      <div className="flex items-center gap-2 text-[11px]" style={{ color: mutedTextColor }}>
                         <span className="font-medium">{item.topic}</span>
                         {item.standard_code && (
-                          <span style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="font-mono border px-1.5 py-0.5 rounded text-amber-300">
+                          <span style={{ borderColor: cardBorder }} className="font-mono border bg-white/[0.04] px-1.5 py-0.5 rounded text-amber-300">
                             {item.standard_code}
                           </span>
                         )}
@@ -565,56 +567,59 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                         <GraduationCap size={11} /> Tanuló
                       </span>
                     ) : item.target_audience === 'professionals' ? (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-700/50 text-slate-200 border border-slate-600 font-bold rounded text-[10px]">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/10 text-slate-200 border border-white/15 font-bold rounded text-[10px]">
                         <HardHat size={11} /> Szakember
                       </span>
                     ) : (
-                      <span className="text-gray-400 text-[11px]">Mindenki</span>
+                      <span style={{ color: mutedTextColor }} className="text-[11px]">Mindenki</span>
                     )}
                   </td>
                   <td className="py-3.5 px-4">
                     {item.documents && item.documents.length > 0 ? (
-                      <span className="inline-flex items-center gap-1 font-bold text-primary text-[11px]">
+                      <span style={{ color: cardHighlight }} className="inline-flex items-center gap-1 font-bold text-[11px]">
                         <FileText size={13} /> {item.documents.length} db PDF
                       </span>
                     ) : (
-                      <span className="text-gray-400 text-[11px]">Nincs</span>
+                      <span style={{ color: mutedTextColor }} className="text-[11px]">Nincs</span>
                     )}
                   </td>
                   <td className="py-3.5 px-4">
                     {item.status === 'published' ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px]">
+                      <span className="inline-flex items-center gap-1 text-emerald-300 font-bold text-[11px]">
                         <CheckCircle size={13} /> Publikált
                       </span>
                     ) : item.status === 'draft' ? (
-                      <span className="inline-flex items-center gap-1 text-amber-700 font-bold text-[11px]">
+                      <span className="inline-flex items-center gap-1 text-amber-300 font-bold text-[11px]">
                         <Clock size={13} /> Piszkozat
                       </span>
                     ) : (
-                      <span className="text-gray-400 text-[11px]">Archivált</span>
+                      <span style={{ color: mutedTextColor }} className="text-[11px]">Archivált</span>
                     )}
                   </td>
                   <td className="py-3.5 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
                       <button
+                        type="button"
                         onClick={() => setPreviewItem(item)}
-                        className="p-1.5 text-gray-500 hover:text-primary hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
+                        className="et-admin-btn-secondary et-focus-ring !p-1.5 rounded-lg cursor-pointer"
                         title="Előnézet"
                       >
                         <Eye size={15} />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleOpenEditModal(item)}
                         disabled={isMutationBlocked}
-                        className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="et-admin-btn-secondary et-focus-ring !p-1.5 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Szerkesztés"
                       >
                         <Edit2 size={15} />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleDeleteItem(item.id)}
                         disabled={isMutationBlocked}
-                        className="p-1.5 text-gray-500 hover:text-red-600 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        className="et-admin-btn-danger et-focus-ring !p-1.5 rounded-lg cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Törlés"
                       >
                         <Trash2 size={15} />
@@ -622,7 +627,8 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                     </div>
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>
@@ -631,23 +637,24 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
       {/* ── CREATE / EDIT MODAL ── */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="rounded-3xl border max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl relative flex flex-col">
+          <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal rounded-3xl border max-w-3xl w-full max-h-[90vh] overflow-y-auto shadow-2xl relative flex flex-col">
             {/* Header */}
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-6 rounded-t-3xl sticky top-0 z-10 flex items-center justify-between border-b">
+            <div style={{ borderColor: cardBorder }} className="p-6 rounded-t-3xl sticky top-0 z-10 flex items-center justify-between border-b bg-white/[0.03] backdrop-blur-md">
               <h2 style={{ color: textColor }} className="text-lg font-black flex items-center gap-2">
                 {formData.hub_type === 'safety' ? <ShieldAlert size={18} style={{ color: cardHighlight }} /> : <ShieldCheck size={18} style={{ color: cardHighlight }} />}
                 {editingItem ? 'Oktatási Tartalom Szerkesztése' : 'Új Oktatási Tartalom / Szabvány Felvitele'}
               </h2>
               <button
+                type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 text-gray-400 hover:text-white rounded-full transition-colors cursor-pointer"
+                className="et-focus-ring p-1.5 text-gray-400 hover:text-white rounded-full transition-colors cursor-pointer"
               >
                 <X size={20} />
               </button>
             </div>
 
             {/* Modal Subnav Tabs */}
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex border-b px-6 pt-3 gap-2">
+            <div style={{ borderColor: cardBorder }} className="flex border-b px-6 pt-3 gap-2 bg-white/[0.02] overflow-x-auto">
               {[
                 { id: 'basic', label: 'Alapadatok' },
                 { id: 'content', label: 'Tartalom & Leírás' },
@@ -656,13 +663,14 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
               ].map((t) => (
                 <button
                   key={t.id}
+                  type="button"
                   onClick={() => setActiveTab(t.id as typeof activeTab)}
                   style={{
-                    backgroundColor: activeTab === t.id ? cardBg : 'transparent',
+                    backgroundColor: activeTab === t.id ? 'rgba(255,255,255,0.06)' : 'transparent',
                     color: activeTab === t.id ? cardHighlight : textColor,
                     borderColor: activeTab === t.id ? cardHighlight : 'transparent',
                   }}
-                  className="px-4 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer shrink-0 rounded-t-lg"
+                  className="et-focus-ring px-4 py-2 text-xs font-bold border-b-2 transition-colors cursor-pointer shrink-0 rounded-t-lg"
                 >
                   {t.label}
                 </button>
@@ -677,12 +685,11 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Modul Típusa</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Modul Típusa</label>
                       <select
                         value={formData.hub_type}
                         onChange={(e) => setFormData({ ...formData, hub_type: e.target.value as typeof formData.hub_type })}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium cursor-pointer"
                       >
                         <option value="safety" style={{ backgroundColor: cardBg, color: textColor }}>Munkavédelem</option>
                         <option value="standards" style={{ backgroundColor: cardBg, color: textColor }}>Szabályok, szabványok</option>
@@ -690,12 +697,11 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                     </div>
 
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Státusz</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Státusz</label>
                       <select
                         value={formData.status}
                         onChange={(e) => setFormData({ ...formData, status: e.target.value as typeof formData.status })}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium cursor-pointer"
                       >
                         <option value="published" style={{ backgroundColor: cardBg, color: textColor }}>Publikált</option>
                         <option value="draft" style={{ backgroundColor: cardBg, color: textColor }}>Piszkozat</option>
@@ -705,51 +711,47 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                   </div>
 
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">Cím / Megnevezés *</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Cím / Megnevezés *</label>
                     <input
                       type="text"
                       value={formData.title}
                       onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                       placeholder="pl. Magasban végzett munka és állványozási biztonság"
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-bold"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Témakör *</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Témakör *</label>
                       <input
                         type="text"
                         value={formData.topic}
                         onChange={(e) => setFormData({ ...formData, topic: e.target.value })}
                         placeholder="pl. Egyéni védőeszközök"
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                       />
                     </div>
 
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Szabványszám / Jogszabály hivatkozás</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Szabványszám / Jogszabály hivatkozás</label>
                       <input
                         type="text"
                         value={formData.standard_code || ''}
                         onChange={(e) => setFormData({ ...formData, standard_code: e.target.value })}
                         placeholder="pl. MSZ EN 361:2002"
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-mono"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-mono"
                       />
                     </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Célközönség</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Célközönség</label>
                       <select
                         value={formData.target_audience}
                         onChange={(e) => setFormData({ ...formData, target_audience: e.target.value as typeof formData.target_audience })}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium cursor-pointer"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium cursor-pointer"
                       >
                         <option value="all" style={{ backgroundColor: cardBg, color: textColor }}>Mindenki (Tanuló &amp; Szakember)</option>
                         <option value="students" style={{ backgroundColor: cardBg, color: textColor }}>Kifejezetten tanulók részére</option>
@@ -758,13 +760,12 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                     </div>
 
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Szerző / Forrás</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Szerző / Forrás</label>
                       <input
                         type="text"
                         value={formData.author}
                         onChange={(e) => setFormData({ ...formData, author: e.target.value })}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                       />
                     </div>
                   </div>
@@ -775,26 +776,24 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
               {activeTab === 'content' && (
                 <div className="space-y-4">
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">Rövid Összefoglaló *</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Rövid Összefoglaló *</label>
                     <textarea
                       rows={3}
                       value={formData.summary}
                       onChange={(e) => setFormData({ ...formData, summary: e.target.value })}
                       placeholder="Néhány mondatos áttekintés a kártyás nézethez..."
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                     />
                   </div>
 
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">Részletes Oktatási Tartalom (Markdown / HTML)</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Részletes Oktatási Tartalom (Markdown / HTML)</label>
                     <textarea
                       rows={8}
                       value={formData.content}
                       onChange={(e) => setFormData({ ...formData, content: e.target.value })}
                       placeholder="Teljes leírás, alcímekkel és részletes magyarázattal..."
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-mono"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-mono"
                     />
                   </div>
 
@@ -807,8 +806,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                       value={formData.important_notes || ''}
                       onChange={(e) => setFormData({ ...formData, important_notes: e.target.value })}
                       placeholder="Kiemelt figyelmeztetés..."
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                     />
                   </div>
 
@@ -821,8 +819,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                       value={formData.practical_examples || ''}
                       onChange={(e) => setFormData({ ...formData, practical_examples: e.target.value })}
                       placeholder="Gyakorlati szemléltető példa vagy esettanulmány..."
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                     />
                   </div>
                 </div>
@@ -833,48 +830,46 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Kiemelt Kép URL</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Kiemelt Kép URL</label>
                       <input
                         type="text"
                         value={formData.image_url || ''}
                         onChange={(e) => setFormData({ ...formData, image_url: e.target.value })}
                         placeholder="https://..."
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                       />
                     </div>
 
                     <div>
-                      <label className="font-bold text-gray-300 block mb-1">Beágyazott Videó URL</label>
+                      <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Beágyazott Videó URL</label>
                       <input
                         type="text"
                         value={formData.video_url || ''}
                         onChange={(e) => setFormData({ ...formData, video_url: e.target.value })}
                         placeholder="https://www.youtube.com/..."
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs"
+                        className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                       />
                     </div>
                   </div>
 
                   {/* Attached Documents Section */}
-                  <div className="border-t border-white/10 pt-4 space-y-3">
-                    <h4 className="font-extrabold text-white flex items-center gap-1.5">
+                  <div style={{ borderColor: cardBorder }} className="border-t pt-4 space-y-3">
+                    <h4 style={{ color: textColor }} className="font-extrabold flex items-center gap-1.5">
                       <FileText size={15} style={{ color: cardHighlight }} /> Csatolt PDF Dokumentumok Kezelése
                     </h4>
 
                     {formData.documents && formData.documents.length > 0 && (
                       <div className="space-y-2">
                         {formData.documents.map((d) => (
-                          <div key={d.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="border rounded-xl p-3 flex items-center justify-between">
+                          <div key={d.id} style={{ borderColor: cardBorder }} className="border bg-white/[0.03] rounded-xl p-3 flex items-center justify-between">
                             <div>
-                              <span className="font-bold text-white block">{d.name}</span>
-                              <span className="text-[11px] font-mono text-gray-400">{d.file_url}</span>
+                              <span style={{ color: textColor }} className="font-bold block">{d.name}</span>
+                              <span style={{ color: mutedTextColor }} className="text-[11px] font-mono">{d.file_url}</span>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleRemoveDocument(d.id)}
-                              className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                              className="et-admin-btn-danger et-focus-ring !p-1.5 rounded-lg cursor-pointer"
                             >
                               <Trash2 size={14} />
                             </button>
@@ -883,31 +878,28 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                       </div>
                     )}
 
-                    <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-3.5 rounded-2xl border space-y-2">
-                      <span className="font-bold text-gray-300 block text-[11px]">Új Dokumentum Csatolása</span>
+                    <div style={{ borderColor: cardBorder }} className="p-3.5 rounded-2xl border bg-white/[0.03] space-y-2">
+                      <span style={{ color: mutedTextColor }} className="font-bold block text-[11px]">Új Dokumentum Csatolása</span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <input
                           type="text"
                           placeholder="Dokumentum neve (pl. Állványozási_Csekklista.pdf)"
                           value={docNameInput}
                           onChange={(e) => setDocNameInput(e.target.value)}
-                          style={fieldStyle}
-                          className="border rounded-xl px-3 py-1.5 text-xs"
+                          className="et-admin-input et-focus-ring px-3 py-1.5 text-xs"
                         />
                         <input
                           type="text"
                           placeholder="Fájl URL (pl. /docs/allvanyozas.pdf)"
                           value={docUrlInput}
                           onChange={(e) => setDocUrlInput(e.target.value)}
-                          style={fieldStyle}
-                          className="border rounded-xl px-3 py-1.5 text-xs font-mono"
+                          className="et-admin-input et-focus-ring px-3 py-1.5 text-xs font-mono"
                         />
                       </div>
                       <button
                         type="button"
                         onClick={handleAddDocument}
-                        style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                        className="px-3.5 py-1.5 font-extrabold text-xs rounded-xl hover:opacity-90 cursor-pointer shadow-sm"
+                        className="et-admin-btn-primary et-focus-ring px-3.5 py-1.5 text-xs cursor-pointer"
                       >
                         Csatolás
                       </button>
@@ -920,37 +912,35 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
               {activeTab === 'seo' && (
                 <div className="space-y-4">
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">SEO Cím (Title)</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">SEO Cím (Title)</label>
                     <input
                       type="text"
                       value={formData.seo_title || ''}
                       onChange={(e) => setFormData({ ...formData, seo_title: e.target.value })}
                       placeholder="pl. Munkavédelem és Egyéni Védőeszközök | ÉpítőTudás"
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                     />
                   </div>
 
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">SEO Leírás (Meta Description)</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">SEO Leírás (Meta Description)</label>
                     <textarea
                       rows={3}
                       value={formData.seo_description || ''}
                       onChange={(e) => setFormData({ ...formData, seo_description: e.target.value })}
                       placeholder="Google keresőben megjelenő leírás..."
-                      style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs font-medium"
                     />
                   </div>
 
                   {/* Keywords */}
                   <div>
-                    <label className="font-bold text-gray-300 block mb-1">Kulcsszavak</label>
+                    <label style={{ color: mutedTextColor }} className="font-bold block mb-1">Kulcsszavak</label>
                     <div className="flex flex-wrap gap-1.5 mb-2">
                       {formData.keywords?.map((kw) => (
-                        <span key={kw} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="px-2.5 py-1 border font-bold text-accent rounded-lg text-[11px] flex items-center gap-1.5">
+                        <span key={kw} style={{ borderColor: cardBorder, color: cardHighlight }} className="px-2.5 py-1 border bg-white/[0.04] font-bold rounded-lg text-[11px] flex items-center gap-1.5">
                           #{kw}
-                          <button type="button" onClick={() => handleRemoveKeyword(kw)} className="hover:text-red-400">
+                          <button type="button" onClick={() => handleRemoveKeyword(kw)} className="et-focus-ring hover:text-red-400 cursor-pointer">
                             <X size={12} />
                           </button>
                         </span>
@@ -968,14 +958,12 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                             handleAddKeyword();
                           }
                         }}
-                        style={fieldStyle}
-                        className="border rounded-xl px-3 py-1.5 text-xs flex-1 font-medium"
+                        className="et-admin-input et-focus-ring px-3 py-1.5 text-xs flex-1 font-medium"
                       />
                       <button
                         type="button"
                         onClick={handleAddKeyword}
-                        style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                        className="px-3.5 py-1.5 border font-bold text-xs rounded-xl cursor-pointer hover:border-accent"
+                        className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 text-xs cursor-pointer"
                       >
                         Hozzáadás
                       </button>
@@ -997,7 +985,7 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                     type="button"
                     onClick={() => void loadFromCloud()}
                     disabled={loadingCloud || saving}
-                    className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0 disabled:opacity-50"
+                    className="et-focus-ring px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 font-bold text-xs text-white cursor-pointer shrink-0 disabled:opacity-50"
                   >
                     Friss adatok betöltése
                   </button>
@@ -1005,21 +993,19 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
               )}
 
               {/* Submit Buttons */}
-              <div className="pt-4 border-t border-white/10 flex items-center justify-between">
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center justify-between">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
                   disabled={saving}
-                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                  className="px-4 py-2 border font-bold text-xs rounded-xl cursor-pointer hover:opacity-90 disabled:opacity-50"
+                  className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-xs cursor-pointer disabled:opacity-50"
                 >
                   Mégse
                 </button>
                 <button
                   type="submit"
                   disabled={isMutationBlocked || isEditingItemDeleted}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="px-5 py-2.5 font-extrabold text-xs rounded-xl shadow-lg cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="et-admin-btn-primary et-focus-ring px-5 py-2.5 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {saving ? 'Mentés...' : 'Mentés & Publikálás'}
                 </button>
@@ -1032,30 +1018,31 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
       {/* ── LIVE PREVIEW MODAL ── */}
       {previewItem && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="rounded-3xl border max-w-3xl w-full max-h-[85vh] overflow-y-auto shadow-2xl relative p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+          <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal rounded-3xl border max-w-3xl w-full max-h-[85vh] overflow-y-auto shadow-2xl relative p-6 space-y-4">
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-3">
               <span className="font-extrabold text-xs flex items-center gap-1.5" style={{ color: cardHighlight }}>
                 <Eye size={15} /> Élő Előnézet (Admin Preview)
               </span>
               <button
+                type="button"
                 onClick={() => setPreviewItem(null)}
-                className="p-1 text-gray-400 hover:text-white rounded-full"
+                className="et-focus-ring p-1 text-gray-400 hover:text-white rounded-full cursor-pointer"
               >
                 <X size={18} />
               </button>
             </div>
             <div className="space-y-3 text-xs">
               <h2 style={{ color: textColor }} className="text-xl font-bold">{previewItem.title}</h2>
-              <p style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }} className="leading-relaxed font-medium p-3 rounded-xl border shadow-xs">
+              <p style={{ borderColor: cardBorder, color: textColor }} className="leading-relaxed font-medium p-3 rounded-xl border bg-white/[0.03] shadow-xs">
                 {previewItem.summary}
               </p>
               <div style={{ color: textColor }} className="prose prose-invert text-xs whitespace-pre-line">{previewItem.content}</div>
             </div>
-            <div className="pt-4 border-t border-white/10 flex justify-end">
+            <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex justify-end">
               <button
+                type="button"
                 onClick={() => setPreviewItem(null)}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="px-4 py-2 font-bold text-xs rounded-xl cursor-pointer hover:opacity-90"
+                className="et-admin-btn-primary et-focus-ring px-4 py-2 text-xs cursor-pointer"
               >
                 Bezárás
               </button>

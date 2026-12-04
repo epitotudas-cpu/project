@@ -3,7 +3,7 @@ import { X, Save, AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import type { GlossaryTerm } from '../lib/supabase';
 import { updateGlossaryTerm } from '../services/glossaryService';
 
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface BatchEditGlossaryModalProps {
   terms: GlossaryTerm[];
@@ -116,23 +116,16 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
     onClose();
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const { cardHighlight, cardBorder, inputBg, textColor, inputTextColor, mutedTextColor } = useAdminTheme();
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const fieldClass = 'w-full border rounded-lg px-3 py-2 text-sm placeholder-gray-500 focus:outline-none transition-colors';
+  const fieldClass = 'et-admin-input et-focus-ring w-full px-3 py-2 text-sm';
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   const anyEnabled = Object.values(enabled).some(Boolean);
@@ -140,13 +133,13 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="border rounded-xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="flex items-center justify-between px-6 py-4 border-b sticky top-0 z-10">
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between px-6 py-4 border-b sticky top-0 z-10 bg-white/[0.03] backdrop-blur-md">
           <div>
             <h2 style={{ color: textColor }} className="text-base font-black">Csoportos szerkesztés</h2>
-            <p className="text-xs text-gray-400 mt-0.5">{terms.length} fogalom kijelölve</p>
+            <p style={{ color: mutedTextColor }} className="text-xs mt-0.5">{terms.length} fogalom kijelölve</p>
           </div>
-          <button onClick={handleClose} disabled={saving} className="text-gray-400 hover:text-white disabled:opacity-40 cursor-pointer">
+          <button type="button" onClick={handleClose} disabled={saving} className="et-focus-ring text-gray-400 hover:text-white disabled:opacity-40 cursor-pointer rounded-lg p-1">
             <X size={18} />
           </button>
         </div>
@@ -154,7 +147,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
         <form onSubmit={handleSubmit} className="px-6 py-5 space-y-4">
           {isDone && (
             <div className="space-y-3">
-              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-3 border rounded-lg">
+              <div style={{ borderColor: cardBorder }} className="p-3 border bg-white/[0.03] rounded-xl">
                 <div className="flex items-center gap-2 text-sm">
                   <CheckCircle2 size={16} className="text-green-400 flex-shrink-0" />
                   <span style={{ color: textColor }} className="font-bold">{result!.successCount} sikeres módosítás</span>
@@ -168,7 +161,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
               </div>
 
               {result!.errors.length > 0 && (
-                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-lg space-y-1.5 max-h-40 overflow-y-auto">
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl space-y-1.5 max-h-40 overflow-y-auto">
                   {result!.errors.map((err) => (
                     <div key={err.id} className="text-xs text-red-400">
                       <span className="font-bold">{err.term}:</span> {err.message}
@@ -181,7 +174,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-4 py-2 text-sm font-bold text-gray-400 hover:text-white transition-colors cursor-pointer"
+                  className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-sm cursor-pointer"
                 >
                   Bezárás
                 </button>
@@ -191,7 +184,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
 
           {!isDone && (
             <>
-              <p className="text-xs text-gray-400">
+              <p style={{ color: mutedTextColor }} className="text-xs">
                 Csak az engedélyezett mezők kerülnek frissítésre a kijelölt fogalmaknál. A többi mező érintetlen marad.
               </p>
 
@@ -200,6 +193,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                 enabled={enabled.category}
                 onToggle={() => toggleEnabled('category')}
                 labelStyle={labelStyle}
+                highlightColor={cardHighlight}
               >
                 <input
                   style={fieldStyle}
@@ -216,6 +210,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                 enabled={enabled.szint}
                 onToggle={() => toggleEnabled('szint')}
                 labelStyle={labelStyle}
+                highlightColor={cardHighlight}
               >
                 <input
                   style={fieldStyle}
@@ -232,6 +227,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                 enabled={enabled.kulcsszavak}
                 onToggle={() => toggleEnabled('kulcsszavak')}
                 labelStyle={labelStyle}
+                highlightColor={cardHighlight}
               >
                 <input
                   style={fieldStyle}
@@ -248,6 +244,7 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                 enabled={enabled.kapcsolodofogalmak}
                 onToggle={() => toggleEnabled('kapcsolodofogalmak')}
                 labelStyle={labelStyle}
+                highlightColor={cardHighlight}
               >
                 <input
                   style={fieldStyle}
@@ -260,14 +257,14 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
               </BatchField>
 
               {saving && progress && (
-                <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-3 border rounded-lg">
+                <div style={{ borderColor: cardBorder }} className="p-3 border bg-white/[0.03] rounded-xl">
                   <div className="flex items-center gap-2 text-sm" style={{ color: textColor }}>
                     <Loader2 size={16} className="animate-spin flex-shrink-0" style={{ color: cardHighlight }} />
                     <span className="font-bold">
                       Mentés... {progress.done} / {progress.total}
                     </span>
                   </div>
-                  <div style={{ backgroundColor: headerBg }} className="mt-2 h-1.5 rounded-full overflow-hidden">
+                  <div style={{ backgroundColor: inputBg }} className="mt-2 h-1.5 rounded-full overflow-hidden">
                     <div
                       className="h-full transition-all"
                       style={{ backgroundColor: cardHighlight, width: `${progress.total > 0 ? (progress.done / progress.total) * 100 : 0}%` }}
@@ -281,15 +278,14 @@ export default function BatchEditGlossaryModal({ terms, onClose, onSaved }: Batc
                   type="button"
                   onClick={handleClose}
                   disabled={saving}
-                  className="px-4 py-2 text-sm font-bold text-gray-400 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+                  className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-sm disabled:opacity-40 cursor-pointer"
                 >
                   Mégse
                 </button>
                 <button
                   type="submit"
                   disabled={saving || !anyEnabled}
-                  style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-black rounded-lg hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-colors cursor-pointer shadow-md"
+                  className="et-admin-btn-primary et-focus-ring px-4 py-2 text-sm gap-2 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <Save size={14} /> {saving ? 'Mentés...' : 'Mentés'}
                 </button>
@@ -307,12 +303,14 @@ function BatchField({
   enabled,
   onToggle,
   labelStyle,
+  highlightColor,
   children,
 }: {
   label: string;
   enabled: boolean;
   onToggle: () => void;
   labelStyle?: React.CSSProperties;
+  highlightColor: string;
   children: React.ReactNode;
 }) {
   return (
@@ -322,9 +320,8 @@ function BatchField({
         <button
           type="button"
           onClick={onToggle}
-          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors ${
-            enabled ? 'bg-[#FFC400]' : 'bg-[#1E1E1E]'
-          }`}
+          style={{ backgroundColor: enabled ? highlightColor : 'rgba(255,255,255,0.14)' }}
+          className="et-focus-ring relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer"
           aria-pressed={enabled}
         >
           <span

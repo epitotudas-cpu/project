@@ -37,7 +37,8 @@ import {
 import { slugify } from '../lib/slugify';
 import type { Category } from '../lib/supabase';
 import { createCategory, updateCategory } from '../services/categoryService';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface EditCategoryModalProps {
   category: Category | null; // null = create mode
@@ -341,31 +342,36 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
     }
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const fieldClass = 'w-full border rounded-lg px-3 py-2 text-sm placeholder-gray-500 focus:outline-none transition-colors';
+  const fieldClass = 'et-admin-input w-full px-3 py-2 text-sm';
   const labelClass = 'block text-xs font-bold mb-1.5 uppercase tracking-wide';
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   const SelectedIconComp = AVAILABLE_ICONS.find((i) => i.name === form.icon_name)?.Icon || Layers;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="border rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden">
         {/* Fejléc */}
         <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="flex items-center justify-between px-6 py-4 border-b">
           <div className="flex items-center gap-3">
@@ -383,13 +389,15 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               <h2 style={{ color: textColor }} className="text-base font-black">
                 {isCreate ? 'Új kategória létrehozása' : `Kategória szerkesztése: ${form.name || ''}`}
               </h2>
-              <p className="text-xs text-gray-400">Testreszabhatja a kategória adatait, képeit és megjelenését.</p>
+              <p className="et-admin-muted" style={{ color: mutedTextColor }}>Testreszabhatja a kategória adatait, képeit és megjelenését.</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={saving}
-            className="p-2 text-gray-400 hover:text-white rounded-lg disabled:opacity-40 transition-colors cursor-pointer"
+            style={{ color: mutedTextColor }}
+            className="et-focus-ring p-2 hover:bg-white/10 rounded-lg disabled:opacity-40 transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -397,54 +405,32 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
 
         {/* Fülek */}
         <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="flex items-center gap-1 px-6 border-b overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setActiveTab('general')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
-              activeTab === 'general'
-                ? 'border-[#FFC400] text-[#FFC400]'
-                : 'border-transparent text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Layout size={14} /> Alapvető adatok
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('style')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
-              activeTab === 'style'
-                ? 'border-[#FFC400] text-[#FFC400]'
-                : 'border-transparent text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Palette size={14} /> Ikon &amp; Szín
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('media')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
-              activeTab === 'media'
-                ? 'border-[#FFC400] text-[#FFC400]'
-                : 'border-transparent text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <ImageIcon size={14} /> Képek &amp; Kézi Beállítás
-            {form.image_url && <span className="w-1.5 h-1.5 rounded-full bg-[#FFC400]"></span>}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('seo')}
-            className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${
-              activeTab === 'seo'
-                ? 'border-[#FFC400] text-[#FFC400]'
-                : 'border-transparent text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Search size={14} /> SEO &amp; Meta
-          </button>
+          {(
+            [
+              { id: 'general' as const, label: 'Alapvető adatok', Icon: Layout },
+              { id: 'style' as const, label: 'Ikon & Szín', Icon: Palette },
+              { id: 'media' as const, label: 'Képek & Kézi Beállítás', Icon: ImageIcon, dot: Boolean(form.image_url) },
+              { id: 'seo' as const, label: 'SEO & Meta', Icon: Search },
+            ]
+          ).map(({ id, label, Icon: TabIcon, dot }) => {
+            const isTabActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                style={
+                  isTabActive
+                    ? { borderColor: cardHighlight, color: badgeTextColor }
+                    : { borderColor: 'transparent', color: mutedTextColor }
+                }
+                className="et-focus-ring flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap cursor-pointer"
+              >
+                <TabIcon size={14} /> {label}
+                {dot && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: cardHighlight }} />}
+              </button>
+            );
+          })}
         </div>
 
         {/* Űrlap törzs */}
@@ -520,16 +506,17 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                 </div>
 
                 <div>
-                  <label className={labelClass}>Kiemelt státusz</label>
-                  <label className="flex items-center gap-3 p-2.5 bg-[#0A0A0A] border border-[#1E1E1E] rounded-lg cursor-pointer hover:border-[#FFC400]/40 transition-colors mt-0.5">
+                  <label style={labelStyle} className={labelClass}>Kiemelt státusz</label>
+                  <label style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="flex items-center gap-3 p-2.5 border rounded-lg cursor-pointer transition-colors mt-0.5">
                     <input
                       type="checkbox"
                       checked={form.featured}
                       onChange={(e) => update('featured', e.target.checked)}
-                      className="w-4 h-4 rounded border-[#1E1E1E] bg-[#111] text-[#FFC400] focus:ring-0 focus:ring-offset-0"
+                      style={{ accentColor: cardHighlight }}
+                      className="w-4 h-4 rounded"
                     />
-                    <span className="text-xs font-bold text-gray-300 flex items-center gap-1.5">
-                      <Star size={14} className={form.featured ? 'text-[#FFC400] fill-[#FFC400]' : 'text-gray-500'} />
+                    <span className="text-xs font-bold flex items-center gap-1.5" style={{ color: textColor }}>
+                      <Star size={14} style={form.featured ? { color: badgeTextColor } : { color: mutedTextColor }} className={form.featured ? 'fill-current' : ''} />
                       Főoldalon kiemelt
                     </span>
                   </label>
@@ -543,7 +530,7 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
             <div className="space-y-6">
               {/* Ikon Választó */}
               <div>
-                <label className={labelClass}>Válassz ikont</label>
+                <label style={labelStyle} className={labelClass}>Válassz ikont</label>
                 <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 mt-2">
                   {AVAILABLE_ICONS.map(({ name, label, Icon }) => {
                     const isSelected = form.icon_name === name;
@@ -553,10 +540,13 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                         type="button"
                         onClick={() => update('icon_name', name)}
                         title={label}
-                        className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-all ${
+                        style={
                           isSelected
-                            ? 'bg-[#FFC400]/15 border-[#FFC400] text-[#FFC400] scale-105 shadow-lg'
-                            : 'bg-[#0A0A0A] border-[#1E1E1E] text-gray-400 hover:border-gray-700 hover:text-white'
+                            ? { backgroundColor: badgeBgColor, borderColor: cardHighlight, color: badgeTextColor }
+                            : { backgroundColor: inputBg, borderColor: cardBorder, color: mutedTextColor }
+                        }
+                        className={`et-focus-ring flex flex-col items-center justify-center p-3 rounded-xl border transition-all cursor-pointer ${
+                          isSelected ? 'scale-105 shadow-md' : 'hover:opacity-90'
                         }`}
                       >
                         <Icon size={20} />
@@ -571,7 +561,7 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
 
               {/* Szín Választó */}
               <div>
-                <label className={labelClass}>Témaszín választó</label>
+                <label style={labelStyle} className={labelClass}>Témaszín választó</label>
                 <div className="flex flex-wrap items-center gap-2 mt-2">
                   {COLOR_PRESETS.map((preset) => (
                     <button
@@ -607,14 +597,14 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               </div>
 
               {/* ÉLŐ KÁRTYA ELŐNÉZET */}
-              <div className="p-4 bg-[#0A0A0A] border border-[#1E1E1E] rounded-xl space-y-2">
-                <div className="flex items-center justify-between text-xs text-gray-500 font-bold uppercase tracking-wider">
+              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider" style={{ color: mutedTextColor }}>
                   <span className="flex items-center gap-1.5">
-                    <Sparkles size={13} className="text-[#FFC400]" /> Élő kártya előnézet
+                    <Sparkles size={13} style={{ color: badgeTextColor }} /> Élő kártya előnézet
                   </span>
                 </div>
 
-                <div className="bg-[#111] border border-[#1E1E1E] rounded-xl p-4 flex items-start gap-4">
+                <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border rounded-xl p-4 flex items-start gap-4">
                   <div
                     className="w-12 h-12 rounded-xl flex items-center justify-center border flex-shrink-0 shadow-lg"
                     style={{
@@ -627,14 +617,17 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
-                      <h4 className="text-sm font-black text-white truncate">{form.name || 'Kategória neve'}</h4>
+                      <h4 className="text-sm font-black truncate" style={{ color: textColor }}>{form.name || 'Kategória neve'}</h4>
                       {form.featured && (
-                        <span className="px-2 py-0.5 text-[10px] font-extrabold bg-[#FFC400]/20 text-[#FFC400] border border-[#FFC400]/30 rounded-full">
+                        <span
+                          style={{ backgroundColor: badgeBgColor, color: badgeTextColor, borderColor: `${cardHighlight}45` }}
+                          className="px-2 py-0.5 text-[10px] font-extrabold border rounded-full"
+                        >
                           Kiemelt
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-gray-400 mt-1 line-clamp-2">{form.description || 'Nincs leírás'}</p>
+                    <p className="et-admin-muted mt-1 line-clamp-2" style={{ color: mutedTextColor }}>{form.description || 'Nincs leírás'}</p>
                   </div>
                 </div>
               </div>
@@ -661,13 +654,14 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               />
 
               <div className="space-y-2">
-                <label className={labelClass}>
-                  <ImageIcon size={12} className="inline mr-1 text-[#FFC400]" /> Kategória Borítókép (Saját gép vagy URL)
+                <label style={labelStyle} className={labelClass}>
+                  <ImageIcon size={12} className="inline mr-1" style={{ color: badgeTextColor }} /> Kategória Borítókép (Saját gép vagy URL)
                 </label>
 
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    style={fieldStyle}
                     className={`${fieldClass} font-mono text-xs flex-1`}
                     value={form.image_url}
                     onChange={(e) => update('image_url', e.target.value)}
@@ -676,18 +670,19 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   <button
                     type="button"
                     onClick={() => coverFileInputRef.current?.click()}
-                    className="px-3.5 py-2 bg-[#1A1A1A] hover:bg-[#252525] border border-[#2A2A2A] text-[#FFC400] text-xs font-extrabold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: badgeTextColor }}
+                    className="et-admin-btn-secondary et-focus-ring border px-3.5 py-2 shrink-0"
                   >
                     <Upload size={14} /> Saját Gép
                   </button>
                 </div>
-                <p className="text-[11px] text-gray-500">
+                <p className="text-[11px]" style={{ color: mutedTextColor }}>
                   Tallózd be a saját képedet a gépedről, vagy illessz be egy képhivatkozást. Megjelenik a kategória kártyákon.
                 </p>
               </div>
 
               {/* KÉZI IGASZÍTÁSI ESZKÖZÖK (KATTINTÁS + SLIDEREK + ZOOM) */}
-              <div className="p-4 bg-[#0A0A0A] border border-[#1E1E1E] rounded-xl space-y-4">
+              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-200 uppercase tracking-wide flex items-center gap-1.5">
                     <Target size={14} className="text-[#FFC400]" /> Kézi Fókuszpont &amp; Méret Igazítás
@@ -747,8 +742,8 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   {/* Vízszintes X slider */}
                   <div>
                     <div className="flex justify-between items-center text-xs mb-1">
-                      <label className="text-[11px] font-bold text-gray-400 uppercase">Vízszintes (X)</label>
-                      <span className="font-mono text-[11px] text-[#FFC400] font-bold">{form.pos_x}%</span>
+                      <label className="text-[11px] font-bold uppercase" style={{ color: mutedTextColor }}>Vízszintes (X)</label>
+                      <span className="font-mono text-[11px] font-bold" style={{ color: badgeTextColor }}>{form.pos_x}%</span>
                     </div>
                     <input
                       type="range"
@@ -756,9 +751,10 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                       max={100}
                       value={form.pos_x}
                       onChange={(e) => update('pos_x', parseInt(e.target.value) || 0)}
-                      className="w-full accent-[#FFC400] cursor-pointer bg-[#111]"
+                      style={{ accentColor: cardHighlight }}
+                      className="w-full cursor-pointer"
                     />
-                    <div className="flex justify-between text-[9px] text-gray-600">
+                    <div className="flex justify-between text-[9px]" style={{ color: mutedTextColor }}>
                       <span>Bal szél</span>
                       <span>Közép</span>
                       <span>Jobb szél</span>
@@ -768,8 +764,8 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   {/* Függőleges Y slider */}
                   <div>
                     <div className="flex justify-between items-center text-xs mb-1">
-                      <label className="text-[11px] font-bold text-gray-400 uppercase">Függőleges (Y)</label>
-                      <span className="font-mono text-[11px] text-[#FFC400] font-bold">{form.pos_y}%</span>
+                      <label className="text-[11px] font-bold uppercase" style={{ color: mutedTextColor }}>Függőleges (Y)</label>
+                      <span className="font-mono text-[11px] font-bold" style={{ color: badgeTextColor }}>{form.pos_y}%</span>
                     </div>
                     <input
                       type="range"
@@ -777,9 +773,10 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                       max={100}
                       value={form.pos_y}
                       onChange={(e) => update('pos_y', parseInt(e.target.value) || 0)}
-                      className="w-full accent-[#FFC400] cursor-pointer bg-[#111]"
+                      style={{ accentColor: cardHighlight }}
+                      className="w-full cursor-pointer"
                     />
-                    <div className="flex justify-between text-[9px] text-gray-600">
+                    <div className="flex justify-between text-[9px]" style={{ color: mutedTextColor }}>
                       <span>Teteje</span>
                       <span>Közép</span>
                       <span>Alja</span>
@@ -789,10 +786,10 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   {/* Zoom Nagyítás slider */}
                   <div>
                     <div className="flex justify-between items-center text-xs mb-1">
-                      <label className="text-[11px] font-bold text-gray-400 uppercase flex items-center gap-1">
+                      <label className="text-[11px] font-bold uppercase flex items-center gap-1" style={{ color: mutedTextColor }}>
                         <ZoomIn size={11} /> Nagyítás (Zoom)
                       </label>
-                      <span className="font-mono text-[11px] text-[#FFC400] font-bold">{form.image_zoom}%</span>
+                      <span className="font-mono text-[11px] font-bold" style={{ color: badgeTextColor }}>{form.image_zoom}%</span>
                     </div>
                     <input
                       type="range"
@@ -801,9 +798,10 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                       step={5}
                       value={form.image_zoom}
                       onChange={(e) => update('image_zoom', parseInt(e.target.value) || 100)}
-                      className="w-full accent-[#FFC400] cursor-pointer bg-[#111]"
+                      style={{ accentColor: cardHighlight }}
+                      className="w-full cursor-pointer"
                     />
-                    <div className="flex justify-between text-[9px] text-gray-600">
+                    <div className="flex justify-between text-[9px]" style={{ color: mutedTextColor }}>
                       <span>50%</span>
                       <span>100%</span>
                       <span>220%</span>
@@ -812,17 +810,18 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                 </div>
 
                 {/* 3. ILLERKEDÉSI MÓD SELECTOR */}
-                <div className="pt-2 flex items-center justify-between gap-4 border-t border-[#1A1A1A]">
-                  <span className="text-xs text-gray-400 font-bold uppercase">Keret Kitöltési Mód:</span>
+                <div style={{ borderColor: cardBorder }} className="pt-2 flex items-center justify-between gap-4 border-t">
+                  <span className="text-xs font-bold uppercase" style={{ color: mutedTextColor }}>Keret Kitöltési Mód:</span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => update('image_fit', 'cover')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${
+                      style={
                         form.image_fit === 'cover'
-                          ? 'bg-[#FFC400] text-black border-[#FFC400]'
-                          : 'bg-[#111] text-gray-400 border-[#1E1E1E] hover:text-white'
-                      }`}
+                          ? { backgroundColor: cardHighlight, color: highlightTextColor, borderColor: cardHighlight }
+                          : { backgroundColor: innerCardBg, color: mutedTextColor, borderColor: cardBorder }
+                      }
+                      className="et-focus-ring px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer"
                     >
                       🖼️ Kitöltés (Cover)
                     </button>
@@ -830,11 +829,12 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                     <button
                       type="button"
                       onClick={() => update('image_fit', 'contain')}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all ${
+                      style={
                         form.image_fit === 'contain'
-                          ? 'bg-[#FFC400] text-black border-[#FFC400]'
-                          : 'bg-[#111] text-gray-400 border-[#1E1E1E] hover:text-white'
-                      }`}
+                          ? { backgroundColor: cardHighlight, color: highlightTextColor, borderColor: cardHighlight }
+                          : { backgroundColor: innerCardBg, color: mutedTextColor, borderColor: cardBorder }
+                      }
+                      className="et-focus-ring px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer"
                     >
                       📐 Teljes kép (Contain)
                     </button>
@@ -843,9 +843,9 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               </div>
 
               {/* Minta képek válogató */}
-              <div className="p-4 bg-[#0A0A0A] border border-[#1E1E1E] rounded-xl space-y-3">
-                <label className="block text-xs font-bold text-gray-300 uppercase tracking-wide flex items-center gap-1.5">
-                  <Sparkles size={13} className="text-[#FFC400]" /> Építőipari Minta Képek (1-kattintásos beillesztés)
+              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-3">
+                <label className="block text-xs font-bold uppercase tracking-wide flex items-center gap-1.5" style={{ color: textColor }}>
+                  <Sparkles size={13} style={{ color: badgeTextColor }} /> Építőipari Minta Képek (1-kattintásos beillesztés)
                 </label>
                 <div className="grid grid-cols-3 gap-3">
                   {SAMPLE_IMAGES.map((sample) => (
@@ -853,11 +853,12 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                       key={sample.title}
                       type="button"
                       onClick={() => update('image_url', sample.url)}
-                      className="group relative rounded-lg overflow-hidden border border-[#1E1E1E] hover:border-[#FFC400] transition-all text-left"
+                      style={{ borderColor: cardBorder }}
+                      className="et-focus-ring group relative rounded-lg overflow-hidden border transition-all text-left cursor-pointer"
                     >
                       <img src={sample.url} alt={sample.title} className="w-full h-20 object-cover group-hover:scale-105 transition-transform" />
                       <div className="absolute inset-0 bg-black/60 flex items-end p-2">
-                        <span className="text-[10px] font-bold text-white group-hover:text-[#FFC400] truncate">
+                        <span className="text-[10px] font-bold text-white truncate">
                           {sample.title}
                         </span>
                       </div>
@@ -868,12 +869,13 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
 
               {/* Banner / Hero Háttérkép URL és Helyi Fájl Feltöltés */}
               <div className="space-y-2">
-                <label className={labelClass}>
+                <label style={labelStyle} className={labelClass}>
                   <Link size={12} className="inline mr-1 text-emerald-400" /> Fejléc Banner / Hero Háttérkép (Saját gép vagy URL)
                 </label>
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    style={fieldStyle}
                     className={`${fieldClass} font-mono text-xs flex-1`}
                     value={form.banner_url}
                     onChange={(e) => update('banner_url', e.target.value)}
@@ -882,7 +884,8 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
                   <button
                     type="button"
                     onClick={() => bannerFileInputRef.current?.click()}
-                    className="px-3.5 py-2 bg-[#1A1A1A] hover:bg-[#252525] border border-[#2A2A2A] text-[#FFC400] text-xs font-extrabold rounded-lg transition-colors flex items-center gap-1.5 shrink-0 shadow-sm"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: badgeTextColor }}
+                    className="et-admin-btn-secondary et-focus-ring border px-3.5 py-2 shrink-0"
                   >
                     <Upload size={14} /> Saját Gép
                   </button>
@@ -980,7 +983,8 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-white disabled:opacity-40 transition-colors cursor-pointer"
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
             >
               Mégse
             </button>
@@ -988,12 +992,12 @@ export default function EditCategoryModal({ category, onClose, onSaved }: EditCa
               type="submit"
               onClick={handleSubmit}
               disabled={saving}
-              style={{ backgroundColor: cardHighlight, color: '#000000' }}
-              className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-black rounded-xl hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-md cursor-pointer"
+              style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+              className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-md"
             >
               {saving ? (
                 <>
-                  <span className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin shrink-0" />
+                  <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
                   Mentés...
                 </>
               ) : (

@@ -14,6 +14,7 @@ import {
   Settings,
   Save,
   HardHat,
+  Construction,
 } from 'lucide-react';
 import type { Article, Category } from '../lib/supabase';
 import * as articleService from '../services/articleService';
@@ -26,7 +27,10 @@ import {
 import { useToast } from '../components/ToastProvider';
 import EditArticleModal from '../components/EditArticleModal';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { useSiteSettings, adjustColorBrightness } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
 
@@ -125,7 +129,24 @@ interface AdminGuidesPageProps {
 export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageProps = {}) {
   const toast = useToast();
   const { profile } = useAuth();
-  const siteSettings = useSiteSettings();
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
+  const fieldStyle: React.CSSProperties = {
+    backgroundColor: inputBg,
+    borderColor: cardBorder,
+    color: inputTextColor,
+  };
   const canCreateGuide = hasModuleActionPermission(profile?.role, 'guides', 'create');
   const canPublishGuide = hasModuleActionPermission(profile?.role, 'guides', 'publish');
   const canDeleteGuide = hasModuleActionPermission(profile?.role, 'guides', 'delete');
@@ -152,11 +173,6 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   const [pageSettings, setPageSettings] = useState<TypePageSettings>(() =>
     getArticleSettingsForType('utmutatok')
   );
-
-  // Styling matching Admin Theme
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -306,122 +322,109 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   };
 
   return (
-    <div className="space-y-8 pb-16">
+    <div className="space-y-6 pb-16" style={{ color: textColor }}>
       {/* 1. Header Banner & Actions */}
-      <div
-        className="rounded-3xl p-6 md:p-8 border shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative overflow-hidden"
-        style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-      >
-        <div className="space-y-2 relative z-10">
-          <h1 className="text-3xl md:text-4xl font-black text-white tracking-tight">
-            Kivitelezési Útmutatók Kezelése
-          </h1>
-          <p className="text-gray-400 text-sm max-w-2xl leading-relaxed">
-            Strukturált gyakorlati útmutatók, lépésről lépésre technológiai leírások, munkavédelmi előírások és ellenőrzőlisták központi szerkesztése.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3 shrink-0 relative z-10">
+      <AdminPageHeader
+        title="Kivitelezési Útmutatók Kezelése"
+        description="Strukturált gyakorlati útmutatók, lépésről lépésre technológiai leírások, munkavédelmi előírások és ellenőrzőlisták központi szerkesztése."
+        icon={<Construction size={22} />}
+        badge={`${stats.total} útmutató`}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
           <button
+            type="button"
             onClick={() => handleOpenCreateModal()}
-            className="px-5 py-3 rounded-2xl text-xs font-black text-black transition-all shadow-lg flex items-center gap-2 hover:scale-[1.02] active:scale-95 cursor-pointer"
-            style={{ backgroundColor: cardHighlight }}
+            style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+            className="et-admin-btn-primary et-focus-ring px-5 py-2.5 shadow-md"
           >
-            <Plus size={16} strokeWidth={3} /> Új Kivitelezési Útmutató
+            <Plus size={16} strokeWidth={2.5} />
+            <span>Új Kivitelezési Útmutató</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. Top Statistics Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-gray-400">Összes Útmutató</span>
-          <div className="text-2xl font-black text-white">{stats.total}</div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 et-admin-grid">
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium" style={{ color: mutedTextColor }}>Összes Útmutató</span>
+          <div className="text-2xl font-black" style={{ color: textColor }}>{stats.total}</div>
         </div>
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-green-400">Közzétéve</span>
-          <div className="text-2xl font-black text-green-400">{stats.published}</div>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium text-emerald-400">Közzétéve</span>
+          <div className="text-2xl font-black text-emerald-400">{stats.published}</div>
         </div>
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-amber-400">Jóváhagyásra vár</span>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium text-amber-400">Jóváhagyásra vár</span>
           <div className="text-2xl font-black text-amber-400">{stats.pending}</div>
         </div>
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-gray-400">Piszkozat</span>
-          <div className="text-2xl font-black text-gray-300">{stats.draft}</div>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium" style={{ color: mutedTextColor }}>Piszkozat</span>
+          <div className="text-2xl font-black" style={{ color: mutedTextColor }}>{stats.draft}</div>
         </div>
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-blue-400">Lefedett Szakmák</span>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium text-blue-400">Lefedett Szakmák</span>
           <div className="text-2xl font-black text-blue-400">{stats.tradesCount}</div>
         </div>
-        <div className="p-5 rounded-2xl border bg-[#151515] border-[#252525] space-y-1">
-          <span className="text-xs font-medium text-accent">Összes Megtekintés</span>
-          <div className="text-2xl font-black text-accent">{stats.totalViews}</div>
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-1">
+          <span className="et-admin-muted font-medium" style={{ color: badgeTextColor }}>Összes Megtekintés</span>
+          <div className="text-2xl font-black" style={{ color: badgeTextColor }}>{stats.totalViews}</div>
         </div>
       </div>
 
       {/* 3. Sub-navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-[#252525] pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveSubTab('list')}
-          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeSubTab === 'list'
-              ? 'bg-accent text-black font-bold shadow-md'
-              : 'text-gray-400 hover:text-white hover:bg-white/5'
-          }`}
-        >
-          <FileText size={15} /> Útmutatók Listája ({filteredArticles.length})
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('by-trade')}
-          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeSubTab === 'by-trade'
-              ? 'bg-accent text-black font-bold shadow-md'
-              : 'text-gray-400 hover:text-white hover:bg-white/5'
-          }`}
-        >
-          <HardHat size={15} /> Szakmák &amp; Munkafolyamatok
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('templates')}
-          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeSubTab === 'templates'
-              ? 'bg-accent text-black font-bold shadow-md'
-              : 'text-gray-400 hover:text-white hover:bg-white/5'
-          }`}
-        >
-          <Sparkles size={15} /> Útmutató Sablonok &amp; Segéd
-        </button>
-
-        <button
-          onClick={() => setActiveSubTab('settings')}
-          className={`px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all flex items-center gap-2 ${
-            activeSubTab === 'settings'
-              ? 'bg-accent text-black font-bold shadow-md'
-              : 'text-gray-400 hover:text-white hover:bg-white/5'
-          }`}
-        >
-          <Settings size={15} /> Oldal Beállítások
-        </button>
+      <div
+        style={{ borderColor: cardBorder }}
+        className="et-admin-glass et-dashboard-enter border p-2.5 flex items-center gap-2 overflow-x-auto"
+      >
+        {(
+          [
+            { id: 'list' as const, label: `Útmutatók Listája (${filteredArticles.length})`, icon: FileText },
+            { id: 'by-trade' as const, label: 'Szakmák & Munkafolyamatok', icon: HardHat },
+            { id: 'templates' as const, label: 'Útmutató Sablonok & Segéd', icon: Sparkles },
+            { id: 'settings' as const, label: 'Oldal Beállítások', icon: Settings },
+          ] as const
+        ).map(({ id, label, icon: TabIcon }) => {
+          const isActive = activeSubTab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveSubTab(id)}
+              style={
+                isActive
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { color: mutedTextColor }
+              }
+              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 shrink-0 ${
+                isActive ? 'shadow-md' : 'hover:bg-white/5'
+              }`}
+            >
+              <TabIcon size={15} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 4. TAB 1: GUIDES LIST & FILTERS */}
       {activeSubTab === 'list' && (
         <div className="space-y-6">
           {/* Search & Multi-Filter Bar */}
-          <div className="bg-[#151515] border border-[#252525] p-5 rounded-3xl space-y-4">
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border p-4 md:p-5 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               {/* Live Search Input */}
               <div className="relative lg:col-span-2">
-                <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-500" />
+                <Search size={16} style={{ color: mutedTextColor }} className="absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   placeholder="Keresés cím, szakma vagy szerző alapján..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full bg-[#1e1e1e] border border-[#333] rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-accent"
+                  style={fieldStyle}
+                  className="et-admin-input w-full pl-10 pr-4 py-2 text-xs"
                 />
               </div>
 
@@ -429,7 +432,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="bg-[#1e1e1e] border border-[#333] text-gray-200 text-xs font-bold px-3 py-2.5 rounded-xl focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input text-xs font-bold px-3 py-2"
               >
                 <option value="all">Minden Státusz</option>
                 <option value="published">Közzétéve</option>
@@ -442,7 +446,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
               <select
                 value={tradeFilter}
                 onChange={(e) => setTradeFilter(e.target.value)}
-                className="bg-[#1e1e1e] border border-[#333] text-gray-200 text-xs font-bold px-3 py-2.5 rounded-xl focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input text-xs font-bold px-3 py-2"
               >
                 <option value="all">Minden Szakma</option>
                 {TRADES_LIST.map((tr) => (
@@ -456,7 +461,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="bg-[#1e1e1e] border border-[#333] text-gray-200 text-xs font-bold px-3 py-2.5 rounded-xl focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input text-xs font-bold px-3 py-2"
               >
                 <option value="all">Minden Kategória</option>
                 {categories.map((c) => (
@@ -470,7 +476,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
               <select
                 value={difficultyFilter}
                 onChange={(e) => setDifficultyFilter(e.target.value)}
-                className="bg-[#1e1e1e] border border-[#333] text-gray-200 text-xs font-bold px-3 py-2.5 rounded-xl focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input text-xs font-bold px-3 py-2"
               >
                 <option value="all">Minden Nehézségi Szint</option>
                 <option value="kezdő">Kezdő</option>
@@ -483,29 +490,38 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
 
           {/* Guides Table */}
           {loading ? (
-            <div className="py-20 text-center text-gray-400 space-y-3">
-              <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-accent border-r-transparent" />
-              <p className="text-xs font-bold">Kivitelezési útmutatók betöltése...</p>
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass border py-16 text-center space-y-3">
+              <div
+                className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-r-transparent"
+                style={{ borderColor: cardHighlight, borderRightColor: 'transparent' }}
+              />
+              <p className="et-admin-muted font-bold" style={{ color: mutedTextColor }}>Kivitelezési útmutatók betöltése...</p>
             </div>
           ) : filteredArticles.length === 0 ? (
-            <div className="py-16 text-center text-gray-500 bg-[#141414] border border-[#252525] rounded-3xl space-y-3">
-              <BookOpen size={36} className="mx-auto text-gray-600 opacity-60" />
-              <h3 className="text-base font-bold text-gray-300">Nincs találat</h3>
-              <p className="text-xs text-gray-500 max-w-sm mx-auto">
-                Próbáld meg módosítani a keresési vagy szűrési feltételeket, vagy hozz létre egy új kivitelezési útmutatót!
-              </p>
-              <button
-                onClick={() => handleOpenCreateModal()}
-                className="px-4 py-2 bg-accent text-black font-bold text-xs rounded-xl shadow-md"
-              >
-                + Új Útmutató
-              </button>
-            </div>
+            <AdminEmptyState
+              icon={<BookOpen size={28} />}
+              title="Nincs találat"
+              description="Próbáld meg módosítani a keresési vagy szűrési feltételeket, vagy hozz létre egy új kivitelezési útmutatót!"
+              cardBorder={cardBorder}
+              cardHighlight={cardHighlight}
+              textColor={textColor}
+              mutedTextColor={mutedTextColor}
+              action={
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateModal()}
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="et-admin-btn-primary et-focus-ring px-4 py-2"
+                >
+                  <Plus size={14} /> Új Útmutató
+                </button>
+              }
+            />
           ) : (
-            <div className="bg-[#141414] border border-[#252525] rounded-3xl overflow-hidden shadow-2xl">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-gray-300">
-                  <thead className="bg-[#1a1a1a] text-gray-400 font-bold uppercase tracking-wider border-b border-[#252525]">
+            <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border overflow-hidden">
+              <div tabIndex={0} role="region" aria-label="Kivitelezési útmutatók táblázata" className="et-admin-table-wrap admin-scroll">
+                <table className="et-admin-table">
+                  <thead style={{ backgroundColor: headerBg, color: mutedTextColor, borderColor: cardBorder }} className="font-bold uppercase tracking-wider border-b">
                     <tr>
                       <th className="px-6 py-4">Útmutató Címe</th>
                       <th className="px-4 py-4">Szakma / Kategória</th>
@@ -515,35 +531,38 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                       <th className="px-6 py-4 text-right">Műveletek</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#222]">
+                  <tbody className="divide-y divide-white/5">
                     {filteredArticles.map((art) => {
                       const badge = STATUS_BADGES[art.status] || STATUS_BADGES.draft;
                       const catObj = categories.find((c) => c.id === art.category_id);
 
                       return (
-                        <tr key={art.id} className="hover:bg-[#1a1a1a]/80 transition-colors">
+                        <tr key={art.id}>
                           <td className="px-6 py-4">
-                            <div className="font-extrabold text-white text-sm leading-snug line-clamp-1">
+                            <div className="font-extrabold text-sm leading-snug line-clamp-1" style={{ color: textColor }}>
                               {art.title}
                             </div>
                             {art.excerpt && (
-                              <p className="text-gray-400 text-[11px] line-clamp-1 mt-0.5">{art.excerpt}</p>
+                              <p className="et-admin-muted line-clamp-1 mt-0.5" style={{ color: mutedTextColor }}>{art.excerpt}</p>
                             )}
                           </td>
                           <td className="px-4 py-4">
                             <div className="space-y-1">
                               {art.subcategory_name && (
-                                <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                                <span
+                                  style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                                  className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black border"
+                                >
                                   {art.subcategory_name}
                                 </span>
                               )}
                               {catObj && (
-                                <div className="text-[11px] text-gray-400 font-medium">{catObj.name}</div>
+                                <div className="et-admin-muted font-medium" style={{ color: mutedTextColor }}>{catObj.name}</div>
                               )}
                             </div>
                           </td>
                           <td className="px-4 py-4">
-                            <span className="capitalize text-xs font-semibold text-gray-300">
+                            <span className="capitalize text-xs font-semibold" style={{ color: textColor }}>
                               {art.difficulty || 'Középhaladó'}
                             </span>
                           </td>
@@ -552,49 +571,57 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               {badge.label}
                             </span>
                           </td>
-                          <td className="px-4 py-4 text-center font-mono font-bold text-accent">
+                          <td className="px-4 py-4 text-center font-mono font-bold" style={{ color: badgeTextColor }}>
                             {art.views || 0}
                           </td>
                           <td className="px-6 py-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               <button
+                                type="button"
                                 onClick={() => setPreviewArticle(art)}
-                                className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                                style={{ color: mutedTextColor }}
+                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
                                 title="Előnézet"
                               >
                                 <Eye size={15} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => {
                                   setEditingArticle(art);
                                   setEditorOpen(true);
                                 }}
-                                className="p-2 text-accent hover:bg-accent/10 rounded-lg transition-colors font-bold"
+                                style={{ color: badgeTextColor }}
+                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors font-bold cursor-pointer"
                                 title="Szerkesztés"
                               >
                                 <Pencil size={15} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleTogglePublish(art)}
-                                className={`p-2 rounded-lg transition-colors ${
+                                className={`et-focus-ring p-2 rounded-lg transition-colors cursor-pointer ${
                                   art.status === 'published'
                                     ? 'text-amber-400 hover:bg-amber-400/10'
-                                    : 'text-green-400 hover:bg-green-400/10'
+                                    : 'text-emerald-400 hover:bg-emerald-400/10'
                                 }`}
                                 title={art.status === 'published' ? 'Visszavonás piszkozatba' : 'Közzététel'}
                               >
                                 {art.status === 'published' ? <XCircle size={15} /> : <CheckCircle2 size={15} />}
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleDuplicate(art.id)}
-                                className="p-2 text-gray-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
+                                style={{ color: mutedTextColor }}
+                                className="et-focus-ring p-2 hover:bg-white/10 rounded-lg transition-colors cursor-pointer"
                                 title="Duplikálás"
                               >
                                 <Copy size={15} />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => setDeletingArticle(art)}
-                                className="p-2 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors"
+                                className="et-focus-ring p-2 text-red-400 hover:bg-red-400/10 rounded-lg transition-colors cursor-pointer"
                                 title="Törlés"
                               >
                                 <Trash2 size={15} />
@@ -615,28 +642,34 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       {/* 5. TAB 2: GROUPED BY TRADE */}
       {activeSubTab === 'by-trade' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 et-admin-grid">
             {TRADES_LIST.map((tradeName) => {
               const tradeArticles = articles.filter((a) =>
                 (a.subcategory_name || '').toLowerCase().includes(tradeName.toLowerCase())
               );
 
               return (
-                <div key={tradeName} className="bg-[#141414] border border-[#252525] rounded-3xl p-6 space-y-4">
-                  <div className="flex items-center justify-between border-b border-[#222] pb-3">
+                <div key={tradeName} style={{ borderColor: cardBorder }} className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-4">
+                  <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-3">
                     <div className="flex items-center gap-2.5">
-                      <div className="p-2 rounded-xl bg-accent/15 border border-accent/30 text-accent">
+                      <div
+                        style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                        className="p-2 rounded-xl border"
+                      >
                         <HardHat size={18} />
                       </div>
-                      <h3 className="font-extrabold text-white text-base">{tradeName}</h3>
+                      <h3 className="font-extrabold text-base" style={{ color: textColor }}>{tradeName}</h3>
                     </div>
-                    <span className="text-xs bg-accent/20 text-accent font-bold px-3 py-1 rounded-full border border-accent/30">
+                    <span
+                      style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                      className="text-xs font-bold px-3 py-1 rounded-full border"
+                    >
                       {tradeArticles.length} útmutató
                     </span>
                   </div>
 
                   {tradeArticles.length === 0 ? (
-                    <p className="text-xs text-gray-500 italic py-4 text-center">
+                    <p className="et-admin-muted italic py-4 text-center" style={{ color: mutedTextColor }}>
                       Még nincs közzétett útmutató ehhez a szakmához.
                     </p>
                   ) : (
@@ -644,22 +677,25 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                       {tradeArticles.map((art) => (
                         <div
                           key={art.id}
-                          className="p-3 bg-[#1e1e1e] border border-[#2a2a2a] rounded-2xl flex items-center justify-between gap-3 hover:border-accent/40 transition-colors"
+                          style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                          className="et-admin-glass-tile p-3 border flex items-center justify-between gap-3"
                         >
                           <div className="space-y-0.5 min-w-0">
-                            <div className="text-xs font-bold text-white line-clamp-1">{art.title}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center gap-2">
+                            <div className="text-xs font-bold line-clamp-1" style={{ color: textColor }}>{art.title}</div>
+                            <div className="text-[10px] flex items-center gap-2" style={{ color: mutedTextColor }}>
                               <span>{art.author || 'ÉpítőTudás'}</span>
                               <span>•</span>
-                              <span className="text-accent">{art.views || 0} megtekintés</span>
+                              <span style={{ color: badgeTextColor }}>{art.views || 0} megtekintés</span>
                             </div>
                           </div>
                           <button
+                            type="button"
                             onClick={() => {
                               setEditingArticle(art);
                               setEditorOpen(true);
                             }}
-                            className="p-1.5 text-accent hover:bg-accent/10 rounded-lg transition-colors shrink-0"
+                            style={{ color: badgeTextColor }}
+                            className="et-focus-ring p-1.5 hover:bg-white/10 rounded-lg transition-colors shrink-0 cursor-pointer"
                           >
                             <Pencil size={14} />
                           </button>
@@ -669,6 +705,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                   )}
 
                   <button
+                    type="button"
                     onClick={() => {
                       setEditingArticle({
                         id: '',
@@ -680,7 +717,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                       } as Article);
                       setEditorOpen(true);
                     }}
-                    className="w-full py-2 bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 hover:text-white text-xs font-bold rounded-xl transition-all flex items-center justify-center gap-1.5"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                    className="et-admin-btn-secondary et-focus-ring w-full py-2 border"
                   >
                     <Plus size={14} /> Új Útmutató Ehhez a Szakmához
                   </button>
@@ -694,32 +732,38 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       {/* 6. TAB 3: GUIDES TEMPLATES & ASSISTANT */}
       {activeSubTab === 'templates' && (
         <div className="space-y-6">
-          <div className="p-6 bg-accent/10 border border-accent/30 rounded-3xl space-y-2">
-            <h2 className="text-lg font-black text-white flex items-center gap-2">
-              <Sparkles size={20} className="text-accent" /> Gyors Útmutató Sablonok &amp; Vázlatok
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero et-dashboard-enter p-6 border space-y-2">
+            <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
+              <Sparkles size={20} style={{ color: badgeTextColor }} /> Gyors Útmutató Sablonok &amp; Vázlatok
             </h2>
-            <p className="text-xs text-gray-300 leading-relaxed max-w-3xl">
+            <p className="et-admin-muted leading-relaxed max-w-3xl" style={{ color: mutedTextColor }}>
               Válassz az előre strukturált gyakorlati sablonok közül, hogy azonnal szabványos, könnyen érthető és lépésről lépésre tagolt kivitelezési tartalommal töltsd fel a rendszert!
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 et-admin-grid">
             {PREDEFINED_TEMPLATES.map((tmpl) => (
               <div
                 key={tmpl.id}
-                className="bg-[#141414] border border-[#252525] p-6 rounded-3xl space-y-4 flex flex-col justify-between hover:border-accent/50 transition-all"
+                style={{ borderColor: cardBorder }}
+                className="et-admin-glass et-admin-kpi-card et-dashboard-enter border space-y-4 flex flex-col justify-between"
               >
                 <div className="space-y-3">
-                  <span className="inline-block px-3 py-1 rounded-full text-xs font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                  <span
+                    style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                    className="inline-block px-3 py-1 rounded-full text-xs font-bold border"
+                  >
                     {tmpl.trade}
                   </span>
-                  <h3 className="font-extrabold text-white text-base leading-snug">{tmpl.title}</h3>
-                  <p className="text-xs text-gray-400 leading-relaxed">{tmpl.excerpt}</p>
+                  <h3 className="font-extrabold text-base leading-snug" style={{ color: textColor }}>{tmpl.title}</h3>
+                  <p className="et-admin-muted leading-relaxed" style={{ color: mutedTextColor }}>{tmpl.excerpt}</p>
                 </div>
 
                 <button
+                  type="button"
                   onClick={() => handleOpenCreateModal(tmpl)}
-                  className="w-full py-3 bg-accent text-black font-extrabold text-xs rounded-xl shadow-lg hover:bg-accent-hover transition-all flex items-center justify-center gap-2"
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="et-admin-btn-primary et-focus-ring w-full py-2.5 shadow-md"
                 >
                   <Plus size={16} /> Vázlat Létrehozása Ebből a Sablonból
                 </button>
@@ -731,43 +775,45 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
 
       {/* 7. TAB 4: PAGE SETTINGS (utmutatok category page) */}
       {activeSubTab === 'settings' && (
-        <div className="bg-[#141414] border border-[#252525] p-6 md:p-8 rounded-3xl space-y-6 max-w-4xl">
-          <div className="space-y-1 border-b border-[#222] pb-4">
-            <h2 className="text-xl font-extrabold text-white flex items-center gap-2">
-              <Settings size={20} className="text-accent" /> Kivitelezési Útmutatók Oldal Testreszabása
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border p-6 md:p-8 space-y-6 max-w-4xl">
+          <div style={{ borderColor: cardBorder }} className="space-y-1 border-b pb-4">
+            <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
+              <Settings size={20} style={{ color: badgeTextColor }} /> Kivitelezési Útmutatók Oldal Testreszabása
             </h2>
-            <p className="text-xs text-gray-400">
+            <p className="et-admin-muted" style={{ color: mutedTextColor }}>
               A nyilvános `/category?type=utmutatok` listaoldal címsorának, leírásának és megjelenésének beállításai.
             </p>
           </div>
 
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1.5">Oldal Főcíme</label>
+              <label className="block text-xs font-bold mb-1.5" style={{ color: mutedTextColor }}>Oldal Főcíme</label>
               <input
                 type="text"
                 value={pageSettings.articlesPageTitle}
                 onChange={(e) =>
                   setPageSettings((prev) => ({ ...prev, articlesPageTitle: e.target.value }))
                 }
-                className="w-full bg-[#1e1e1e] border border-[#333] rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input w-full px-4 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1.5">Oldal Leírása</label>
+              <label className="block text-xs font-bold mb-1.5" style={{ color: mutedTextColor }}>Oldal Leírása</label>
               <textarea
                 rows={3}
                 value={pageSettings.articlesPageDescription}
                 onChange={(e) =>
                   setPageSettings((prev) => ({ ...prev, articlesPageDescription: e.target.value }))
                 }
-                className="w-full bg-[#1e1e1e] border border-[#333] rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input w-full px-4 py-2.5 text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1.5">Útmutatók Száma Oldalanként</label>
+              <label className="block text-xs font-bold mb-1.5" style={{ color: mutedTextColor }}>Útmutatók Száma Oldalanként</label>
               <input
                 type="number"
                 min={4}
@@ -776,14 +822,17 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                 onChange={(e) =>
                   setPageSettings((prev) => ({ ...prev, articlesPerPage: Number(e.target.value) || 12 }))
                 }
-                className="w-full max-w-xs bg-[#1e1e1e] border border-[#333] rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+                style={fieldStyle}
+                className="et-admin-input w-full max-w-xs px-4 py-2 text-sm"
               />
             </div>
 
-            <div className="pt-4 border-t border-[#222]">
+            <div style={{ borderColor: cardBorder }} className="pt-4 border-t">
               <button
+                type="button"
                 onClick={handleSavePageSettings}
-                className="px-6 py-3 bg-accent text-black font-extrabold text-xs rounded-xl shadow-lg hover:bg-accent-hover transition-all flex items-center gap-2"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-md"
               >
                 <Save size={16} /> Beállítások Mentése
               </button>
@@ -809,36 +858,46 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       {/* PREVIEW MODAL */}
       {previewArticle && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#181818] border border-[#333] rounded-3xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6 text-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#333] pb-4">
-              <div className="flex items-center gap-2 text-xs text-accent font-bold">
+          <div
+            style={{ borderColor: cardBorder, color: textColor }}
+            className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 md:p-8 space-y-6"
+          >
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
+              <div className="flex items-center gap-2 text-xs font-bold" style={{ color: badgeTextColor }}>
                 <BookOpen size={14} /> Előnézet: {previewArticle.subcategory_name || 'Kivitelezési Útmutató'}
               </div>
               <button
+                type="button"
                 onClick={() => setPreviewArticle(null)}
-                className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-white/10"
+                style={{ color: mutedTextColor }}
+                className="et-focus-ring p-1.5 hover:bg-white/10 rounded-lg cursor-pointer"
               >
                 <XCircle size={20} />
               </button>
             </div>
 
             <div className="space-y-3">
-              <h2 className="text-2xl font-black text-white">{previewArticle.title}</h2>
+              <h2 className="et-admin-heading text-2xl" style={{ color: textColor }}>{previewArticle.title}</h2>
               {previewArticle.excerpt && (
-                <p className="text-sm text-gray-300 leading-relaxed font-medium bg-white/5 p-4 rounded-2xl border border-white/10">
+                <p
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                  className="text-sm leading-relaxed font-medium p-4 rounded-2xl border"
+                >
                   {previewArticle.excerpt}
                 </p>
               )}
             </div>
 
-            <div className="prose prose-invert max-w-none text-xs leading-relaxed">
+            <div className="max-w-none text-xs leading-relaxed" style={{ color: textColor }}>
               <div className="whitespace-pre-wrap">{previewArticle.content}</div>
             </div>
 
-            <div className="pt-4 border-t border-[#333] flex justify-end">
+            <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex justify-end">
               <button
+                type="button"
                 onClick={() => setPreviewArticle(null)}
-                className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring px-5 py-2 border"
               >
                 Bezárás
               </button>

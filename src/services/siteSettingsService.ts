@@ -98,6 +98,137 @@ export function getVisualEffectsCssVars(input?: Partial<VisualEffectsSettings> |
   };
 }
 
+export interface AdminDesignSettings {
+  mutedContrast: number;
+  borderIntensity: number;
+  cardRadius: number;
+  controlRadius: number;
+  modalRadius: number;
+  cardGap: number;
+  cardPadding: number;
+  controlHeight: number;
+  baseFontSize: number;
+  headingFontScale: number;
+  mutedFontScale: number;
+  headingWeight: number;
+  hoverLift: number;
+  focusRingWidth: number;
+  reducedMotion: boolean;
+}
+
+export const DEFAULT_ADMIN_DESIGN: AdminDesignSettings = {
+  mutedContrast: 62,
+  borderIntensity: 100,
+  cardRadius: 16,
+  controlRadius: 12,
+  modalRadius: 24,
+  cardGap: 16,
+  cardPadding: 20,
+  controlHeight: 38,
+  baseFontSize: 14,
+  headingFontScale: 100,
+  mutedFontScale: 100,
+  headingWeight: 800,
+  hoverLift: 100,
+  focusRingWidth: 2,
+  reducedMotion: false,
+};
+
+export const ADMIN_DESIGN_BOUNDS = {
+  mutedContrast: { min: 35, max: 85, step: 1 },
+  borderIntensity: { min: 20, max: 180, step: 5 },
+  cardRadius: { min: 8, max: 28, step: 1 },
+  controlRadius: { min: 6, max: 20, step: 1 },
+  modalRadius: { min: 12, max: 32, step: 1 },
+  cardGap: { min: 8, max: 32, step: 2 },
+  cardPadding: { min: 12, max: 32, step: 2 },
+  controlHeight: { min: 32, max: 52, step: 2 },
+  baseFontSize: { min: 12, max: 17, step: 1 },
+  headingFontScale: { min: 85, max: 135, step: 5 },
+  mutedFontScale: { min: 85, max: 120, step: 5 },
+  headingWeight: { min: 600, max: 900, step: 100 },
+  hoverLift: { min: 0, max: 150, step: 5 },
+  focusRingWidth: { min: 1, max: 4, step: 1 },
+} as const;
+
+export function normalizeAdminDesign(input?: unknown): AdminDesignSettings {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ...DEFAULT_ADMIN_DESIGN };
+  }
+  const raw = input as Partial<Record<keyof AdminDesignSettings, unknown>>;
+  return {
+    mutedContrast: clampEffectNumber(raw.mutedContrast, ADMIN_DESIGN_BOUNDS.mutedContrast.min, ADMIN_DESIGN_BOUNDS.mutedContrast.max, DEFAULT_ADMIN_DESIGN.mutedContrast),
+    borderIntensity: clampEffectNumber(raw.borderIntensity, ADMIN_DESIGN_BOUNDS.borderIntensity.min, ADMIN_DESIGN_BOUNDS.borderIntensity.max, DEFAULT_ADMIN_DESIGN.borderIntensity),
+    cardRadius: clampEffectNumber(raw.cardRadius, ADMIN_DESIGN_BOUNDS.cardRadius.min, ADMIN_DESIGN_BOUNDS.cardRadius.max, DEFAULT_ADMIN_DESIGN.cardRadius),
+    controlRadius: clampEffectNumber(raw.controlRadius, ADMIN_DESIGN_BOUNDS.controlRadius.min, ADMIN_DESIGN_BOUNDS.controlRadius.max, DEFAULT_ADMIN_DESIGN.controlRadius),
+    modalRadius: clampEffectNumber(raw.modalRadius, ADMIN_DESIGN_BOUNDS.modalRadius.min, ADMIN_DESIGN_BOUNDS.modalRadius.max, DEFAULT_ADMIN_DESIGN.modalRadius),
+    cardGap: clampEffectNumber(raw.cardGap, ADMIN_DESIGN_BOUNDS.cardGap.min, ADMIN_DESIGN_BOUNDS.cardGap.max, DEFAULT_ADMIN_DESIGN.cardGap),
+    cardPadding: clampEffectNumber(raw.cardPadding, ADMIN_DESIGN_BOUNDS.cardPadding.min, ADMIN_DESIGN_BOUNDS.cardPadding.max, DEFAULT_ADMIN_DESIGN.cardPadding),
+    controlHeight: clampEffectNumber(raw.controlHeight, ADMIN_DESIGN_BOUNDS.controlHeight.min, ADMIN_DESIGN_BOUNDS.controlHeight.max, DEFAULT_ADMIN_DESIGN.controlHeight),
+    baseFontSize: clampEffectNumber(raw.baseFontSize, ADMIN_DESIGN_BOUNDS.baseFontSize.min, ADMIN_DESIGN_BOUNDS.baseFontSize.max, DEFAULT_ADMIN_DESIGN.baseFontSize),
+    headingFontScale: clampEffectNumber(raw.headingFontScale, ADMIN_DESIGN_BOUNDS.headingFontScale.min, ADMIN_DESIGN_BOUNDS.headingFontScale.max, DEFAULT_ADMIN_DESIGN.headingFontScale),
+    mutedFontScale: clampEffectNumber(raw.mutedFontScale, ADMIN_DESIGN_BOUNDS.mutedFontScale.min, ADMIN_DESIGN_BOUNDS.mutedFontScale.max, DEFAULT_ADMIN_DESIGN.mutedFontScale),
+    headingWeight: clampEffectNumber(raw.headingWeight, ADMIN_DESIGN_BOUNDS.headingWeight.min, ADMIN_DESIGN_BOUNDS.headingWeight.max, DEFAULT_ADMIN_DESIGN.headingWeight),
+    hoverLift: clampEffectNumber(raw.hoverLift, ADMIN_DESIGN_BOUNDS.hoverLift.min, ADMIN_DESIGN_BOUNDS.hoverLift.max, DEFAULT_ADMIN_DESIGN.hoverLift),
+    focusRingWidth: clampEffectNumber(raw.focusRingWidth, ADMIN_DESIGN_BOUNDS.focusRingWidth.min, ADMIN_DESIGN_BOUNDS.focusRingWidth.max, DEFAULT_ADMIN_DESIGN.focusRingWidth),
+    reducedMotion: typeof raw.reducedMotion === 'boolean' ? raw.reducedMotion : DEFAULT_ADMIN_DESIGN.reducedMotion,
+  };
+}
+
+export function getAdminDesignCssVars(input?: Partial<AdminDesignSettings> | null): Record<string, string> {
+  const d = normalizeAdminDesign(input);
+  return {
+    '--et-muted-contrast': `${d.mutedContrast}%`,
+    '--et-border-intensity': (d.borderIntensity / 100).toFixed(2),
+    '--et-radius-card': `${d.cardRadius}px`,
+    '--et-radius-control': `${d.controlRadius}px`,
+    '--et-radius-modal': `${d.modalRadius}px`,
+    '--et-gap-card': `${d.cardGap}px`,
+    '--et-padding-card': `${d.cardPadding}px`,
+    '--et-control-height': `${d.controlHeight}px`,
+    '--et-font-size-base': `${d.baseFontSize}px`,
+    '--et-heading-scale': (d.headingFontScale / 100).toFixed(2),
+    '--et-muted-scale': (d.mutedFontScale / 100).toFixed(2),
+    '--et-font-size-heading': `${(d.baseFontSize * 1.35 * (d.headingFontScale / 100)).toFixed(1)}px`,
+    '--et-font-size-muted': `${(d.baseFontSize * 0.85 * (d.mutedFontScale / 100)).toFixed(1)}px`,
+    '--et-font-weight-heading': String(d.headingWeight),
+    '--et-hover-lift': d.reducedMotion ? '0' : (d.hoverLift / 100).toFixed(2),
+    '--et-focus-ring-width': `${d.focusRingWidth}px`,
+  };
+}
+
+export function getAdminScopeCssVars(settings?: Partial<SiteSettings> | null): Record<string, string> {
+  const adminAccent = settings?.adminAccentColor || '#FFC400';
+  const adminBg = settings?.adminBgColor || '#0A0A0A';
+  const adminCardBg = settings?.adminCardBgColor || '#111111';
+  const adminCardHighlight = settings?.adminCardHighlightColor || '#FFC400';
+  const design = normalizeAdminDesign(settings?.adminDesign);
+  const effectVars = getVisualEffectsCssVars(settings?.visualEffects);
+  const designVars = getAdminDesignCssVars(design);
+
+  if (design.reducedMotion) {
+    effectVars['--et-motion-intensity'] = '0.00';
+    effectVars['--et-motion-fast'] = '0ms';
+    effectVars['--et-motion-base'] = '0ms';
+  }
+
+  return {
+    '--color-admin-accent': adminAccent,
+    '--color-admin-accent-hover': adjustColorBrightness(adminAccent, -15),
+    '--color-admin-accent-light': adjustColorBrightness(adminAccent, 15),
+    '--color-admin-bg': adminBg,
+    '--color-admin-card': adjustColorBrightness(adminBg, 4),
+    '--color-admin-sidebar': adjustColorBrightness(adminBg, 2),
+    '--color-admin-border': adjustColorBrightness(adminBg, 12),
+    '--color-admin-card-bg': adminCardBg,
+    '--color-admin-card-border': adjustColorBrightness(adminCardBg, 12),
+    '--color-admin-card-highlight': adminCardHighlight,
+    '--color-admin-card-highlight-bg': `${adminCardHighlight}1C`,
+    ...effectVars,
+    ...designVars,
+  };
+}
+
 export interface SiteSettings {
   // Branding & Design
   siteTitle: string;
@@ -114,6 +245,8 @@ export interface SiteSettings {
 
   // Centralized Visual Effects (Dashboard / Glassmorphism & Motion)
   visualEffects?: VisualEffectsSettings;
+  // Centralized Admin Design System (Shapes, Spacing, Typography, Interactions)
+  adminDesign?: AdminDesignSettings;
 
   // Customizable Section Texts & Content Styling
   heroMainTitle: string;
@@ -242,6 +375,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   adminCardBgColor: '#2b2e36',
   adminCardHighlightColor: '#EC4899',
   visualEffects: { ...DEFAULT_VISUAL_EFFECTS },
+  adminDesign: { ...DEFAULT_ADMIN_DESIGN },
 
   heroMainTitle: 'Magyarország építőipari tudásbázisa',
   heroSubtitle: 'Szakmai enciklopédia, megbízható útmutatók, kalkulátorok és szerszámkatalógus szakembereknek, tanulóknak és kivitelezőknek egyaránt.',
@@ -428,28 +562,8 @@ export function applySiteSettings(settings: SiteSettings): void {
     document.documentElement.style.setProperty('--color-accent-hover', adjustColorBrightness(accentColor, -15));
     document.documentElement.style.setProperty('--color-accent-light', adjustColorBrightness(accentColor, 15));
 
-    const adminAccent = settings?.adminAccentColor || '#FFC400';
-    const adminBg = settings?.adminBgColor || '#0A0A0A';
-    const adminCardBg = settings?.adminCardBgColor || '#111111';
-    const adminCardHighlight = settings?.adminCardHighlightColor || '#FFC400';
-
-    document.documentElement.style.setProperty('--color-admin-accent', adminAccent);
-    document.documentElement.style.setProperty('--color-admin-accent-hover', adjustColorBrightness(adminAccent, -15));
-    document.documentElement.style.setProperty('--color-admin-accent-light', adjustColorBrightness(adminAccent, 15));
-    document.documentElement.style.setProperty('--color-admin-bg', adminBg);
-    document.documentElement.style.setProperty('--color-admin-card', adjustColorBrightness(adminBg, 4));
-    document.documentElement.style.setProperty('--color-admin-sidebar', adjustColorBrightness(adminBg, 2));
-    document.documentElement.style.setProperty('--color-admin-border', adjustColorBrightness(adminBg, 12));
-
-    document.documentElement.style.setProperty('--color-admin-card-bg', adminCardBg);
-    document.documentElement.style.setProperty('--color-admin-card-border', adjustColorBrightness(adminCardBg, 12));
-    document.documentElement.style.setProperty('--color-admin-card-highlight', adminCardHighlight);
-    document.documentElement.style.setProperty('--color-admin-card-highlight-bg', `${adminCardHighlight}1C`);
-
-    const effectVars = getVisualEffectsCssVars(settings?.visualEffects);
-    for (const [varName, varValue] of Object.entries(effectVars)) {
-      document.documentElement.style.setProperty(varName, varValue);
-    }
+    // Admin CSS variables (--color-admin-*, --et-*) are scoped to AdminLayout ([data-et-admin-scope="true"])
+    // so they never leak into Editor, Partner, Teacher, School, or Student portals.
 
     const activeHash = typeof window !== 'undefined' ? window.location.hash.replace(/^#\/?/, '') : '';
     if (settings?.siteTitle && (!activeHash || activeHash === 'home')) {
@@ -571,6 +685,7 @@ export function getSiteSettings(): SiteSettings {
     if (typeof window !== 'undefined' && window.__GLOBAL_SITE_SETTINGS__) {
       window.__GLOBAL_SITE_SETTINGS__.logoUrl = sanitizeLogoUrl(window.__GLOBAL_SITE_SETTINGS__.logoUrl);
       window.__GLOBAL_SITE_SETTINGS__.visualEffects = normalizeVisualEffects(window.__GLOBAL_SITE_SETTINGS__.visualEffects);
+      window.__GLOBAL_SITE_SETTINGS__.adminDesign = normalizeAdminDesign(window.__GLOBAL_SITE_SETTINGS__.adminDesign);
       return window.__GLOBAL_SITE_SETTINGS__;
     }
 
@@ -587,6 +702,7 @@ export function getSiteSettings(): SiteSettings {
           ...(init.enabledNavItems || {}),
         },
         visualEffects: normalizeVisualEffects(init.visualEffects),
+        adminDesign: normalizeAdminDesign(init.adminDesign),
       };
       window.__GLOBAL_SITE_SETTINGS__ = settings;
       applySiteSettings(settings);
@@ -608,6 +724,7 @@ export function getSiteSettings(): SiteSettings {
           ...(parsed.enabledNavItems || {}),
         },
         visualEffects: normalizeVisualEffects(parsed.visualEffects),
+        adminDesign: normalizeAdminDesign(parsed.adminDesign),
       };
       if (typeof window !== 'undefined') {
         window.__GLOBAL_SITE_SETTINGS__ = settings;
@@ -634,6 +751,7 @@ export async function saveSiteSettings(settings: SiteSettings): Promise<void> {
     const updatedSettings: SiteSettings = {
       ...settings,
       visualEffects: normalizeVisualEffects(settings.visualEffects),
+      adminDesign: normalizeAdminDesign(settings.adminDesign),
       iconsUpdatedAt: Date.now(),
     };
     if (typeof window !== 'undefined') {
@@ -706,6 +824,7 @@ export async function fetchSiteSettingsFromCloud(): Promise<SiteSettings | null>
               ...(parsed.enabledNavItems || {}),
             },
             visualEffects: normalizeVisualEffects(parsed.visualEffects),
+            adminDesign: normalizeAdminDesign(parsed.adminDesign),
           };
 
           if (typeof window !== 'undefined') {

@@ -6,7 +6,8 @@ import {
   type ArticleSettings,
 } from '../services/articleSettingsService';
 import { useToast } from './ToastProvider';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 
 interface ArticleSettingsModalProps {
   isOpen: boolean;
@@ -15,11 +16,18 @@ interface ArticleSettingsModalProps {
 
 export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSettingsModalProps) {
   const toast = useToast();
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const [form, setForm] = useState<ArticleSettings>(() => getArticleSettings());
   const [saving, setSaving] = useState(false);
@@ -51,20 +59,15 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
     }
   }
 
-  const sectionBg = adjustColorBrightness(cardBg, 3);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
-
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const fieldClass = 'w-full border rounded-lg px-3 py-2 text-sm placeholder-gray-500 focus:outline-none transition-colors';
+  const fieldClass = 'et-admin-input w-full px-3 py-2 text-sm';
   const labelClass = 'block text-xs font-bold mb-1.5 uppercase tracking-wide';
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   return (
@@ -73,8 +76,8 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
       onClick={() => !saving && onClose()}
     >
       <div
-        style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-        className="border rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl"
+        style={{ borderColor: cardBorder, color: textColor }}
+        className="et-admin-glass et-admin-modal border w-full max-w-2xl max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -83,10 +86,10 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
           className="flex items-center justify-between px-6 py-4 border-b sticky top-0 z-10"
         >
           <div className="flex items-center gap-2">
-            <Settings style={{ color: cardHighlight }} size={20} />
+            <Settings style={{ color: badgeTextColor }} size={20} />
             <h2 style={{ color: textColor }} className="text-base font-black">Tudástár – Cikkek és szűrők beállításai</h2>
           </div>
-          <button onClick={onClose} disabled={saving} className="text-gray-400 hover:text-white disabled:opacity-40 cursor-pointer">
+          <button type="button" onClick={onClose} disabled={saving} style={{ color: mutedTextColor }} className="et-focus-ring p-1 rounded-lg hover:bg-white/10 disabled:opacity-40 cursor-pointer">
             <X size={18} />
           </button>
         </div>
@@ -95,8 +98,8 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
         <form onSubmit={handleSave} className="px-6 py-5 space-y-6">
           
           {/* Page Titles */}
-          <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4 shadow-sm">
-            <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4">
+            <h3 style={{ color: badgeTextColor }} className="text-xs font-black uppercase tracking-wider">
               1. Nyilvános Oldal Fejléc &amp; SEO Szövegek
             </h3>
             
@@ -125,8 +128,8 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
           </div>
 
           {/* Grid Layout & Pagination */}
-          <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4 shadow-sm">
-            <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4">
+            <h3 style={{ color: badgeTextColor }} className="text-xs font-black uppercase tracking-wider">
               2. Megjelenítés &amp; Rács Elrendezés
             </h3>
 
@@ -190,8 +193,8 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
           </div>
 
           {/* Section Visibility & Toggles */}
-          <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4 shadow-sm">
-            <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="p-4 border rounded-xl space-y-4">
+            <h3 style={{ color: badgeTextColor }} className="text-xs font-black uppercase tracking-wider">
               3. Blokkok &amp; Statisztikák Megjelenítése
             </h3>
 
@@ -278,15 +281,16 @@ export default function ArticleSettingsModal({ isOpen, onClose }: ArticleSetting
                 type="button"
                 onClick={onClose}
                 disabled={saving}
-                className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-gray-200 disabled:opacity-40 transition-colors cursor-pointer"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
               >
                 Mégse
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-black rounded-xl hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition-colors shadow-md cursor-pointer"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-5 py-2 shadow-md"
               >
                 <Save size={14} /> {saving ? 'Mentés...' : 'Beállítások Mentése'}
               </button>

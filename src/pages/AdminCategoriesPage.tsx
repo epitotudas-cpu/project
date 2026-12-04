@@ -28,7 +28,10 @@ import type { Category } from '../lib/supabase';
 import { listCategories, countArticlesForCategories } from '../services/categoryService';
 import { useToast } from '../components/ToastProvider';
 import EditCategoryModal from '../components/EditCategoryModal';
-import { useSiteSettings, adjustColorBrightness } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import DeleteCategoryModal from '../components/DeleteCategoryModal';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
@@ -169,15 +172,22 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
     closeEditor();
   }
 
-  const siteSettings = useSiteSettings();
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const inputBg = adjustColorBrightness(cardBg, -4);
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    innerCardBg,
+    skeletonBg,
+    textColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
 
   if (!canViewCategory) {
     return (
-      <div className="p-8">
+      <div className="p-4 md:p-6">
         <div className="p-6 bg-red-500/10 border border-red-500/20 rounded-2xl flex items-center gap-3">
           <AlertCircle size={20} className="text-red-400 flex-shrink-0" />
           <p className="text-red-300 text-sm font-semibold">
@@ -189,65 +199,77 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
   }
 
   return (
-    <div className="p-8">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-black text-white">Kategóriák Készlete &amp; Szerkesztés</h1>
-          <p className="text-sm text-gray-500 mt-1">{categories.length} kategória kezelése és testreszabása</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {canCreateCategory && (
-            <button
-              onClick={openCreate}
-              style={{ backgroundColor: cardHighlight, color: '#000000' }}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-black rounded-xl hover:opacity-90 transition-all shadow-lg cursor-pointer"
-            >
-              <Plus size={16} /> Új kategória
-            </button>
-          )}
-          {!loading && (
-            <button
-              onClick={loadCategories}
-              style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-              className="inline-flex items-center gap-2 px-3 py-2 border text-gray-300 text-sm font-bold rounded-xl hover:text-white transition-colors"
-            >
-              <RefreshCw size={14} /> Frissítés
-            </button>
-          )}
-        </div>
-      </div>
+    <div className="space-y-6" style={{ color: textColor }}>
+      <AdminPageHeader
+        title="Kategóriák Készlete & Szerkesztés"
+        description={`${categories.length} kategória kezelése és testreszabása`}
+        icon={<FolderTree size={22} />}
+        badge={`${categories.length} kategória`}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          <>
+            {canCreateCategory && (
+              <button
+                type="button"
+                onClick={openCreate}
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
+              >
+                <Plus size={16} /> Új kategória
+              </button>
+            )}
+            {!loading && (
+              <button
+                type="button"
+                onClick={loadCategories}
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-3.5 py-2"
+              >
+                <RefreshCw size={14} /> Frissítés
+              </button>
+            )}
+          </>
+        }
+      />
 
       {error && (
-        <div className="mt-6 p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3">
+        <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3">
           <AlertCircle size={18} className="text-red-400 flex-shrink-0" />
           <p className="text-red-400 text-sm flex-1">{error}</p>
-          <button onClick={loadCategories} className="text-red-400 text-sm font-bold hover:text-red-300">
+          <button type="button" onClick={loadCategories} className="et-focus-ring text-red-400 text-sm font-bold hover:text-red-300 cursor-pointer">
             Újrapróbálás
           </button>
         </div>
       )}
 
-      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 et-admin-grid">
         {loading &&
           Array.from({ length: 6 }).map((_, i) => (
             <div
               key={i}
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="border rounded-2xl p-5 overflow-hidden"
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass border p-5 overflow-hidden"
             >
-              <div className="h-32 bg-white/5 rounded-xl animate-pulse" />
-              <div className="h-5 w-32 bg-white/5 rounded animate-pulse mt-4" />
-              <div className="h-4 w-full bg-white/5 rounded animate-pulse mt-2" />
+              <div style={{ backgroundColor: skeletonBg }} className="h-32 rounded-xl animate-pulse" />
+              <div style={{ backgroundColor: skeletonBg }} className="h-5 w-32 rounded animate-pulse mt-4" />
+              <div style={{ backgroundColor: skeletonBg }} className="h-4 w-full rounded animate-pulse mt-2" />
             </div>
           ))}
 
         {!loading && categories.length === 0 && (
-          <div
-            style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-            className="col-span-full border rounded-2xl p-16 text-center"
-          >
-            <FolderTree size={36} className="mx-auto text-gray-700 mb-3" />
-            <p className="text-gray-500 text-sm font-medium">Még nincs kategória rögzítve.</p>
+          <div className="col-span-full">
+            <AdminEmptyState
+              icon={<FolderTree size={28} />}
+              title="Még nincs kategória rögzítve"
+              description="Hozz létre egy új kategóriát a tartalmak rendszerezéséhez."
+              cardBorder={cardBorder}
+              cardHighlight={cardHighlight}
+              textColor={textColor}
+              mutedTextColor={mutedTextColor}
+            />
           </div>
         )}
 
@@ -260,11 +282,11 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
               <div
                 key={c.id}
                 id={`admin-category-${c.id}`}
-                style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-                className="border rounded-2xl overflow-hidden hover:border-gray-500 transition-all flex flex-col group shadow-lg"
+                style={{ borderColor: cardBorder, color: textColor }}
+                className="et-admin-glass et-admin-kpi-card et-dashboard-enter border overflow-hidden flex flex-col group !p-0"
               >
                 {/* Fejléc / Borítókép */}
-                <div className="h-36 relative bg-[#0D0D0D] overflow-hidden flex items-center justify-center">
+                <div style={{ backgroundColor: headerBg }} className="h-36 relative overflow-hidden flex items-center justify-center">
                   {c.image_url ? (
                     <img
                       src={c.image_url}
@@ -282,11 +304,11 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
                       className="w-full h-full flex items-center justify-center opacity-20"
                       style={{ backgroundColor: categoryColor }}
                     >
-                      <IconComp size={64} className="text-white" />
+                      <IconComp size={64} style={{ color: textColor }} />
                     </div>
                   )}
 
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#111] via-black/30 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
 
                   {/* Ikon jelvény a borítóképen */}
                   <div
@@ -303,11 +325,14 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
                   {/* Jelvények jobb felül */}
                   <div className="absolute top-3 right-3 flex items-center gap-1.5">
                     {c.featured && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black bg-[#FFC400]/90 text-black shadow-md">
-                        <Star size={11} className="fill-black" /> Kiemelt
+                      <span
+                        style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-black shadow-md"
+                      >
+                        <Star size={11} className="fill-current" /> Kiemelt
                       </span>
                     )}
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black bg-black/80 text-gray-300 border border-white/10 backdrop-blur">
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-black bg-black/75 text-white border border-white/15 backdrop-blur">
                       {c.articleCount} cikk
                     </span>
                   </div>
@@ -317,22 +342,25 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
                 <div className="p-5 flex-1 flex flex-col justify-between space-y-3">
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-black text-white line-clamp-1 group-hover:text-[#FFC400] transition-colors">
+                      <h3 className="text-base font-black line-clamp-1 transition-colors" style={{ color: textColor }}>
                         {c.name}
                       </h3>
                       {c.sort_order && (
-                        <span className="text-[10px] font-mono text-gray-500 px-1.5 py-0.5 border border-[#1E1E1E] rounded">
+                        <span
+                          style={{ color: mutedTextColor, borderColor: cardBorder, backgroundColor: innerCardBg }}
+                          className="text-[10px] font-mono px-1.5 py-0.5 border rounded"
+                        >
                           #{c.sort_order}
                         </span>
                       )}
                     </div>
-                    <p className="text-gray-500 text-xs font-mono mt-0.5">/{c.slug}</p>
-                    <p className="text-gray-400 text-xs mt-2.5 line-clamp-2 leading-relaxed">
+                    <p className="text-xs font-mono mt-0.5" style={{ color: mutedTextColor }}>/{c.slug}</p>
+                    <p className="et-admin-muted mt-2.5 line-clamp-2 leading-relaxed" style={{ color: mutedTextColor }}>
                       {c.description || '— Nincs leírás megadva —'}
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-[#1E1E1E] flex items-center justify-between">
+                  <div style={{ borderColor: cardBorder }} className="pt-3 border-t flex items-center justify-between">
                     <span
                       className="inline-block w-3 h-3 rounded-full border border-white/20"
                       style={{ backgroundColor: categoryColor }}
@@ -342,16 +370,19 @@ export default function AdminCategoriesPage({ initialSearchQuery, readOnly = fal
                     <div className="flex items-center gap-2">
                       {canEditCategory && (
                         <button
+                          type="button"
                           onClick={() => openEdit(c)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-gray-300 border border-[#1E1E1E] rounded-xl hover:bg-[#FFC400] hover:text-black hover:border-[#FFC400] transition-all"
+                          style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}40`, color: badgeTextColor }}
+                          className="et-admin-btn-secondary et-focus-ring border px-3 py-1.5"
                         >
                           <Pencil size={13} /> Szerkesztés
                         </button>
                       )}
                       {canDeleteCategory && (
                         <button
+                          type="button"
                           onClick={() => handleDelete(c)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-400 border border-red-500/20 bg-red-500/10 rounded-xl hover:bg-red-500 hover:text-white transition-all"
+                          className="et-admin-btn-danger et-focus-ring px-3 py-1.5"
                           title="Kategória törlése"
                         >
                           <Trash2 size={13} /> Törlés

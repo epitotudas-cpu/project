@@ -50,7 +50,10 @@ import { useToast } from '../components/ToastProvider';
 import EditArticleModal from '../components/EditArticleModal';
 import EditCategoryModal from '../components/EditCategoryModal';
 import DeleteCategoryModal from '../components/DeleteCategoryModal';
-import { useSiteSettings, adjustColorBrightness } from '../services/siteSettingsService';
+import { getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from '../components/admin/adminTheme';
+import AdminPageHeader from '../components/admin/AdminPageHeader';
+import AdminEmptyState from '../components/admin/AdminEmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
 
@@ -86,7 +89,24 @@ interface AdminArticlesPageProps {
 export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }: AdminArticlesPageProps = {}) {
   const toast = useToast();
   const { profile } = useAuth();
-  const siteSettings = useSiteSettings();
+  const {
+    cardHighlight,
+    cardBorder,
+    headerBg,
+    inputBg,
+    innerCardBg,
+    textColor,
+    inputTextColor,
+    mutedTextColor,
+    badgeTextColor,
+    badgeBgColor,
+  } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
+  const fieldStyle: React.CSSProperties = {
+    backgroundColor: inputBg,
+    borderColor: cardBorder,
+    color: inputTextColor,
+  };
   const canCreateArticle = hasModuleActionPermission(profile?.role, 'articles', 'create');
   const canEditArticle = hasModuleActionPermission(profile?.role, 'articles', 'edit');
   const canPublishArticle = hasModuleActionPermission(profile?.role, 'articles', 'publish');
@@ -137,12 +157,6 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   const [selectedRecArticleId, setSelectedRecArticleId] = useState<string>('');
   const [pinnedRecIds, setPinnedRecIds] = useState<string[]>([]);
   const [excludedRecIds, setExcludedRecIds] = useState<string[]>([]);
-
-  // Theme style calculation matching AdminSettingsPage
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
 
   const canManageArticle = (art: Article): boolean => {
     if (profile?.role === 'admin') return true;
@@ -386,45 +400,30 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   const isListTab = subTab.startsWith('list-');
 
   return (
-    <div className="space-y-6 text-white pb-20">
+    <div className="space-y-6 pb-20" style={{ color: textColor }}>
       {/* HUB TOP BANNER */}
-      <div
-        style={{ backgroundColor: headerBg, borderColor: cardBorder }}
-        className="p-6 border rounded-2xl shadow-xl space-y-4"
-      >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div
-              style={{ backgroundColor: `${cardHighlight}20`, color: cardHighlight, borderColor: `${cardHighlight}40` }}
-              className="p-3 border rounded-xl"
+      <AdminPageHeader
+        title="Cikkek Kezelése Központ"
+        description="Áttekinthető, elkülönített kezelőközpont a Hírek és Újdonságok független szerkesztéséhez."
+        icon={<FileText size={22} />}
+        badge="Szakmai Adminisztráció"
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
+        actions={
+          subTab !== 'overview' ? (
+            <button
+              type="button"
+              onClick={() => setSubTab('overview')}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
             >
-              <FileText size={28} />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white flex items-center gap-3">
-                <span>Cikkek Kezelése Központ</span>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-400/10 text-amber-400 border border-amber-400/20 font-bold">
-                  Szakmai Adminisztráció
-                </span>
-              </h1>
-              <p className="text-xs text-gray-400 mt-1">
-                Áttekinthető, elkülönített kezelőközpont a Hírek és Újdonságok független szerkesztéséhez.
-              </p>
-            </div>
-          </div>
-
-          {subTab !== 'overview' && (
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setSubTab('overview')}
-                className="flex items-center gap-2 px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-200 text-xs font-bold rounded-xl transition-colors border border-gray-700"
-              >
-                <ArrowLeft size={16} /> Vissza a Kezdőlapra
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+              <ArrowLeft size={16} /> Vissza a Kezdőlapra
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* ---------------------------------------------------------------------- */}
       {/* SUBTAB 0: OVERVIEW HUB (CSEMPÉS KEZDŐLAP 3 NAGY KEZELŐCSEMPÉVEL) */}
@@ -433,21 +432,21 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
         <div className="space-y-8">
           {/* SECTION HEADER */}
           <div>
-            <h2 className="text-lg font-black text-white flex items-center gap-2">
+            <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
               <span>Fő Kezelőmodulok</span>
-              <span className="text-xs text-gray-400 font-normal">(Válassz egy típust a belépéshez)</span>
+              <span className="et-admin-muted font-normal" style={{ color: mutedTextColor }}>(Válassz egy típust a belépéshez)</span>
             </h2>
-            <p className="text-xs text-gray-400 mt-1">
+            <p className="et-admin-muted mt-1" style={{ color: mutedTextColor }}>
               Kattints a kártyákra vagy a gyorsgombokra az adott cikk-típus elkülönített kezeléséhez.
             </p>
           </div>
 
           {/* 2 LARGE MAIN TYPE TILES */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 et-admin-grid">
             {/* TILE 1: HÍREK KEZELÉSE */}
             <div
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="group p-6 border rounded-2xl hover:border-amber-400/60 transition-all duration-200 hover:shadow-2xl hover:shadow-amber-400/5 flex flex-col justify-between space-y-5"
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group border flex flex-col justify-between space-y-5"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -460,47 +459,50 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </div>
 
                 <div>
-                  <h3 className="text-xl font-black text-white group-hover:text-amber-400 transition-colors">
+                  <h3 className="text-xl font-black transition-colors" style={{ color: textColor }}>
                     Hírek Kezelése
                   </h3>
-                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                  <p className="et-admin-muted mt-1 leading-relaxed" style={{ color: mutedTextColor }}>
                     Legfrissebb iparági hírek, piaci elemzések, jogszabályi változások és ágazati bejelentések.
                   </p>
                 </div>
 
                 {/* COUNTS COUNTER BADGES */}
-                <div className="grid grid-cols-3 gap-2 p-3 bg-black/40 border border-gray-800 rounded-xl text-center">
+                <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-3 gap-2 p-3 border rounded-xl text-center">
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Összes</div>
-                    <div className="text-base font-black text-white">{hirekTotal} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Összes</div>
+                    <div className="text-base font-black" style={{ color: textColor }}>{hirekTotal} db</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Publikált</div>
-                    <div className="text-base font-black text-green-400">{hirekPublished} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Publikált</div>
+                    <div className="text-base font-black text-emerald-400">{hirekPublished} db</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Piszkozat</div>
-                    <div className="text-base font-black text-amber-400">{hirekDraft} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Piszkozat</div>
+                    <div className="text-base font-black" style={{ color: badgeTextColor }}>{hirekDraft} db</div>
                   </div>
                 </div>
               </div>
 
               {/* CARD ACTIONS */}
-              <div className="pt-4 border-t border-gray-800/80 flex items-center gap-2">
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setLockedArticleTypeForModal('hirek');
                     setEditingArticle(null);
                     setEditorOpen(true);
                   }}
-                  className="flex-1 px-3 py-2 bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5"
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                  className="et-admin-btn-secondary et-focus-ring flex-1 px-3 py-2 border"
                 >
                   <Plus size={14} /> Új Hír
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSubTab('list-hirek')}
-                  style={{ backgroundColor: cardHighlight }}
-                  className="px-4 py-2 text-black font-extrabold text-xs rounded-xl shadow-lg hover:brightness-110 transition-all flex items-center gap-1"
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
                 >
                   Kezelés &rarr;
                 </button>
@@ -509,8 +511,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
             {/* TILE 2: ÚJDONSÁGOK KEZELÉSE */}
             <div
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="group p-6 border rounded-2xl hover:border-amber-400/60 transition-all duration-200 hover:shadow-2xl hover:shadow-amber-400/5 flex flex-col justify-between space-y-5"
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group border flex flex-col justify-between space-y-5"
             >
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
@@ -523,47 +525,50 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </div>
 
                 <div>
-                  <h3 className="text-xl font-black text-white group-hover:text-amber-400 transition-colors">
+                  <h3 className="text-xl font-black transition-colors" style={{ color: textColor }}>
                     Újdonságok Kezelése
                   </h3>
-                  <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                  <p className="et-admin-muted mt-1 leading-relaxed" style={{ color: mutedTextColor }}>
                     Új technológiák, innovatív építőanyagok, modern szerszámok és prémium termékek bemutatói.
                   </p>
                 </div>
 
                 {/* COUNTS COUNTER BADGES */}
-                <div className="grid grid-cols-3 gap-2 p-3 bg-black/40 border border-gray-800 rounded-xl text-center">
+                <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-3 gap-2 p-3 border rounded-xl text-center">
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Összes</div>
-                    <div className="text-base font-black text-white">{ujdonsagTotal} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Összes</div>
+                    <div className="text-base font-black" style={{ color: textColor }}>{ujdonsagTotal} db</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Publikált</div>
-                    <div className="text-base font-black text-green-400">{ujdonsagPublished} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Publikált</div>
+                    <div className="text-base font-black text-emerald-400">{ujdonsagPublished} db</div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-gray-400 font-bold uppercase">Piszkozat</div>
-                    <div className="text-base font-black text-amber-400">{ujdonsagDraft} db</div>
+                    <div className="text-[10px] font-bold uppercase" style={{ color: mutedTextColor }}>Piszkozat</div>
+                    <div className="text-base font-black" style={{ color: badgeTextColor }}>{ujdonsagDraft} db</div>
                   </div>
                 </div>
               </div>
 
               {/* CARD ACTIONS */}
-              <div className="pt-4 border-t border-gray-800/80 flex items-center gap-2">
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center gap-2">
                 <button
+                  type="button"
                   onClick={() => {
                     setLockedArticleTypeForModal('ujdonsagok');
                     setEditingArticle(null);
                     setEditorOpen(true);
                   }}
-                  className="flex-1 px-3 py-2 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-xs font-extrabold rounded-xl transition-all flex items-center justify-center gap-1.5"
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                  className="et-admin-btn-secondary et-focus-ring flex-1 px-3 py-2 border"
                 >
                   <Plus size={14} /> Új Újdonság
                 </button>
                 <button
+                  type="button"
                   onClick={() => setSubTab('list-ujdonsagok')}
-                  style={{ backgroundColor: cardHighlight }}
-                  className="px-4 py-2 text-black font-extrabold text-xs rounded-xl shadow-lg hover:brightness-110 transition-all flex items-center gap-1"
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
                 >
                   Kezelés &rarr;
                 </button>
@@ -572,74 +577,80 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           </div>
 
           {/* SECONDARY TILES: ÖSSZES CIKK, ÚTMUTATÓK ÖNÁLLÓ MENU & EGYÉB MODULOK */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-gray-800">
+          <div style={{ borderColor: cardBorder }} className="grid grid-cols-1 md:grid-cols-3 et-admin-grid pt-4 border-t">
             {/* KIVITELEZÉSI ÚTMUTATÓK DEDICATED MENU LINK */}
             {canViewGuides && (
               <div
                 onClick={() => onNavigateView?.('utmutatok')}
-                style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-                className="group cursor-pointer p-5 border rounded-2xl hover:border-emerald-400/50 transition-all flex items-center justify-between"
+                style={{ borderColor: cardBorder }}
+                className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
               >
                 <div className="flex items-center gap-4">
                   <div className="p-3 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl">
                     <BookOpen size={24} />
                   </div>
                   <div>
-                    <h4 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">
+                    <h4 className="text-base font-bold transition-colors flex items-center gap-2 flex-wrap" style={{ color: textColor }}>
                       <span>Kivitelezési Útmutatók</span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">Új önálló menü</span>
                     </h4>
-                    <p className="text-xs text-gray-400 mt-0.5">
+                    <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                       Ugrás a különálló Kivitelezési Útmutatók kezelőfelületére.
                     </p>
                   </div>
                 </div>
-                <ChevronRight size={20} className="text-gray-500 group-hover:text-emerald-400 group-hover:translate-x-1 transition-all shrink-0" />
+                <ChevronRight size={20} style={{ color: mutedTextColor }} className="group-hover:translate-x-1 transition-all shrink-0" />
               </div>
             )}
             {/* ÖSSZES CIKK SECONDARY CARD */}
             <div
               onClick={() => setSubTab('list-all')}
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="group cursor-pointer p-5 border rounded-2xl hover:border-amber-400/50 transition-all flex items-center justify-between"
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
             >
               <div className="flex items-center gap-4">
-                <div className="p-3 bg-amber-400/10 text-amber-400 border border-amber-400/20 rounded-xl">
+                <div
+                  style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                  className="p-3 border rounded-xl"
+                >
                   <Layers size={24} />
                 </div>
                 <div>
-                  <h4 className="text-base font-bold text-white group-hover:text-amber-400 transition-colors">
+                  <h4 className="text-base font-bold transition-colors" style={{ color: textColor }}>
                     Összes Cikk Együttes Áttekintése ({totalCount} db)
                   </h4>
-                  <p className="text-xs text-gray-400 mt-0.5">
+                  <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                     Másodlagos nézet: az összes cikk keresése, szűrése és tömeges ellenőrzése.
                   </p>
                 </div>
               </div>
-              <ChevronRight size={20} className="text-gray-500 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
+              <ChevronRight size={20} style={{ color: mutedTextColor }} className="group-hover:translate-x-1 transition-all shrink-0" />
             </div>
 
             {/* CIKK KATEGÓRIÁK CARD */}
             {canViewCategories && (
             <div
               onClick={() => setSubTab('categories')}
-              style={{ backgroundColor: cardBg, borderColor: cardBorder }}
-              className="group cursor-pointer p-5 border rounded-2xl hover:border-amber-400/50 transition-all flex items-center justify-between"
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
             >
               <div className="flex items-center gap-4">
-                <div className="p-3 bg-gray-800 text-gray-300 border border-gray-700 rounded-xl">
+                <div
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                  className="p-3 border rounded-xl"
+                >
                   <FolderTree size={24} />
                 </div>
                 <div>
-                  <h4 className="text-base font-bold text-white group-hover:text-amber-400 transition-colors">
+                  <h4 className="text-base font-bold transition-colors" style={{ color: textColor }}>
                     Cikk Kategóriák Kezelése ({categories.length} kategória)
                   </h4>
-                  <p className="text-xs text-gray-400 mt-0.5">
+                  <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                     Kategóriák nevei, leírásai, színei és törlési áthelyezési szabályai.
                   </p>
                 </div>
               </div>
-              <ChevronRight size={20} className="text-gray-500 group-hover:text-amber-400 group-hover:translate-x-1 transition-all shrink-0" />
+              <ChevronRight size={20} style={{ color: mutedTextColor }} className="group-hover:translate-x-1 transition-all shrink-0" />
             </div>
             )}
           </div>
@@ -650,37 +661,49 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* SUBTABS 1: HÍREK, ÚJDONSÁGOK, ÚTMUTATÓK ÉS ÖSSZES CIKK DEDIKÁLT NÉZETEI */}
       {/* ---------------------------------------------------------------------- */}
       {isListTab && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-6 border rounded-2xl space-y-6">
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-5 md:p-6 border space-y-6">
           {/* TOP ARTICLE SUB-HUB NAV TABS */}
-          <div className="flex flex-wrap items-center gap-2 p-1.5 bg-black/40 border border-gray-800 rounded-xl">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex flex-wrap items-center gap-2 p-1.5 border rounded-xl">
             <button
+              type="button"
               onClick={() => setSubTab('list-hirek')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all ${
+              style={
                 subTab === 'list-hirek'
-                  ? 'bg-amber-400 text-black shadow-md'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { color: mutedTextColor }
+              }
+              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+                subTab === 'list-hirek' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
               <Newspaper size={16} /> 1. Hírek Kezelése ({hirekTotal} db)
             </button>
 
             <button
+              type="button"
               onClick={() => setSubTab('list-ujdonsagok')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all ${
+              style={
                 subTab === 'list-ujdonsagok'
-                  ? 'bg-amber-400 text-black shadow-md'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { color: mutedTextColor }
+              }
+              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+                subTab === 'list-ujdonsagok' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
               <Sparkles size={16} /> 2. Újdonságok Kezelése ({ujdonsagTotal} db)
             </button>
 
             <button
+              type="button"
               onClick={() => setSubTab('list-all')}
-              className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold rounded-lg transition-all ${
+              style={
                 subTab === 'list-all'
-                  ? 'bg-amber-400 text-black shadow-md'
-                  : 'text-gray-400 hover:text-white hover:bg-gray-800'
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { color: mutedTextColor }
+              }
+              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+                subTab === 'list-all' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
               <Layers size={16} /> Összes Cikk ({totalCount} db)
@@ -688,35 +711,38 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           </div>
 
           {/* SUB-PAGE HEADER BAR */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 bg-black/40 border border-gray-800 rounded-xl">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 border rounded-xl">
             <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <h2 className="text-base font-bold flex items-center gap-2" style={{ color: textColor }}>
                 {subTab === 'list-hirek' && <>📰 Hírek Kezelése</>}
                 {subTab === 'list-ujdonsagok' && <>✨ Újdonságok Kezelése</>}
                 {subTab === 'list-all' && <>📂 Összes Cikk Kezelése</>}
               </h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                 {subTab === 'list-hirek' && 'Kizárólag a Hírek típusú cikkek listája, kategórián belüli sorrendezése és egyedi oldalbeállításai.'}
                 {subTab === 'list-ujdonsagok' && 'Kizárólag az Újdonságok típusú cikkek listája, kategórián belüli sorrendezése és egyedi oldalbeállításai.'}
                 {subTab === 'list-all' && 'Az ÉpítőTudás teljes cikkbázisának áttekintése keresővel és szűrőkkel.'}
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 flex-wrap">
               {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && (
                 <button
+                  type="button"
                   onClick={() =>
                     handleOpenTypeSettingsModal(
                       subTab === 'list-hirek' ? 'hirek' : 'ujdonsagok'
                     )
                   }
-                  className="flex items-center gap-2 px-3.5 py-2 bg-gray-800 hover:bg-gray-700 text-amber-400 text-xs font-bold rounded-xl border border-gray-700 transition-colors cursor-pointer"
+                  style={{ backgroundColor: inputBg, borderColor: cardBorder, color: badgeTextColor }}
+                  className="et-admin-btn-secondary et-focus-ring px-3.5 py-2 border"
                 >
                   <Settings size={15} /> Oldal Beállításai
                 </button>
               )}
 
               <button
+                type="button"
                 onClick={() => {
                   if (subTab === 'list-hirek') setLockedArticleTypeForModal('hirek');
                   else if (subTab === 'list-ujdonsagok') setLockedArticleTypeForModal('ujdonsagok');
@@ -725,8 +751,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   setEditingArticle(null);
                   setEditorOpen(true);
                 }}
-                style={{ backgroundColor: cardHighlight }}
-                className="flex items-center gap-2 px-4 py-2 text-black font-extrabold text-xs rounded-xl shadow-lg hover:brightness-110 transition-all cursor-pointer"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
               >
                 <Plus size={16} />
                 {subTab === 'list-hirek' && 'Új Hír Létrehozása'}
@@ -737,10 +763,10 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           </div>
 
           {/* FILTER & SORT TOOLBAR */}
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-3 p-4 bg-black/40 border border-gray-800 rounded-xl">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-1 md:grid-cols-6 gap-3 p-4 border rounded-xl">
             {/* Search */}
             <div className="md:col-span-2 relative">
-              <Search size={16} className="absolute left-3 top-3 text-gray-400" />
+              <Search size={16} style={{ color: mutedTextColor }} className="absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder={
@@ -752,7 +778,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 }
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-400"
+                style={fieldStyle}
+                className="et-admin-input w-full pl-9 pr-3 py-2 text-xs"
               />
             </div>
 
@@ -761,7 +788,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                style={fieldStyle}
+                className="et-admin-input w-full px-3 py-2 text-xs"
               >
                 <option value="all">Minden Kategória</option>
                 {categories.map((c) => (
@@ -777,7 +805,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                style={fieldStyle}
+                className="et-admin-input w-full px-3 py-2 text-xs"
               >
                 <option value="all">Minden Státusz</option>
                 <option value="draft">Piszkozat</option>
@@ -795,7 +824,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <select
                 value={authorFilter}
                 onChange={(e) => setAuthorFilter(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                style={fieldStyle}
+                className="et-admin-input w-full px-3 py-2 text-xs"
               >
                 <option value="all">Minden Szerző</option>
                 {authorsList.filter((a): a is string => Boolean(a)).map((auth) => (
@@ -811,7 +841,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <select
                 value={featuredFilter}
                 onChange={(e) => setFeaturedFilter(e.target.value)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                style={fieldStyle}
+                className="et-admin-input w-full px-3 py-2 text-xs"
               >
                 <option value="all">Minden Cikk</option>
                 <option value="true">Kiemelt Cikkek</option>
@@ -824,7 +855,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <select
                 value={sortMode}
                 onChange={(e) => setSortMode(e.target.value as typeof sortMode)}
-                className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 font-bold text-amber-400"
+                style={{ ...fieldStyle, color: badgeTextColor }}
+                className="et-admin-input w-full px-3 py-2 text-xs font-bold"
               >
                 <option value="latest">Legújabb elöl</option>
                 <option value="oldest">Legrégebbi elöl</option>
@@ -835,34 +867,40 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           </div>
 
           {/* ARTICLE TABLE */}
-          <div className="overflow-x-auto border border-gray-800 rounded-xl">
-            <table className="w-full text-left text-xs text-gray-300">
-              <thead className="bg-black/60 border-b border-gray-800 text-gray-400 uppercase font-bold tracking-wider">
-                <tr>
-                  <th className="p-3 w-16">Sorrend</th>
-                  <th className="p-3">Borítókép &amp; Cikk Címe</th>
-                  <th className="p-3">Kategória</th>
-                  <th className="p-3">Státusz</th>
-                  <th className="p-3">Szerző</th>
-                  <th className="p-3">Publikálva &amp; Módosítva</th>
-                  <th className="p-3 text-right">Műveletek</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-800/60">
-                {loading ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-gray-400">
-                      Cikkek betöltése...
-                    </td>
-                  </tr>
-                ) : filteredArticles.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-gray-400">
-                      Nem található cikk a megadott keresési feltételekkel.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredArticles.map((art, idx) => {
+          {!loading && filteredArticles.length === 0 ? (
+            <AdminEmptyState
+              icon={<FileText size={28} />}
+              title="Nem található cikk"
+              description="Nem található cikk a megadott keresési vagy szűrési feltételekkel."
+              cardBorder={cardBorder}
+              cardHighlight={cardHighlight}
+              textColor={textColor}
+              mutedTextColor={mutedTextColor}
+            />
+          ) : (
+            <div style={{ borderColor: cardBorder }} className="border rounded-xl overflow-hidden">
+              <div tabIndex={0} role="region" aria-label="Cikkek táblázata" className="et-admin-table-wrap admin-scroll">
+                <table className="et-admin-table">
+                  <thead style={{ backgroundColor: headerBg, color: mutedTextColor, borderColor: cardBorder }} className="border-b uppercase font-bold tracking-wider">
+                    <tr>
+                      <th className="p-3 w-16">Sorrend</th>
+                      <th className="p-3">Borítókép &amp; Cikk Címe</th>
+                      <th className="p-3">Kategória</th>
+                      <th className="p-3">Státusz</th>
+                      <th className="p-3">Szerző</th>
+                      <th className="p-3">Publikálva &amp; Módosítva</th>
+                      <th className="p-3 text-right">Műveletek</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center" style={{ color: mutedTextColor }}>
+                          Cikkek betöltése...
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredArticles.map((art, idx) => {
                     const catObj = categories.find((c) => c.id === art.category_id);
                     const badge = STATUS_BADGES[art.status || 'draft'] || STATUS_BADGES.draft;
                     const isPub = art.status === 'published';
@@ -1037,10 +1075,12 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                       </tr>
                     );
                   })
-                )}
-              </tbody>
-            </table>
-          </div>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1048,48 +1088,49 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* SUBTAB 2: CIKK KATEGÓRIÁK */}
       {/* ---------------------------------------------------------------------- */}
       {subTab === 'categories' && canViewCategories && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="p-6 border rounded-2xl space-y-6">
-          <div className="flex items-center justify-between">
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-6 border space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <h2 className="text-lg font-bold text-white">Cikk Kategóriák Kezelése</h2>
-              <p className="text-xs text-gray-400">
+              <h2 className="et-admin-heading" style={{ color: textColor }}>Cikk Kategóriák Kezelése</h2>
+              <p className="et-admin-muted" style={{ color: mutedTextColor }}>
                 A nyilvános „Hírek / Újdonságok / Útmutatók” menüsáv automatikusan ezekből a kezelt kategóriákból épül fel.
               </p>
             </div>
             {canCreateCategory && (
               <button
+                type="button"
                 onClick={() => {
                   setEditingCategory(null);
                   setCategoryModalOpen(true);
                 }}
-                style={{ backgroundColor: cardHighlight }}
-                className="flex items-center gap-2 px-4 py-2 text-black font-extrabold text-xs rounded-xl shadow-lg hover:brightness-110 transition-all"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-md"
               >
                 <Plus size={16} /> Új Kategória Hozzáadása
               </button>
             )}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 et-admin-grid">
             {categories.map((cat) => {
               const artCount = articles.filter((a) => a.category_id === cat.id).length;
               return (
                 <div
                   key={cat.id}
-                  style={{ backgroundColor: adjustColorBrightness(cardBg, -4), borderColor: cardBorder }}
-                  className="p-5 border rounded-xl space-y-3 relative group"
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                  className="et-admin-glass-tile p-5 border space-y-3 relative group"
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <div
-                        style={{ backgroundColor: `${cat.color || '#FFC400'}20`, color: cat.color || '#FFC400' }}
-                        className="p-2 rounded-lg border border-gray-700"
+                        style={{ backgroundColor: `${cat.color || cardHighlight}20`, color: cat.color || badgeTextColor, borderColor: cardBorder }}
+                        className="p-2 rounded-lg border"
                       >
                         <FolderTree size={18} />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-white">{cat.name}</h3>
-                        <span className="text-[11px] font-mono text-gray-400">/{cat.slug}</span>
+                        <h3 className="text-sm font-bold" style={{ color: textColor }}>{cat.name}</h3>
+                        <span className="text-[11px] font-mono" style={{ color: mutedTextColor }}>/{cat.slug}</span>
                       </div>
                     </div>
 
@@ -1523,16 +1564,18 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* ARTICLE PREVIEW MODAL */}
       {previewArticle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#121212] border border-blue-500/30 rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden text-white shadow-2xl">
+          <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 border-b border-gray-800 flex items-center justify-between bg-gray-900/80">
-              <div className="flex items-center gap-2 text-blue-400">
+            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="p-4 border-b flex items-center justify-between">
+              <div className="flex items-center gap-2" style={{ color: badgeTextColor }}>
                 <Eye size={20} />
-                <h3 className="text-base font-bold">Cikk Előnézete</h3>
+                <h3 className="text-base font-bold" style={{ color: textColor }}>Cikk Előnézete</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setPreviewArticle(null)}
-                className="p-1 text-gray-400 hover:text-white rounded-lg"
+                style={{ color: mutedTextColor }}
+                className="et-focus-ring p-1 hover:bg-white/10 rounded-lg cursor-pointer"
               >
                 <X size={20} />
               </button>
@@ -1541,15 +1584,18 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             {/* Modal Content */}
             <div className="p-6 overflow-y-auto space-y-6 flex-1">
               <div>
-                <span className="px-2.5 py-1 rounded bg-amber-400/20 text-amber-300 font-bold text-xs uppercase">
+                <span
+                  style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
+                  className="px-2.5 py-1 rounded border font-bold text-xs uppercase"
+                >
                   {previewArticle.article_type === 'hirek'
                     ? 'Hír'
                     : previewArticle.article_type === 'ujdonsagok'
                     ? 'Újdonság'
                     : 'Útmutató'}
                 </span>
-                <h1 className="text-2xl font-black text-white mt-2 leading-tight">{previewArticle.title}</h1>
-                <div className="flex items-center gap-4 text-xs text-gray-400 mt-2">
+                <h1 className="et-admin-heading text-2xl mt-2 leading-tight" style={{ color: textColor }}>{previewArticle.title}</h1>
+                <div className="flex items-center gap-4 text-xs mt-2" style={{ color: mutedTextColor }}>
                   <span className="flex items-center gap-1"><User size={13} /> {previewArticle.author || 'Szerkesztőség'}</span>
                   <span className="flex items-center gap-1"><Calendar size={13} /> {new Date(previewArticle.created_at || Date.now()).toLocaleDateString('hu-HU')}</span>
                   <span className="flex items-center gap-1"><Clock size={13} /> {previewArticle.read_time || 5} perc</span>
@@ -1557,27 +1603,32 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
 
               {previewArticle.excerpt && (
-                <p className="text-sm text-gray-300 italic p-4 bg-gray-900/60 border-l-4 border-amber-400 rounded-r-xl">
+                <p
+                  style={{ backgroundColor: innerCardBg, borderColor: cardHighlight, color: textColor }}
+                  className="text-sm italic p-4 border-l-4 rounded-r-xl"
+                >
                   {previewArticle.excerpt}
                 </p>
               )}
 
               {previewArticle.featured_image && (
-                <div className="w-full aspect-video rounded-xl overflow-hidden border border-gray-800">
+                <div style={{ borderColor: cardBorder }} className="w-full aspect-video rounded-xl overflow-hidden border">
                   <img src={previewArticle.featured_image} alt={previewArticle.title} className="w-full h-full object-cover" />
                 </div>
               )}
 
-              <div className="text-sm text-gray-200 leading-relaxed space-y-4 whitespace-pre-line border-t border-gray-800 pt-6 font-sans">
+              <div style={{ borderColor: cardBorder, color: textColor }} className="text-sm leading-relaxed space-y-4 whitespace-pre-line border-t pt-6 font-sans">
                 {previewArticle.content?.replace(/\[EPITOTUDAS_BLOCKS_DATA:.*\]$/s, '') || 'Nincs megjeleníthető tartalom.'}
               </div>
             </div>
 
             {/* Modal Footer */}
-            <div className="p-4 border-t border-gray-800 flex items-center justify-end gap-3 bg-gray-900/80">
+            <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="p-4 border-t flex items-center justify-end gap-3">
               <button
+                type="button"
                 onClick={() => setPreviewArticle(null)}
-                className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold rounded-xl"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
               >
                 Bezárás
               </button>
@@ -1637,27 +1688,29 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* ISOLATED TYPE PAGE SETTINGS MODAL */}
       {typeSettingsModalType && editingTypeSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#121212] border border-amber-500/40 rounded-2xl max-w-2xl w-full p-6 text-white shadow-2xl space-y-5">
-            <div className="flex items-center justify-between border-b border-gray-800 pb-3">
-              <div className="flex items-center gap-3 text-amber-400">
+          <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border max-w-2xl w-full p-6 space-y-5">
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-3" style={{ color: badgeTextColor }}>
                 <Settings size={24} />
                 <div>
-                  <h3 className="text-lg font-bold">
+                  <h3 className="text-lg font-bold" style={{ color: textColor }}>
                     {typeSettingsModalType === 'hirek'
                       ? 'Hírek Oldal Elkülenített Beállításai'
                       : typeSettingsModalType === 'ujdonsagok'
                       ? 'Újdonságok Oldal Elkülönített Beállításai'
                       : 'Útmutatók Oldal Elkülönített Beállításai'}
                   </h3>
-                  <p className="text-xs text-gray-400">Kizárólag a publikus {typeSettingsModalType} oldal felületi beállításait módosítja.</p>
+                  <p className="et-admin-muted" style={{ color: mutedTextColor }}>Kizárólag a publikus {typeSettingsModalType} oldal felületi beállításait módosítja.</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => {
                   setTypeSettingsModalType(null);
                   setEditingTypeSettings(null);
                 }}
-                className="text-gray-400 hover:text-white p-1"
+                style={{ color: mutedTextColor }}
+                className="et-focus-ring p-1 hover:bg-white/10 rounded-lg cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -1665,70 +1718,75 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
             <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1 text-xs">
               <div>
-                <label className="block font-bold text-gray-400 uppercase mb-1">1. Oldalcím (H1)</label>
+                <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>1. Oldalcím (H1)</label>
                 <input
                   type="text"
                   value={editingTypeSettings.articlesPageTitle}
                   onChange={(e) =>
                     setEditingTypeSettings({ ...editingTypeSettings, articlesPageTitle: e.target.value })
                   }
-                  className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                  style={fieldStyle}
+                  className="et-admin-input w-full px-3 py-2 text-xs"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-gray-400 uppercase mb-1">2. Rövid Bevezető / Leírás</label>
+                <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>2. Rövid Bevezető / Leírás</label>
                 <textarea
                   rows={2}
                   value={editingTypeSettings.articlesPageDescription}
                   onChange={(e) =>
                     setEditingTypeSettings({ ...editingTypeSettings, articlesPageDescription: e.target.value })
                   }
-                  className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400 resize-none"
+                  style={fieldStyle}
+                  className="et-admin-input w-full px-3 py-2 text-xs resize-none"
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-gray-400 uppercase mb-1">3. Keresőmező Helyőrző Szövege</label>
+                <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>3. Keresőmező Helyőrző Szövege</label>
                 <input
                   type="text"
                   value={editingTypeSettings.searchPlaceholderText}
                   onChange={(e) =>
                     setEditingTypeSettings({ ...editingTypeSettings, searchPlaceholderText: e.target.value })
                   }
-                  className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                  style={fieldStyle}
+                  className="et-admin-input w-full px-3 py-2 text-xs"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block font-bold text-gray-400 uppercase mb-1">4. Üres Állapot Címe</label>
+                  <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>4. Üres Állapot Címe</label>
                   <input
                     type="text"
                     value={editingTypeSettings.emptyStateTitle || ''}
                     onChange={(e) =>
                       setEditingTypeSettings({ ...editingTypeSettings, emptyStateTitle: e.target.value })
                     }
-                    className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-3 py-2 text-xs"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-400 uppercase mb-1">5. Üres Állapot Szövege</label>
+                  <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>5. Üres Állapot Szövege</label>
                   <input
                     type="text"
                     value={editingTypeSettings.emptyStateText}
                     onChange={(e) =>
                       setEditingTypeSettings({ ...editingTypeSettings, emptyStateText: e.target.value })
                     }
-                    className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-3 py-2 text-xs"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="block font-bold text-gray-400 uppercase mb-1">6. Oldalonkénti Cikkek</label>
+                  <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>6. Oldalonkénti Cikkek</label>
                   <input
                     type="number"
                     min={3}
@@ -1737,12 +1795,13 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                     onChange={(e) =>
                       setEditingTypeSettings({ ...editingTypeSettings, articlesPerPage: Number(e.target.value) })
                     }
-                    className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-3 py-2 text-xs"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-400 uppercase mb-1">7. Desktop Grid Oszlopok</label>
+                  <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>7. Desktop Grid Oszlopok</label>
                   <select
                     value={editingTypeSettings.desktopGridColumns}
                     onChange={(e) =>
@@ -1751,7 +1810,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                         desktopGridColumns: Number(e.target.value) as NonNullable<typeof editingTypeSettings>['desktopGridColumns'],
                       })
                     }
-                    className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-3 py-2 text-xs"
                   >
                     <option value={2}>2 Oszlop</option>
                     <option value={3}>3 Oszlop (Alapértelmezett)</option>
@@ -1760,7 +1820,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </div>
 
                 <div>
-                  <label className="block font-bold text-gray-400 uppercase mb-1">8. Kiemeltek Kezelése</label>
+                  <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>8. Kiemeltek Kezelése</label>
                   <select
                     value={editingTypeSettings.featuredMode || 'pin'}
                     onChange={(e) =>
@@ -1769,7 +1829,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                         featuredMode: e.target.value as NonNullable<typeof editingTypeSettings>['featuredMode'],
                       })
                     }
-                    className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-3 py-2 text-xs"
                   >
                     <option value="pin">Rögzítés a lista tetején</option>
                     <option value="show">Normál sorrendben</option>
@@ -1779,7 +1840,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
 
               <div>
-                <label className="block font-bold text-gray-400 uppercase mb-1">9. Alapértelmezett Rendezési Mód</label>
+                <label className="block font-bold uppercase mb-1" style={{ color: mutedTextColor }}>9. Alapértelmezett Rendezési Mód</label>
                 <select
                   value={editingTypeSettings.defaultSortMode}
                   onChange={(e) =>
@@ -1788,7 +1849,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                       defaultSortMode: e.target.value as NonNullable<typeof editingTypeSettings>['defaultSortMode'],
                     })
                   }
-                  className="w-full bg-black/60 border border-gray-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+                  style={fieldStyle}
+                  className="et-admin-input w-full px-3 py-2 text-xs"
                 >
                   <option value="latest">Legújabb elöl</option>
                   <option value="oldest">Legrégebbi elöl</option>
@@ -1798,20 +1860,23 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-gray-800">
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-end gap-3 pt-3 border-t">
               <button
+                type="button"
                 onClick={() => {
                   setTypeSettingsModalType(null);
                   setEditingTypeSettings(null);
                 }}
-                className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold rounded-xl"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
               >
                 Mégse
               </button>
               <button
+                type="button"
                 onClick={handleSaveTypeSettingsConfirmed}
-                style={{ backgroundColor: cardHighlight }}
-                className="px-5 py-2 text-black font-extrabold text-xs rounded-xl shadow-lg hover:brightness-110 transition-all flex items-center gap-2 cursor-pointer"
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring px-5 py-2 shadow-md"
               >
                 <Save size={16} /> Beállítások Mentése
               </button>
@@ -1857,24 +1922,27 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* DELETE ARTICLE CONFIRMATION MODAL */}
       {deletingArticle && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#121212] border border-red-500/30 rounded-2xl max-w-md w-full p-6 text-white shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-red-400 border-b border-gray-800 pb-3">
+          <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border max-w-md w-full p-6 space-y-4">
+            <div style={{ borderColor: cardBorder }} className="flex items-center gap-3 text-red-400 border-b pb-3">
               <AlertCircle size={22} />
-              <h3 className="text-lg font-bold">Cikk Törlése Megerősítéssel</h3>
+              <h3 className="text-lg font-bold" style={{ color: textColor }}>Cikk Törlése Megerősítéssel</h3>
             </div>
-            <p className="text-sm text-gray-300">
-              Biztosan törölni szeretnéd a(z) <strong className="text-white">"{deletingArticle.title}"</strong> című cikket? A művelet nem vonható vissza.
+            <p className="text-sm" style={{ color: mutedTextColor }}>
+              Biztosan törölni szeretnéd a(z) <strong style={{ color: textColor }}>"{deletingArticle.title}"</strong> című cikket? A művelet nem vonható vissza.
             </p>
             <div className="flex items-center justify-end gap-3 pt-3">
               <button
+                type="button"
                 onClick={() => setDeletingArticle(null)}
-                className="px-4 py-2 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs font-bold rounded-xl"
+                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
               >
                 Mégse
               </button>
               <button
+                type="button"
                 onClick={handleDeleteArticleConfirmed}
-                className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-xl shadow-lg"
+                className="et-admin-btn-danger et-focus-ring px-4 py-2"
               >
                 Törlés
               </button>

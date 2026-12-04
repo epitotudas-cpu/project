@@ -1,5 +1,5 @@
 import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare } from 'lucide-react';
-import { useSiteSettings, adjustColorBrightness, getDynamicImageUrl } from '../services/siteSettingsService';
+import { useSiteSettings, adjustColorBrightness, getContrastTextColor, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
   | 'dashboard'
@@ -128,13 +128,16 @@ export default function AdminSidebar({
 
   const sidebarBg = adjustColorBrightness(adminBg, 2);
   const borderColor = adjustColorBrightness(adminBg, 12);
+  const sidebarText = getContrastTextColor(sidebarBg);
+  const sidebarMuted = `color-mix(in srgb, ${sidebarText} var(--et-muted-contrast, 62%), transparent)`;
 
   return (
     <>
       {/* Mobile backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-black/70 lg:hidden"
+          style={{ backdropFilter: 'blur(var(--et-glass-blur, 16px))' }}
           onClick={onCloseMobile}
           aria-hidden="true"
         />
@@ -160,12 +163,13 @@ export default function AdminSidebar({
               <h2 className="text-xs font-black uppercase tracking-wider truncate" style={{ color: adminAccent }}>
                 Admin
               </h2>
-              <p className="text-[10px] text-gray-400 truncate">Panel</p>
+              <p className="text-[10px] truncate" style={{ color: sidebarMuted }}>Panel</p>
             </div>
           </div>
           <button
             onClick={onCloseMobile}
-            className="lg:hidden p-1.5 text-gray-400 hover:bg-white/10 rounded-md transition-colors shrink-0"
+            style={{ color: sidebarMuted }}
+            className="et-focus-ring lg:hidden p-1.5 hover:bg-white/10 rounded-md transition-colors shrink-0"
             aria-label="Menü bezárása"
           >
             <X size={18} />
@@ -175,7 +179,7 @@ export default function AdminSidebar({
         <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto admin-scroll">
           {NAV_GROUPS.map((group) => (
             <div key={group.title} className="space-y-1">
-              <h3 className="px-3 text-[10px] font-black tracking-widest text-gray-400 uppercase opacity-75">
+              <h3 className="px-3 text-[10px] font-black tracking-widest uppercase opacity-75" style={{ color: sidebarMuted }}>
                 {group.title}
               </h3>
               <div className="space-y-0.5">
@@ -194,16 +198,20 @@ export default function AdminSidebar({
                               backgroundColor: `${adminAccent}1C`,
                               color: adminAccent,
                               borderLeftColor: adminAccent,
+                              borderRadius: 'var(--et-radius-control, 12px)',
                             }
-                          : {}
+                          : {
+                              color: sidebarMuted,
+                              borderRadius: 'var(--et-radius-control, 12px)',
+                            }
                       }
-                      className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer text-left ${
+                      className={`et-focus-ring w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold transition-all cursor-pointer text-left ${
                         active
                           ? 'font-bold border-l-2'
-                          : 'text-gray-400 hover:bg-white/5 hover:text-gray-100'
+                          : 'hover:bg-white/5 hover:opacity-95'
                       }`}
                     >
-                      <Icon size={15} style={active ? { color: adminAccent } : {}} className={`shrink-0 ${active ? '' : 'text-gray-400'}`} />
+                      <Icon size={15} style={active ? { color: adminAccent } : { color: sidebarMuted }} className="shrink-0" />
                       <span className="min-w-0 flex-1 text-left leading-snug break-words">{label}</span>
                     </button>
                   );
@@ -216,9 +224,10 @@ export default function AdminSidebar({
         <div className="px-3 py-4 border-t" style={{ borderColor }}>
           <button
             onClick={onNavigateHome}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-gray-400 hover:bg-white/5 hover:text-gray-200 transition-colors"
+            style={{ color: sidebarMuted, borderRadius: 'var(--et-radius-control, 12px)' }}
+            className="et-focus-ring w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium hover:bg-white/5 transition-colors"
           >
-            <Home size={16} className="text-gray-400" />
+            <Home size={16} style={{ color: sidebarMuted }} />
             Vissza a főoldalra
           </button>
         </div>

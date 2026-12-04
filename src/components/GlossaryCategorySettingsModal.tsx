@@ -8,7 +8,7 @@ import {
   type GlossaryCategorySettingItem,
 } from '../services/glossaryCategorySettingsService';
 import { useToast } from './ToastProvider';
-import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { useAdminTheme } from './admin/adminTheme';
 import ConfirmDialog from './ConfirmDialog';
 
 interface GlossaryCategorySettingsModalProps {
@@ -31,7 +31,7 @@ export default function GlossaryCategorySettingsModal({
   availableCategories = [],
 }: GlossaryCategorySettingsModalProps) {
   const toast = useToast();
-  const siteSettings = useSiteSettings();
+  const { cardHighlight, cardBorder, inputBg, textColor, inputTextColor, mutedTextColor } = useAdminTheme();
   const [settings, setSettings] = useState<GlossaryCategorySettings>(getGlossaryCategorySettings());
   const [searchFilter, setSearchFilter] = useState('');
   const [saving, setSaving] = useState(false);
@@ -240,21 +240,13 @@ export default function GlossaryCategorySettingsModal({
     reader.readAsDataURL(file);
   }
 
-  const cardBg = siteSettings.adminCardBgColor || '#111111';
-  const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -6);
-  const textColor = getContrastTextColor(cardBg);
-  const inputTextColor = getContrastTextColor(inputBg);
-
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
   };
   const labelStyle: React.CSSProperties = {
-    color: textColor === '#FFFFFF' ? '#9CA3AF' : '#4B5563',
+    color: mutedTextColor,
   };
 
   return (
@@ -268,23 +260,24 @@ export default function GlossaryCategorySettingsModal({
         className="hidden"
       />
 
-      <div style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }} className="border rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div style={{ borderColor: cardBorder, color: textColor }} className="et-admin-glass et-admin-modal border w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Modal Header */}
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-5 border-b flex items-center justify-between bg-white/[0.03] backdrop-blur-md">
           <div className="flex items-center gap-3">
             <div style={{ backgroundColor: `${cardHighlight}20`, borderColor: `${cardHighlight}40`, color: cardHighlight }} className="p-2.5 border rounded-xl">
               <Sparkles size={20} />
             </div>
             <div>
-              <h2 style={{ color: textColor }} className="text-lg font-black">Fogalomtár Kategóriák & Ikonok Kezelője</h2>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <h2 style={{ color: textColor }} className="text-lg font-black">Fogalomtár Kategóriák &amp; Ikonok Kezelője</h2>
+              <p style={{ color: mutedTextColor }} className="text-xs mt-0.5">
                 Állíts be meglévő kategória ikonokat, tölts fel saját ikonképet (PNG, SVG, JPG) vagy adj hozzá új kategóriát.
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+            className="et-focus-ring p-2 text-gray-400 hover:text-white rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
           >
             <X size={18} />
           </button>
@@ -293,18 +286,17 @@ export default function GlossaryCategorySettingsModal({
         {/* Modal Body */}
         <div className="p-6 overflow-y-auto space-y-6 flex-1 text-sm">
           {/* Global Switches */}
-          <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="grid grid-cols-1 sm:grid-cols-2 gap-4 border rounded-xl p-4 shadow-sm">
+          <div style={{ borderColor: cardBorder }} className="grid grid-cols-1 sm:grid-cols-2 gap-4 border bg-white/[0.03] rounded-xl p-4">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <div style={{ color: textColor }} className="font-bold text-xs sm:text-sm">Kiemelt Kategóriák Szekció</div>
-                <div className="text-[11px] text-gray-400">Szekció megjelenítése a Fogalomtárban</div>
+                <div style={{ color: mutedTextColor }} className="text-[11px]">Szekció megjelenítése a Fogalomtárban</div>
               </div>
               <button
                 type="button"
                 onClick={() => toggleGlobalSection(!settings.showFeaturedCategories)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  settings.showFeaturedCategories ? 'bg-[#FFC400]' : 'bg-gray-700'
-                }`}
+                style={{ backgroundColor: settings.showFeaturedCategories ? cardHighlight : 'rgba(255,255,255,0.16)' }}
+                className="et-focus-ring relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out"
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow transition duration-200 ease-in-out ${
@@ -314,17 +306,16 @@ export default function GlossaryCategorySettingsModal({
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t sm:border-t-0 sm:border-l border-[#282828] pt-3 sm:pt-0 sm:pl-4">
+            <div style={{ borderColor: cardBorder }} className="flex items-center justify-between gap-3 border-t sm:border-t-0 sm:border-l pt-3 sm:pt-0 sm:pl-4">
               <div>
-                <div className="font-bold text-white text-xs sm:text-sm">Kategória Ikonok Kártyákon</div>
-                <div className="text-[11px] text-gray-400">Ikonok megjelenítése a kategóriáknál</div>
+                <div style={{ color: textColor }} className="font-bold text-xs sm:text-sm">Kategória Ikonok Kártyákon</div>
+                <div style={{ color: mutedTextColor }} className="text-[11px]">Ikonok megjelenítése a kategóriáknál</div>
               </div>
               <button
                 type="button"
                 onClick={() => toggleGlobalIcons(!settings.showCategoryIcons)}
-                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                  settings.showCategoryIcons ? 'bg-[#FFC400]' : 'bg-gray-700'
-                }`}
+                style={{ backgroundColor: settings.showCategoryIcons ? cardHighlight : 'rgba(255,255,255,0.16)' }}
+                className="et-focus-ring relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out"
               >
                 <span
                   className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-black shadow transition duration-200 ease-in-out ${
@@ -336,7 +327,7 @@ export default function GlossaryCategorySettingsModal({
           </div>
 
           {/* Add New Category Panel Toggle */}
-          <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="border rounded-xl p-4 space-y-4 shadow-sm">
+          <div style={{ borderColor: cardBorder }} className="border bg-white/[0.03] rounded-xl p-4 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Plus size={16} style={{ color: cardHighlight }} />
@@ -345,8 +336,7 @@ export default function GlossaryCategorySettingsModal({
               <button
                 type="button"
                 onClick={() => setShowAddForm(!showAddForm)}
-                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                className="px-3 py-1 border rounded-lg text-xs font-bold transition-colors cursor-pointer hover:opacity-90"
+                className="et-admin-btn-secondary et-focus-ring px-3 py-1 text-xs cursor-pointer"
               >
                 {showAddForm ? 'Bezárás' : '+ Kategória Felvitele'}
               </button>
@@ -363,14 +353,14 @@ export default function GlossaryCategorySettingsModal({
                       value={newCatName}
                       onChange={(e) => setNewCatName(e.target.value)}
                       style={fieldStyle}
-                      className="w-full border rounded-lg px-3 py-2 text-xs placeholder-gray-500 focus:outline-none transition-colors"
+                      className="et-admin-input et-focus-ring w-full px-3 py-2 text-xs"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label style={labelStyle} className="text-xs font-bold block">Ikon Emoji VAGY Kép</label>
                     <div className="flex items-center gap-2">
-                      <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="w-9 h-9 rounded-lg border flex items-center justify-center text-lg shrink-0 overflow-hidden">
+                      <div style={{ borderColor: cardBorder }} className="w-9 h-9 rounded-lg border bg-white/[0.04] flex items-center justify-center text-lg shrink-0 overflow-hidden">
                         {newCatImageUrl ? (
                           <img src={newCatImageUrl} alt="" className="w-full h-full object-contain p-1" />
                         ) : (
@@ -386,7 +376,7 @@ export default function GlossaryCategorySettingsModal({
                         }}
                         placeholder="Emoji"
                         style={fieldStyle}
-                        className="w-full border rounded-lg px-2.5 py-2 text-xs text-center font-bold focus:outline-none transition-colors"
+                        className="et-admin-input et-focus-ring w-full px-2.5 py-2 text-xs text-center font-bold"
                       />
                     </div>
                   </div>
@@ -404,7 +394,7 @@ export default function GlossaryCategorySettingsModal({
                       value={newCatImageUrl}
                       onChange={(e) => setNewCatImageUrl(e.target.value)}
                       style={fieldStyle}
-                      className="w-full border rounded-lg px-3 py-1.5 text-xs font-mono placeholder-gray-500 focus:outline-none transition-colors"
+                      className="et-admin-input et-focus-ring w-full px-3 py-1.5 text-xs font-mono"
                     />
                   </div>
 
@@ -412,8 +402,7 @@ export default function GlossaryCategorySettingsModal({
                     <button
                       type="button"
                       onClick={() => triggerLocalFileUpload(null)}
-                      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                      className="w-full py-1.5 px-3 border text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-90"
+                      className="et-admin-btn-secondary et-focus-ring w-full py-1.5 px-3 text-xs gap-1.5 cursor-pointer"
                     >
                       <Upload size={13} style={{ color: cardHighlight }} /> Saját Kép Feltöltése
                     </button>
@@ -422,8 +411,8 @@ export default function GlossaryCategorySettingsModal({
 
                 {/* Preset Emoji Picker for New Item */}
                 <div className="space-y-1">
-                  <span className="text-[11px] font-bold text-gray-400 block">Választhatsz a szabvány emojik közül is:</span>
-                  <div className="flex items-center gap-1.5 flex-wrap p-2 bg-[#141414] rounded-lg border border-[#262626] max-h-24 overflow-y-auto">
+                  <span style={{ color: mutedTextColor }} className="text-[11px] font-bold block">Választhatsz a szabvány emojik közül is:</span>
+                  <div style={{ borderColor: cardBorder }} className="flex items-center gap-1.5 flex-wrap p-2 bg-black/25 rounded-lg border max-h-24 overflow-y-auto">
                     {PRESET_EMOJIS.map((emoji) => (
                       <button
                         key={emoji}
@@ -432,8 +421,9 @@ export default function GlossaryCategorySettingsModal({
                           setNewCatIcon(emoji);
                           setNewCatImageUrl('');
                         }}
-                        className={`p-1 text-sm rounded transition-transform hover:scale-125 ${
-                          newCatIcon === emoji && !newCatImageUrl ? 'bg-[#FFC400]/20 border border-[#FFC400] scale-110' : 'hover:bg-[#222]'
+                        style={newCatIcon === emoji && !newCatImageUrl ? { borderColor: cardHighlight, backgroundColor: `${cardHighlight}25` } : undefined}
+                        className={`et-focus-ring p-1 text-sm rounded border border-transparent transition-transform hover:scale-125 cursor-pointer ${
+                          newCatIcon === emoji && !newCatImageUrl ? 'scale-110' : 'hover:bg-white/10'
                         }`}
                       >
                         {emoji}
@@ -446,7 +436,7 @@ export default function GlossaryCategorySettingsModal({
                   <button
                     type="button"
                     onClick={handleAddCategoryItem}
-                    className="px-4 py-2 bg-[#FFC400] hover:bg-[#E6B000] text-black font-extrabold text-xs rounded-lg transition-colors flex items-center gap-1.5 shadow-md"
+                    className="et-admin-btn-primary et-focus-ring px-4 py-2 text-xs gap-1.5 cursor-pointer"
                   >
                     <Plus size={14} /> Hozzáadás a Listához
                   </button>
@@ -456,18 +446,19 @@ export default function GlossaryCategorySettingsModal({
           </div>
 
           {/* Search Category */}
-          <div className="flex items-center justify-between gap-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
-              <Layers size={14} className="text-[#FFC400]" /> Kategóriák &amp; Ikonképek Testreszabása ({categoryList.length}):
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <h3 style={{ color: mutedTextColor }} className="text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
+              <Layers size={14} style={{ color: cardHighlight }} /> Kategóriák &amp; Ikonképek Testreszabása ({categoryList.length}):
             </h3>
             <div className="relative w-48 sm:w-64">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+              <Search size={14} style={{ color: mutedTextColor }} className="absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 placeholder="Kategória keresése..."
                 value={searchFilter}
                 onChange={(e) => setSearchFilter(e.target.value)}
-                className="w-full bg-[#181818] border border-[#282828] rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-[#FFC400]"
+                style={fieldStyle}
+                className="et-admin-input et-focus-ring w-full pl-8 pr-3 py-1.5 text-xs"
               />
             </div>
           </div>
@@ -480,16 +471,15 @@ export default function GlossaryCategorySettingsModal({
               return (
                 <div
                   key={item.categoryName}
-                  className={`p-4 rounded-xl border transition-all flex flex-col space-y-3 ${
-                    item.enabled
-                      ? 'bg-[#161616] border-[#262626]'
-                      : 'bg-[#121212]/60 border-[#1E1E1E] opacity-60'
+                  style={{ borderColor: cardBorder }}
+                  className={`p-4 rounded-xl border bg-white/[0.03] transition-all flex flex-col space-y-3 ${
+                    item.enabled ? '' : 'opacity-60'
                   }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     {/* Left: Icon Preview & Category Name */}
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-xl bg-[#222] border border-[#333] flex items-center justify-center text-xl shrink-0 overflow-hidden relative group">
+                      <div style={{ borderColor: cardBorder }} className="w-11 h-11 rounded-xl bg-white/[0.04] border flex items-center justify-center text-xl shrink-0 overflow-hidden relative group">
                         {hasCustomImg ? (
                           <img
                             src={item.customImageUrl || item.icon}
@@ -505,9 +495,10 @@ export default function GlossaryCategorySettingsModal({
                           type="text"
                           value={item.categoryName}
                           onChange={(e) => updateCategoryItem(item.categoryName, { categoryName: e.target.value })}
-                          className="font-bold text-white text-sm bg-transparent border-b border-transparent hover:border-[#444] focus:border-[#FFC400] focus:outline-none"
+                          style={{ color: textColor }}
+                          className="et-focus-ring font-bold text-sm bg-transparent border-b border-transparent hover:border-white/25 focus:outline-none rounded-sm"
                         />
-                        <div className="text-xs text-gray-400">
+                        <div style={{ color: mutedTextColor }} className="text-xs">
                           {item.enabled ? 'Aktív a kiemelt kategóriákban' : 'Rejtve a kiemelt listából'}
                         </div>
                       </div>
@@ -519,10 +510,10 @@ export default function GlossaryCategorySettingsModal({
                       <button
                         type="button"
                         onClick={() => triggerLocalFileUpload(item.categoryName)}
-                        className="px-2.5 py-1.5 bg-[#222] hover:bg-[#2C2C2C] border border-[#333] text-gray-200 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
+                        className="et-admin-btn-secondary et-focus-ring px-2.5 py-1.5 text-xs gap-1.5 shrink-0 cursor-pointer"
                         title="Saját ikonkép feltöltése gépről (PNG, SVG, JPG)"
                       >
-                        <Upload size={13} className="text-[#FFC400]" />
+                        <Upload size={13} style={{ color: cardHighlight }} />
                         <span>Kép feltöltése</span>
                       </button>
 
@@ -530,10 +521,10 @@ export default function GlossaryCategorySettingsModal({
                       <button
                         type="button"
                         onClick={() => updateCategoryItem(item.categoryName, { enabled: !item.enabled })}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 ${
+                        className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 border cursor-pointer ${
                           item.enabled
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20'
-                            : 'bg-gray-800 text-gray-400 border border-gray-700 hover:text-white'
+                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/20'
+                            : 'bg-white/5 text-gray-400 border-white/15 hover:text-white'
                         }`}
                       >
                         {item.enabled ? <Eye size={13} /> : <EyeOff size={13} />}
@@ -544,7 +535,7 @@ export default function GlossaryCategorySettingsModal({
                       <button
                         type="button"
                         onClick={() => handleDeleteCategoryItem(item.categoryName)}
-                        className="p-2 text-gray-500 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors shrink-0"
+                        className="et-admin-btn-danger et-focus-ring !p-2 rounded-lg shrink-0 cursor-pointer"
                         title="Kategória beállítás törlése"
                       >
                         <Trash2 size={15} />
@@ -553,21 +544,22 @@ export default function GlossaryCategorySettingsModal({
                   </div>
 
                   {/* Bottom Line: Custom Image URL Input & Emoji Shortcuts */}
-                  <div className="pt-2 border-t border-[#222] grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                  <div style={{ borderColor: cardBorder }} className="pt-2 border-t grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
                     <div className="sm:col-span-2 flex items-center gap-2">
-                      <ImageIcon size={13} className="text-gray-400 shrink-0" />
+                      <ImageIcon size={13} style={{ color: mutedTextColor }} className="shrink-0" />
                       <input
                         type="text"
                         value={item.customImageUrl || (item.icon.startsWith('http') || item.icon.startsWith('data:') ? item.icon : '')}
                         onChange={(e) => updateCategoryItem(item.categoryName, { customImageUrl: e.target.value })}
                         placeholder="Saját ikonkép URL (https://...)"
-                        className="w-full bg-[#1C1C1C] border border-[#2A2A2A] rounded-lg px-2.5 py-1 text-xs text-white font-mono placeholder-gray-500 focus:outline-none focus:border-[#FFC400]"
+                        style={fieldStyle}
+                        className="et-admin-input et-focus-ring w-full px-2.5 py-1 text-xs font-mono"
                       />
                       {item.customImageUrl && (
                         <button
                           type="button"
                           onClick={() => updateCategoryItem(item.categoryName, { customImageUrl: undefined })}
-                          className="text-[10px] font-bold text-gray-400 hover:text-white shrink-0"
+                          className="et-focus-ring text-[10px] font-bold text-gray-400 hover:text-white shrink-0 cursor-pointer"
                           title="Saját ikonkép törlése, visszatérés emojihoz"
                         >
                           Töröl
@@ -576,21 +568,22 @@ export default function GlossaryCategorySettingsModal({
                     </div>
 
                     <div className="flex items-center justify-end gap-1.5">
-                      <span className="text-[11px] text-gray-400 font-bold shrink-0">Emoji:</span>
+                      <span style={{ color: mutedTextColor }} className="text-[11px] font-bold shrink-0">Emoji:</span>
                       <input
                         type="text"
                         value={item.icon}
                         onChange={(e) => updateCategoryItem(item.categoryName, { icon: e.target.value, customImageUrl: undefined })}
                         placeholder="Emoji"
-                        className="w-14 bg-[#1C1C1C] border border-[#2A2A2A] rounded-lg px-2 py-1 text-xs text-center font-bold text-white focus:outline-none focus:border-[#FFC400]"
+                        style={fieldStyle}
+                        className="et-admin-input et-focus-ring w-14 px-2 py-1 text-xs text-center font-bold"
                       />
-                      <div className="flex items-center gap-1 overflow-x-auto max-w-[90px] p-0.5 bg-[#1c1c1c] rounded-lg border border-[#2a2a2a]">
+                      <div style={{ borderColor: cardBorder }} className="flex items-center gap-1 shrink-0 p-0.5 bg-black/25 rounded-lg border">
                         {PRESET_EMOJIS.slice(0, 4).map((emoji) => (
                           <button
                             key={emoji}
                             type="button"
                             onClick={() => updateCategoryItem(item.categoryName, { icon: emoji, customImageUrl: undefined })}
-                            className="hover:scale-125 transition-transform p-0.5 text-xs"
+                            className="et-focus-ring hover:scale-125 transition-transform p-0.5 text-xs cursor-pointer"
                             title={`Emoji beállítása: ${emoji}`}
                           >
                             {emoji}
@@ -606,7 +599,7 @@ export default function GlossaryCategorySettingsModal({
         </div>
 
         {/* Modal Footer */}
-        <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
+        <div style={{ borderColor: cardBorder }} className="px-6 py-4 border-t sticky bottom-0 z-10 bg-white/[0.03] backdrop-blur-md flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             disabled={saving}
@@ -614,7 +607,7 @@ export default function GlossaryCategorySettingsModal({
               setSettings(getGlossaryCategorySettings());
               toast.info('Beállítások visszaállítva az utolsó mentett állapotra.');
             }}
-            className="px-3.5 py-2 text-xs font-bold text-gray-400 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+            className="et-admin-btn-secondary et-focus-ring px-3.5 py-2 text-xs gap-1.5 cursor-pointer disabled:opacity-40"
           >
             <RefreshCw size={13} /> Alaphelyzet
           </button>
@@ -645,8 +638,7 @@ export default function GlossaryCategorySettingsModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="px-4 py-2 border font-bold text-xs rounded-xl hover:opacity-80 disabled:opacity-40 transition-colors cursor-pointer"
-              style={{ borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring px-4 py-2 text-xs disabled:opacity-40 cursor-pointer"
             >
               Mégse
             </button>
@@ -654,8 +646,7 @@ export default function GlossaryCategorySettingsModal({
               type="button"
               onClick={handleSave}
               disabled={saving}
-              style={{ backgroundColor: cardHighlight, color: '#000000' }}
-              className="px-5 py-2 font-black text-xs rounded-xl transition-colors flex items-center gap-1.5 shadow-md cursor-pointer hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="et-admin-btn-primary et-focus-ring px-5 py-2 text-xs gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save size={14} /> {saving ? 'Mentés...' : 'Beállítások Mentése'}
             </button>
