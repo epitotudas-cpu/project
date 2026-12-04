@@ -15,8 +15,10 @@ import {
   Image as ImageIcon,
   Wrench,
   Search,
+  Upload,
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
+import { compressImageToWebP } from '../lib/imageCompression';
 import type { Tool, RecommendedProduct, Article } from '../lib/supabase';
 import { createTool, updateTool } from '../services/toolService';
 import { getPublishedArticles } from '../services/articleService';
@@ -187,6 +189,7 @@ export default function EditToolModal({
   const [contentSubTab, setContentSubTab] = useState<'edit' | 'preview'>('edit');
   const [serpDevice, setSerpDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [availableArticles, setAvailableArticles] = useState<Article[]>([]);
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const siteSettings = useSiteSettings();
   const cardBg = siteSettings.adminCardBgColor || '#111111';
@@ -498,7 +501,7 @@ export default function EditToolModal({
   const labelClass = 'block text-xs font-bold mb-1.5 uppercase tracking-wide';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md overflow-y-auto">
+    <div className="fixed inset-0 z-[1100] flex justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-md overflow-y-auto">
       <div
         style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
         className="border rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden my-auto"
@@ -919,14 +922,60 @@ export default function EditToolModal({
           {activeTab === 'media' && (
             <div className="space-y-6">
               <div>
-                <label style={labelStyle} className={labelClass}>Fő termékkép URL</label>
-                <input
-                  style={fieldStyle}
-                  className={fieldClass}
-                  value={form.image_url}
-                  onChange={(e) => update('image_url', e.target.value)}
-                  placeholder="https://images.unsplash.com/photo-..."
-                />
+                <label style={labelStyle} className={labelClass}>Fő termékkép URL vagy feltöltés</label>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    style={fieldStyle}
+                    className={`${fieldClass} flex-1`}
+                    value={form.image_url}
+                    onChange={(e) => update('image_url', e.target.value)}
+                    placeholder="https://images.unsplash.com/photo-..."
+                  />
+                  <label
+                    style={{ backgroundColor: headerBg, borderColor: cardBorder, color: textColor }}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2 border rounded-lg text-xs font-bold cursor-pointer hover:opacity-90 transition-opacity shrink-0"
+                  >
+                    <Upload size={14} />
+                    {uploadingImage ? 'Feldolgozás...' : 'Kép feltöltése'}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={uploadingImage}
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setUploadingImage(true);
+                        setError(null);
+                        try {
+                          const compressed = await compressImageToWebP(file);
+                          const dataUrl = await new Promise<string>((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(String(reader.result || ''));
+                            reader.onerror = () => reject(new Error('Kép beolvasása sikertelen.'));
+                            reader.readAsDataURL(compressed.file);
+                          });
+                          update('image_url', dataUrl);
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : 'Kép feldolgozása sikertelen.');
+                        } finally {
+                          setUploadingImage(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
+                  {form.image_url && (
+                    <button
+                      type="button"
+                      onClick={() => update('image_url', '')}
+                      style={{ backgroundColor: headerBg, borderColor: cardBorder, color: textColor }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 border rounded-lg text-xs font-bold hover:opacity-80 cursor-pointer shrink-0"
+                    >
+                      <Trash2 size={13} /> Törlés
+                    </button>
+                  )}
+                </div>
                 {form.image_url && (
                   <div className="mt-2.5 p-2 bg-gray-900 border border-gray-800 rounded-xl max-w-xs">
                     <img src={form.image_url} alt="Fő kép előnézet" className="w-full h-36 object-contain rounded-lg bg-black/40" />

@@ -6,17 +6,11 @@ import {
   Pencil,
   Trash2,
   ExternalLink,
-  RefreshCw,
   RotateCcw,
-  Power,
-  PowerOff,
   X,
   Save,
   CheckCircle2,
-  AlertCircle,
 } from 'lucide-react';
-import type { Tool } from '../lib/supabase';
-import { listTools, setToolStatus, deleteTool } from '../services/toolService';
 import {
   DEFAULT_SOFTWARE_CATALOG,
   SOFTWARE_CATEGORY_LABELS,
@@ -28,22 +22,12 @@ import {
 import { useAdminTheme } from '../components/admin/adminTheme';
 import AdminPageHeader from '../components/admin/AdminPageHeader';
 import AdminEmptyState from '../components/admin/AdminEmptyState';
-import EditToolModal from '../components/EditToolModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useToast } from '../components/ToastProvider';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 
-const SOFTWARE_TOOL_TYPE = 'Digitális eszközök és szoftverek';
-
-type ActiveTab = 'catalog' | 'encyclopedia';
 type CategoryFilter = 'all' | SoftwareCategory;
-type ToolStatusFilter = 'all' | Tool['status'];
-
-const STATUS_BADGE: Record<Tool['status'], { label: string; class: string }> = {
-  active: { label: 'Aktív', class: 'bg-green-500/10 text-green-400 border-green-500/20' },
-  discontinued: { label: 'Kivezetve', class: 'bg-gray-500/10 text-gray-400 border-gray-500/20' },
-};
 
 function normalizeSearchText(value: string): string {
   return value
@@ -97,10 +81,7 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
     badgeTextColor,
   } = useAdminTheme();
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('catalog');
   const [search, setSearch] = useState(initialSearchQuery || '');
-
-  // Tab 1: Software Catalog (__SYSTEM_CONFIG_SOFTWARE_CATALOG__)
   const [catalog, setCatalog] = useState<SoftwareEntry[]>(DEFAULT_SOFTWARE_CATALOG);
   const [catalogLoading, setCatalogLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
@@ -110,16 +91,6 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
   const [savingCatalog, setSavingCatalog] = useState(false);
   const [entryToDelete, setEntryToDelete] = useState<SoftwareEntry | null>(null);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
-
-  // Tab 2: Encyclopedia software tools (tools table, type === 'Digitális eszközök és szoftverek')
-  const [encTools, setEncTools] = useState<Tool[]>([]);
-  const [encLoading, setEncLoading] = useState(true);
-  const [encError, setEncError] = useState<string | null>(null);
-  const [encStatusFilter, setEncStatusFilter] = useState<ToolStatusFilter>('all');
-  const [editingTool, setEditingTool] = useState<Tool | null>(null);
-  const [toolModalOpen, setToolModalOpen] = useState(false);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [toolToDelete, setToolToDelete] = useState<Tool | null>(null);
 
   useEffect(() => {
     if (initialSearchQuery !== undefined) {
@@ -139,23 +110,9 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
     }
   }, []);
 
-  const loadEncTools = useCallback(async () => {
-    setEncLoading(true);
-    setEncError(null);
-    try {
-      const all = await listTools({ status: 'all' });
-      setEncTools(all.filter((t) => (t.type ?? '').trim() === SOFTWARE_TOOL_TYPE));
-    } catch (err) {
-      setEncError(err instanceof Error ? err.message : 'Hiba történt a szoftverek betöltésekor.');
-    } finally {
-      setEncLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     loadCatalog();
-    loadEncTools();
-  }, [loadCatalog, loadEncTools]);
+  }, [loadCatalog]);
 
   const filteredCatalog = useMemo(() => {
     const q = normalizeSearchText(search);
@@ -172,19 +129,6 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
       );
     });
   }, [catalog, categoryFilter, search]);
-
-  const filteredEncTools = useMemo(() => {
-    const q = normalizeSearchText(search);
-    return encTools.filter((t) => {
-      if (encStatusFilter !== 'all' && t.status !== encStatusFilter) return false;
-      if (!q) return true;
-      return (
-        normalizeSearchText(t.name).includes(q) ||
-        normalizeSearchText(t.subtype ?? '').includes(q) ||
-        normalizeSearchText(t.brand ?? '').includes(q)
-      );
-    });
-  }, [encTools, encStatusFilter, search]);
 
   function openCreateCatalog() {
     setEditingEntry(null);
@@ -290,43 +234,11 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
     }
   }
 
-  async function handleToggleToolStatus(tool: Tool) {
-    const next: Tool['status'] = tool.status === 'active' ? 'discontinued' : 'active';
-    setTogglingId(tool.id);
-    try {
-      await setToolStatus(tool.id, next);
-      setEncTools((prev) =>
-        prev.map((t) => (t.id === tool.id ? { ...t, status: next, updated_at: new Date().toISOString() } : t))
-      );
-      toast.success(`Szoftver ${next === 'active' ? 'aktiválva' : 'kivezetve'}.`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Státusz módosítás sikertelen.');
-    } finally {
-      setTogglingId(null);
-    }
-  }
-
-  function handleSavedTool(saved: Tool) {
-    setEncTools((prev) => {
-      if ((saved.type ?? '').trim() !== SOFTWARE_TOOL_TYPE) {
-        return prev.filter((t) => t.id !== saved.id);
-      }
-      const existed = prev.some((t) => t.id === saved.id || (Boolean(saved.slug) && t.slug === saved.slug));
-      if (existed) {
-        return prev.map((t) => (t.id === saved.id || (Boolean(saved.slug) && t.slug === saved.slug) ? { ...t, ...saved } : t));
-      }
-      return [saved, ...prev];
-    });
-    toast.success('Bejegyzés sikeresen elmentve.');
-    setToolModalOpen(false);
-    setEditingTool(null);
-  }
-
   return (
     <div className="space-y-6" style={{ color: textColor }}>
       <AdminPageHeader
         title="Szoftverek Kezelő"
-        description="Építőipari tervező-, költségvetés-készítő, statikai és építésvezetési szoftverek központi kezelése."
+        description={`Összesen ${catalog.length} szoftver • Építőipari tervező-, költségvetés-készítő, statikai és építésvezetési szoftverek kezelése.`}
         icon={<Laptop size={22} />}
         cardBorder={cardBorder}
         cardHighlight={cardHighlight}
@@ -334,83 +246,25 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
         mutedTextColor={mutedTextColor}
         actions={
           <div className="flex items-center gap-2.5 flex-wrap">
-            {activeTab === 'catalog' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setResetConfirmOpen(true)}
-                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                  className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
-                >
-                  <RotateCcw size={14} /> Alapértelmezett
-                </button>
-                <button
-                  type="button"
-                  onClick={openCreateCatalog}
-                  style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
-                  className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-lg"
-                >
-                  <Plus size={15} /> Új szoftver hozzáadása
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={loadEncTools}
-                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                  className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
-                >
-                  <RefreshCw size={14} /> Frissítés
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingTool(null);
-                    setToolModalOpen(true);
-                  }}
-                  style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
-                  className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-lg"
-                >
-                  <Plus size={15} /> Új enciklopédia szoftver
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => setResetConfirmOpen(true)}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
+            >
+              <RotateCcw size={14} /> Alapértelmezett
+            </button>
+            <button
+              type="button"
+              onClick={openCreateCatalog}
+              style={{ backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }}
+              className="et-admin-btn-primary et-focus-ring px-4 py-2 shadow-lg"
+            >
+              <Plus size={15} /> Új szoftver hozzáadása
+            </button>
           </div>
         }
       />
-
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setActiveTab('catalog')}
-          style={
-            activeTab === 'catalog'
-              ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
-              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
-          }
-          className={`et-focus-ring px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === 'catalog' ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
-          }`}
-        >
-          Szoftverkatalógus ({catalog.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('encyclopedia')}
-          style={
-            activeTab === 'encyclopedia'
-              ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
-              : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
-          }
-          className={`et-focus-ring px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
-            activeTab === 'encyclopedia' ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
-          }`}
-        >
-          Enciklopédia szoftverek ({encTools.length})
-        </button>
-      </div>
 
       {/* Filters & Search */}
       <div style={{ borderColor: cardBorder }} className="et-admin-glass flex flex-col lg:flex-row lg:items-center justify-between gap-4 border p-4 rounded-2xl">
@@ -426,321 +280,152 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
           />
         </div>
 
-        {activeTab === 'catalog' ? (
-          <div className="flex items-center gap-2 flex-wrap">
-            {(
-              [
-                { id: 'all', label: 'Összes' },
-                { id: 'bim_cad', label: 'BIM & CAD' },
-                { id: 'koltsegvetes', label: 'Költségvetés' },
-                { id: 'statika', label: 'Statika' },
-                { id: 'projekt', label: 'Építésvezetés' },
-              ] as const
-            ).map((cat) => {
-              const selected = categoryFilter === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat.id)}
-                  style={
-                    selected
-                      ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
-                      : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
-                  }
-                  className={`et-focus-ring px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    selected ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 flex-wrap">
-            {(
-              [
-                { id: 'all', label: 'Összes státusz' },
-                { id: 'active', label: 'Aktív' },
-                { id: 'discontinued', label: 'Kivezetve' },
-              ] as const
-            ).map((st) => {
-              const selected = encStatusFilter === st.id;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setEncStatusFilter(st.id)}
-                  style={
-                    selected
-                      ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
-                      : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
-                  }
-                  className={`et-focus-ring px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                    selected ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
-                  }`}
-                >
-                  {st.label}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {(
+            [
+              { id: 'all', label: 'Összes' },
+              { id: 'bim_cad', label: 'BIM & CAD' },
+              { id: 'koltsegvetes', label: 'Költségvetés' },
+              { id: 'statika', label: 'Statika' },
+              { id: 'projekt', label: 'Építésvezetés' },
+            ] as const
+          ).map((cat) => {
+            const selected = categoryFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(cat.id)}
+                style={
+                  selected
+                    ? { backgroundColor: cardHighlight, color: getContrastTextColor(cardHighlight) }
+                    : { backgroundColor: innerCardBg, borderColor: cardBorder, color: mutedTextColor }
+                }
+                className={`et-focus-ring px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                  selected ? 'shadow-md font-extrabold' : 'border hover:opacity-90'
+                }`}
+              >
+                {cat.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* TAB 1: Software Catalog Grid */}
-      {activeTab === 'catalog' && (
-        <>
-          {catalogLoading ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {Array.from({ length: 3 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  style={{ borderColor: cardBorder }}
-                  className="et-admin-glass border rounded-2xl p-5 h-56 animate-pulse"
-                />
-              ))}
-            </div>
-          ) : filteredCatalog.length === 0 ? (
-            <AdminEmptyState
-              icon={<Laptop size={24} />}
-              title="Nincs megjeleníthető szoftver"
-              description="Próbálj meg más keresőkifejezést vagy kategóriaszűrőt választani, vagy adj hozzá új szoftvert."
-              cardBorder={cardBorder}
-              cardHighlight={cardHighlight}
-              textColor={textColor}
-              mutedTextColor={mutedTextColor}
+      {/* Software Catalog Grid */}
+      {catalogLoading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 3 }).map((_, idx) => (
+            <div
+              key={idx}
+              style={{ borderColor: cardBorder }}
+              className="et-admin-glass border rounded-2xl p-5 h-56 animate-pulse"
             />
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredCatalog.map((entry) => {
-                const safeUrl = sanitizeExternalUrl(entry.websiteUrl);
-                return (
-                  <div
-                    key={entry.id}
-                    style={{ borderColor: cardBorder, color: textColor }}
-                    className="et-admin-glass et-admin-kpi-card !p-0 border rounded-2xl overflow-hidden flex flex-col justify-between"
-                  >
-                    <div className="p-5 space-y-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <span
-                          style={{
-                            backgroundColor: badgeBgColor,
-                            borderColor: `${cardHighlight}44`,
-                            color: badgeTextColor,
-                          }}
-                          className="px-2.5 py-1 border rounded-full text-[10px] font-bold uppercase tracking-wider"
-                        >
-                          {entry.categoryLabel}
-                        </span>
-                        {safeUrl && (
-                          <a
-                            href={safeUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            style={{ color: mutedTextColor }}
-                            className="et-focus-ring p-1 rounded-lg hover:opacity-80 transition-opacity"
-                            title="Hivatalos weboldal"
-                            aria-label={`${entry.name} weboldala`}
-                          >
-                            <ExternalLink size={14} />
-                          </a>
-                        )}
-                      </div>
-
-                      <div>
-                        <h3 style={{ color: textColor }} className="text-base font-extrabold leading-snug">
-                          {entry.name}
-                        </h3>
-                        <p style={{ color: mutedTextColor }} className="text-xs font-semibold mt-0.5">
-                          {entry.vendor} • {entry.platform || '—'}
-                        </p>
-                      </div>
-
-                      <p style={{ color: mutedTextColor }} className="text-xs leading-relaxed line-clamp-3">
-                        {entry.summary}
-                      </p>
-
-                      {entry.highlights.length > 0 && (
-                        <ul className="space-y-1 pt-1">
-                          {entry.highlights.slice(0, 3).map((hl) => (
-                            <li key={hl} style={{ color: textColor }} className="text-[11px] flex items-start gap-1.5">
-                              <CheckCircle2 size={12} style={{ color: badgeTextColor }} className="shrink-0 mt-0.5" />
-                              <span className="line-clamp-1">{hl}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <div
-                      style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
-                      className="p-4 border-t flex items-center justify-between gap-2"
+          ))}
+        </div>
+      ) : filteredCatalog.length === 0 ? (
+        <AdminEmptyState
+          icon={<Laptop size={24} />}
+          title="Nincs megjeleníthető szoftver"
+          description="Próbálj meg más keresőkifejezést vagy kategóriaszűrőt választani, vagy adj hozzá új szoftvert."
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredCatalog.map((entry) => {
+            const safeUrl = sanitizeExternalUrl(entry.websiteUrl);
+            return (
+              <div
+                key={entry.id}
+                style={{ borderColor: cardBorder, color: textColor }}
+                className="et-admin-glass et-admin-kpi-card !p-0 border rounded-2xl overflow-hidden flex flex-col justify-between"
+              >
+                <div className="p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      style={{
+                        backgroundColor: badgeBgColor,
+                        borderColor: `${cardHighlight}44`,
+                        color: badgeTextColor,
+                      }}
+                      className="px-2.5 py-1 border rounded-full text-[10px] font-bold uppercase tracking-wider"
                     >
-                      <span style={{ color: mutedTextColor }} className="text-[11px] truncate">
-                        {entry.license || '—'}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditCatalog(entry)}
-                          style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                          className="et-admin-btn-secondary et-focus-ring border px-3 py-1.5 !min-h-0 text-xs"
-                        >
-                          <Pencil size={13} /> Szerkesztés
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setEntryToDelete(entry)}
-                          className="et-admin-btn-danger et-focus-ring !p-1.5 !min-h-0"
-                          title="Törlés"
-                          aria-label={`${entry.name} törlése`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
-
-      {/* TAB 2: Encyclopedia Software Tools Table */}
-      {activeTab === 'encyclopedia' && (
-        <>
-          {encError && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3">
-              <AlertCircle size={18} className="text-red-400 shrink-0" />
-              <p className="text-red-400 text-sm flex-1">{encError}</p>
-              <button onClick={loadEncTools} className="text-red-400 text-sm font-bold hover:text-red-300">
-                Újrapróbálás
-              </button>
-            </div>
-          )}
-
-          {!encLoading && filteredEncTools.length === 0 ? (
-            <AdminEmptyState
-              icon={<Laptop size={24} />}
-              title="Nincs enciklopédia szoftverbejegyzés"
-              description="Adj hozzá egy digitális eszközt vagy szoftvert az enciklopédiához."
-              cardBorder={cardBorder}
-              cardHighlight={cardHighlight}
-              textColor={textColor}
-              mutedTextColor={mutedTextColor}
-            />
-          ) : (
-            <div style={{ borderColor: cardBorder }} className="et-admin-glass border rounded-2xl overflow-hidden">
-              <div className="et-admin-table-wrap overflow-x-auto">
-                <table className="et-admin-table w-full text-sm">
-                  <thead>
-                    <tr style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="border-b text-left">
-                      <th style={{ color: mutedTextColor }} className="px-4 py-3 text-xs font-bold uppercase tracking-wide">
-                        Szoftver
-                      </th>
-                      <th style={{ color: mutedTextColor }} className="px-4 py-3 text-xs font-bold uppercase tracking-wide whitespace-nowrap">
-                        Altípus / Márka
-                      </th>
-                      <th style={{ color: mutedTextColor }} className="px-4 py-3 text-xs font-bold uppercase tracking-wide whitespace-nowrap">
-                        Státusz
-                      </th>
-                      <th style={{ color: mutedTextColor }} className="px-4 py-3 text-xs font-bold uppercase tracking-wide text-right">
-                        Műveletek
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {encLoading ? (
-                      Array.from({ length: 3 }).map((_, idx) => (
-                        <tr key={idx}>
-                          <td colSpan={4} className="px-4 py-4">
-                            <div className="h-5 rounded bg-white/10 animate-pulse" />
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      filteredEncTools.map((t) => {
-                        const badge = STATUS_BADGE[t.status];
-                        return (
-                          <tr key={t.id} style={{ borderColor: cardBorder }} className="border-b last:border-b-0">
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-3">
-                                {t.image_url ? (
-                                  <img
-                                    src={t.image_url}
-                                    alt={t.name}
-                                    className="w-9 h-9 rounded-lg object-cover border shrink-0"
-                                    style={{ borderColor: cardBorder, backgroundColor: inputBg }}
-                                  />
-                                ) : (
-                                  <div
-                                    className="w-9 h-9 rounded-lg border flex items-center justify-center shrink-0"
-                                    style={{ borderColor: cardBorder, backgroundColor: inputBg, color: mutedTextColor }}
-                                  >
-                                    <Laptop size={14} />
-                                  </div>
-                                )}
-                                <span style={{ color: textColor }} className="font-bold">
-                                  {t.name}
-                                </span>
-                              </div>
-                            </td>
-                            <td style={{ color: mutedTextColor }} className="px-4 py-3 text-xs">
-                              {[t.subtype, t.brand].filter(Boolean).join(' • ') || '—'}
-                            </td>
-                            <td className="px-4 py-3 whitespace-nowrap">
-                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badge.class}`}>
-                                {badge.label}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={togglingId === t.id}
-                                  onClick={() => handleToggleToolStatus(t)}
-                                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                                  className="et-admin-btn-secondary et-focus-ring border !p-1.5 !min-h-0"
-                                  title={t.status === 'active' ? 'Kivezetés' : 'Aktiválás'}
-                                  aria-label={t.status === 'active' ? 'Kivezetés' : 'Aktiválás'}
-                                >
-                                  {t.status === 'active' ? <PowerOff size={14} /> : <Power size={14} />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingTool(t);
-                                    setToolModalOpen(true);
-                                  }}
-                                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                                  className="et-admin-btn-secondary et-focus-ring border px-2.5 py-1.5 !min-h-0 text-xs"
-                                >
-                                  <Pencil size={13} /> Szerkesztés
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setToolToDelete(t)}
-                                  className="et-admin-btn-danger et-focus-ring !p-1.5 !min-h-0"
-                                  title="Törlés"
-                                  aria-label={`${t.name} törlése`}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
+                      {entry.categoryLabel}
+                    </span>
+                    {safeUrl && (
+                      <a
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: mutedTextColor }}
+                        className="et-focus-ring p-1 rounded-lg hover:opacity-80 transition-opacity"
+                        title="Hivatalos weboldal"
+                        aria-label={`${entry.name} weboldala`}
+                      >
+                        <ExternalLink size={14} />
+                      </a>
                     )}
-                  </tbody>
-                </table>
+                  </div>
+
+                  <div>
+                    <h3 style={{ color: textColor }} className="text-base font-extrabold leading-snug">
+                      {entry.name}
+                    </h3>
+                    <p style={{ color: mutedTextColor }} className="text-xs font-semibold mt-0.5">
+                      {entry.vendor} • {entry.platform || '—'}
+                    </p>
+                  </div>
+
+                  <p style={{ color: mutedTextColor }} className="text-xs leading-relaxed line-clamp-3">
+                    {entry.summary}
+                  </p>
+
+                  {entry.highlights.length > 0 && (
+                    <ul className="space-y-1 pt-1">
+                      {entry.highlights.slice(0, 3).map((hl) => (
+                        <li key={hl} style={{ color: textColor }} className="text-[11px] flex items-start gap-1.5">
+                          <CheckCircle2 size={12} style={{ color: badgeTextColor }} className="shrink-0 mt-0.5" />
+                          <span className="line-clamp-1">{hl}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div
+                  style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                  className="p-4 border-t flex items-center justify-between gap-2"
+                >
+                  <span style={{ color: mutedTextColor }} className="text-[11px] truncate">
+                    {entry.license || '—'}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditCatalog(entry)}
+                      style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                      className="et-admin-btn-secondary et-focus-ring border px-3 py-1.5 !min-h-0 text-xs"
+                    >
+                      <Pencil size={13} /> Szerkesztés
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEntryToDelete(entry)}
+                      className="et-admin-btn-danger et-focus-ring !p-1.5 !min-h-0"
+                      title="Törlés"
+                      aria-label={`${entry.name} törlése`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
-          )}
-        </>
+            );
+          })}
+        </div>
       )}
 
       {/* Catalog Create/Edit Modal */}
@@ -926,19 +611,6 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
         </div>
       )}
 
-      {/* Encyclopedia Tool Editor Modal */}
-      {toolModalOpen && (
-        <EditToolModal
-          tool={editingTool}
-          onClose={() => {
-            setToolModalOpen(false);
-            setEditingTool(null);
-          }}
-          onSaved={handleSavedTool}
-          defaultType={SOFTWARE_TOOL_TYPE}
-        />
-      )}
-
       {/* Delete Catalog Entry Confirm */}
       <ConfirmDialog
         open={!!entryToDelete}
@@ -958,28 +630,6 @@ export default function AdminSoftwarePage({ initialSearchQuery }: AdminSoftwareP
         confirmLabel="Visszaállítás"
         onCancel={() => setResetConfirmOpen(false)}
         onConfirm={handleResetCatalog}
-      />
-
-      {/* Delete Encyclopedia Tool Confirm */}
-      <ConfirmDialog
-        open={!!toolToDelete}
-        title="Szoftver törlése"
-        message={`Biztosan törölni szeretnéd a(z) „${toolToDelete?.name || ''}” bejegyzést?`}
-        confirmLabel="Törlés"
-        destructive
-        onCancel={() => setToolToDelete(null)}
-        onConfirm={async () => {
-          if (!toolToDelete) return;
-          try {
-            await deleteTool(toolToDelete.id);
-            setEncTools((prev) => prev.filter((item) => item.id !== toolToDelete.id));
-            toast.success('Szoftver sikeresen törölve.');
-          } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : 'Hiba a szoftver törlésekor.');
-          } finally {
-            setToolToDelete(null);
-          }
-        }}
       />
     </div>
   );
