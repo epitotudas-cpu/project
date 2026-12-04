@@ -405,7 +405,6 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
   });
   const [isDynamicColorOpen, setIsDynamicColorOpen] = useState(false);
   const [dynamicColorTarget, setDynamicColorTarget] = useState<DynamicColorTargetKey>('adminAccentColor');
-  const [isKnobDragging, setIsKnobDragging] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -1987,20 +1986,37 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
               {renderSavedSwatches('primaryColor')}
             </div>
 
-              {/* Collapsible Dinamikus színvezérlés Panel */}
-              <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+              {/* Collapsible Dinamikus színvezérlés Panel (Premium Industrial) */}
+              <div
+                style={{
+                  borderColor: cardBorder,
+                  backgroundColor: headerBg,
+                  backgroundImage: 'linear-gradient(145deg, rgba(255,255,255,0.04) 0%, rgba(0,0,0,0.18) 100%)',
+                }}
+                className="rounded-2xl border overflow-hidden shadow-md transition-colors duration-200 motion-reduce:transition-none"
+              >
                 <button
                   type="button"
                   onClick={() => setIsDynamicColorOpen((prev) => !prev)}
                   aria-expanded={isDynamicColorOpen}
-                  className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                  className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer hover:opacity-95 transition-opacity duration-150 motion-reduce:transition-none"
                   style={{ color: textColor }}
                 >
-                  <span className="flex items-center gap-2">
-                    <SlidersHorizontal size={14} style={{ color: cardHighlight }} />
-                    <span>Dinamikus színvezérlés</span>
+                  <span className="flex items-center gap-2 min-w-0">
+                    <SlidersHorizontal size={14} style={{ color: cardHighlight }} className="shrink-0" />
+                    <span className="truncate">Dinamikus színvezérlés</span>
                   </span>
-                  {isDynamicColorOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span
+                      className="w-3 h-3 rounded-full border border-white/25 shadow-inner"
+                      style={{
+                        backgroundColor:
+                          settings[dynamicColorTarget] ||
+                          (DYNAMIC_COLOR_TARGETS.find((item) => item.key === dynamicColorTarget)?.fallback ?? '#FFC400'),
+                      }}
+                    />
+                    {isDynamicColorOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                  </span>
                 </button>
 
                 {isDynamicColorOpen && (() => {
@@ -2009,85 +2025,25 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   const rawTargetHex = settings[targetDef.key] || targetDef.fallback;
                   const hsl = parseHexToHsl(rawTargetHex, targetDef.fallback);
                   const clampedLightness = Math.max(KNOB_MIN_LIGHTNESS, Math.min(KNOB_MAX_LIGHTNESS, hsl.l));
-                  const ratio = (clampedLightness - KNOB_MIN_LIGHTNESS) / (KNOB_MAX_LIGHTNESS - KNOB_MIN_LIGHTNESS);
-                  const knobAngleDeg = -135 + ratio * 270;
+                  const lowHex = hslToHex(hsl.h, hsl.s, KNOB_MIN_LIGHTNESS);
+                  const midHex = hslToHex(hsl.h, hsl.s, 50);
+                  const highHex = hslToHex(hsl.h, hsl.s, KNOB_MAX_LIGHTNESS);
+                  const toneSteps = [15, 30, 50, 70, 85];
 
-                  const setTargetLightness = (nextL: number) => {
+                  const updateHsl = (nextH: number, nextS: number, nextL: number) => {
                     const boundedL = Math.max(KNOB_MIN_LIGHTNESS, Math.min(KNOB_MAX_LIGHTNESS, Math.round(nextL)));
-                    const nextHex = hslToHex(hsl.h, hsl.s, boundedL);
+                    const effectiveS = nextS === 0 && nextH !== hsl.h ? 70 : nextS;
+                    const nextHex = hslToHex(nextH, effectiveS, boundedL);
                     updateColorPreview({ [targetDef.key]: nextHex } as Partial<SiteSettings>);
                   };
 
-                  const updateFromPointer = (clientX: number, clientY: number, rect: DOMRect) => {
-                    const cx = rect.left + rect.width / 2;
-                    const cy = rect.top + rect.height / 2;
-                    const dx = clientX - cx;
-                    const dy = clientY - cy;
-                    // Angle in degrees where top (12 o'clock) = 0, right = 90, left = -90, bottom = ±180
-                    let angleFromTop = (Math.atan2(dx, -dy) * 180) / Math.PI;
-                    if (angleFromTop < -135) angleFromTop = -135;
-                    if (angleFromTop > 135) angleFromTop = 135;
-                    const nextRatio = (angleFromTop + 135) / 270;
-                    const nextL = KNOB_MIN_LIGHTNESS + nextRatio * (KNOB_MAX_LIGHTNESS - KNOB_MIN_LIGHTNESS);
-                    setTargetLightness(nextL);
-                  };
-
-                  const handleKnobKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-                    const step = e.shiftKey ? 5 : 1;
-                    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
-                      e.preventDefault();
-                      setTargetLightness(clampedLightness + step);
-                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
-                      e.preventDefault();
-                      setTargetLightness(clampedLightness - step);
-                    } else if (e.key === 'PageUp') {
-                      e.preventDefault();
-                      setTargetLightness(clampedLightness + 10);
-                    } else if (e.key === 'PageDown') {
-                      e.preventDefault();
-                      setTargetLightness(clampedLightness - 10);
-                    } else if (e.key === 'Home') {
-                      e.preventDefault();
-                      setTargetLightness(KNOB_MIN_LIGHTNESS);
-                    } else if (e.key === 'End') {
-                      e.preventDefault();
-                      setTargetLightness(KNOB_MAX_LIGHTNESS);
-                    }
-                  };
-
-                  // Arc helper for 270° rotary dial (radius = 40, center = 56,56)
-                  const polarToCartesian = (cx: number, cy: number, r: number, angleDeg: number) => {
-                    const rad = ((angleDeg - 90) * Math.PI) / 180;
-                    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
-                  };
-                  const describeArc = (cx: number, cy: number, r: number, startAngle: number, endAngle: number) => {
-                    const start = polarToCartesian(cx, cy, r, endAngle);
-                    const end = polarToCartesian(cx, cy, r, startAngle);
-                    const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
-                    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
-                  };
-
-                  const trackPath = describeArc(56, 56, 40, -135, 135);
-                  const activeArcPath =
-                    knobAngleDeg > -134.5 ? describeArc(56, 56, 40, -135, knobAngleDeg) : '';
-                  const needleEnd = polarToCartesian(56, 56, 26, knobAngleDeg);
-
-                  // Graph coordinates (viewBox 0 0 240 88)
-                  const graphPadX = 14;
-                  const graphW = 240 - graphPadX * 2;
-                  const graphTop = 12;
-                  const graphBottom = 74;
-                  const graphH = graphBottom - graphTop;
-                  const currentGraphX = graphPadX + ratio * graphW;
-                  const currentGraphY = graphBottom - ratio * graphH;
-                  const midLowHex = hslToHex(hsl.h, hsl.s, KNOB_MIN_LIGHTNESS);
-                  const midHex = hslToHex(hsl.h, hsl.s, 50);
-                  const midHighHex = hslToHex(hsl.h, hsl.s, KNOB_MAX_LIGHTNESS);
-
                   return (
-                    <div className="px-4 pb-4 pt-1 space-y-3 border-t" style={{ borderColor: cardBorder }}>
-                      {/* Target color selector (5 existing settings) */}
-                      <div className="flex flex-wrap gap-1.5 pt-2" role="tablist" aria-label="Színbeállítás kiválasztása">
+                    <div
+                      className="px-4 pb-4 pt-3 space-y-3.5 border-t"
+                      style={{ borderColor: cardBorder }}
+                    >
+                      {/* Target selector: 5 existing color settings */}
+                      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Színbeállítás kiválasztása">
                         {DYNAMIC_COLOR_TARGETS.map((item) => {
                           const itemHex = settings[item.key] || item.fallback;
                           const isSelected = item.key === targetDef.key;
@@ -2100,13 +2056,21 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                               onClick={() => setDynamicColorTarget(item.key)}
                               style={
                                 isSelected
-                                  ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight, color: textColor }
-                                  : { backgroundColor: inputBg, borderColor: cardBorder, color: mutedTextColor }
+                                  ? {
+                                      backgroundColor: `${cardHighlight}1E`,
+                                      borderColor: cardHighlight,
+                                      color: textColor,
+                                    }
+                                  : {
+                                      backgroundColor: inputBg,
+                                      borderColor: cardBorder,
+                                      color: mutedTextColor,
+                                    }
                               }
-                              className="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:opacity-90 min-h-[34px]"
+                              className="et-focus-ring px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all duration-150 motion-reduce:transition-none hover:opacity-90 min-h-[34px]"
                             >
                               <span
-                                className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                                className="w-3 h-3 rounded-full shrink-0 border border-white/25 shadow-sm"
                                 style={{ backgroundColor: itemHex }}
                               />
                               <span>{item.label}</span>
@@ -2115,214 +2079,128 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                         })}
                       </div>
 
-                      {/* Compact Industrial Rotary Knob + Live Lightness Graph */}
-                      <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-3 items-center">
-                        {/* Rotary Knob */}
-                        <div className="flex flex-col items-center gap-1.5">
-                          <div
-                            role="slider"
-                            tabIndex={0}
-                            aria-label={`${targetDef.label} világosság`}
-                            aria-valuemin={KNOB_MIN_LIGHTNESS}
-                            aria-valuemax={KNOB_MAX_LIGHTNESS}
-                            aria-valuenow={clampedLightness}
-                            aria-valuetext={`${clampedLightness}% világosság (${hsl.hex})`}
-                            onKeyDown={handleKnobKeyDown}
-                            onPointerDown={(e) => {
-                              e.preventDefault();
-                              e.currentTarget.setPointerCapture(e.pointerId);
-                              setIsKnobDragging(true);
-                              updateFromPointer(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-                            }}
-                            onPointerMove={(e) => {
-                              if (!isKnobDragging) return;
-                              updateFromPointer(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
-                            }}
-                            onPointerUp={(e) => {
-                              if (!isKnobDragging) return;
-                              setIsKnobDragging(false);
-                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                                e.currentTarget.releasePointerCapture(e.pointerId);
-                              }
-                            }}
-                            onPointerCancel={() => setIsKnobDragging(false)}
-                            className="et-focus-ring relative select-none touch-none cursor-grab active:cursor-grabbing rounded-full p-1"
-                            style={{ width: 112, height: 112 }}
-                          >
-                            <svg viewBox="0 0 112 112" className="w-full h-full overflow-visible" aria-hidden="true">
-                              {/* Outer subtle bezel */}
-                              <circle
-                                cx="56"
-                                cy="56"
-                                r="50"
-                                fill={inputBg}
-                                stroke={cardBorder}
-                                strokeWidth="1"
-                              />
-                              {/* Background arc track */}
-                              <path
-                                d={trackPath}
-                                fill="none"
-                                stroke={cardBorder}
-                                strokeWidth="5"
-                                strokeLinecap="round"
-                              />
-                              {/* Active arc */}
-                              {activeArcPath && (
-                                <path
-                                  d={activeArcPath}
-                                  fill="none"
-                                  stroke={hsl.hex}
-                                  strokeWidth="5"
-                                  strokeLinecap="round"
-                                />
-                              )}
-                              {/* Inner metallic dial cap */}
-                              <circle
-                                cx="56"
-                                cy="56"
-                                r="30"
-                                fill={headerBg}
-                                stroke={cardBorder}
-                                strokeWidth="1.25"
-                              />
-                              {/* Indicator line */}
-                              <line
-                                x1="56"
-                                y1="56"
-                                x2={needleEnd.x}
-                                y2={needleEnd.y}
-                                stroke={cardHighlight}
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                              />
-                              <circle cx="56" cy="56" r="3.5" fill={cardHighlight} />
-                            </svg>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              aria-label="Világosság csökkentése"
-                              onClick={() => setTargetLightness(clampedLightness - 2)}
-                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                              className="w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center cursor-pointer hover:opacity-90"
-                            >
-                              -
-                            </button>
-                            <span
-                              className="px-2 py-1 rounded-lg text-[11px] font-mono font-bold tabular-nums border"
-                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: cardHighlight }}
-                            >
-                              {clampedLightness}%
-                            </span>
-                            <button
-                              type="button"
-                              aria-label="Világosság növelése"
-                              onClick={() => setTargetLightness(clampedLightness + 2)}
-                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-                              className="w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center cursor-pointer hover:opacity-90"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Real-time Lightness Graph + Readout */}
-                        <div
-                          style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-                          className="rounded-xl border p-3 space-y-2 min-w-0"
+                      {/* Active Swatch + Editable HEX + Contrast Readout */}
+                      <div
+                        style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+                        className="p-3 rounded-xl border flex items-center gap-3 shadow-inner"
+                      >
+                        <label
+                          className="relative w-10 h-10 rounded-xl shrink-0 border border-white/20 shadow-md cursor-pointer overflow-hidden ring-1 ring-black/30"
+                          style={{ backgroundColor: hsl.hex }}
+                          title={`${targetDef.label} színválasztó`}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <span className="font-bold flex items-center gap-1.5" style={{ color: textColor }}>
-                              <span
-                                className="w-3 h-3 rounded-sm border border-white/20 shrink-0"
-                                style={{ backgroundColor: hsl.hex }}
-                              />
+                          <input
+                            type="color"
+                            aria-label={`${targetDef.label} színválasztó`}
+                            value={hsl.hex}
+                            onChange={(e) => updateColorPreview({ [targetDef.key]: e.target.value.toUpperCase() } as Partial<SiteSettings>)}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          />
+                        </label>
+                        <div className="flex-1 min-w-0 space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold truncate" style={{ color: textColor }}>
                               {targetDef.label}
                             </span>
-                            <span className="font-mono tabular-nums" style={{ color: mutedTextColor }}>
-                              H:{hsl.h}° · S:{hsl.s}% · L:{clampedLightness}% · <strong style={{ color: textColor }}>{hsl.hex}</strong>
+                            <span
+                              className="text-[10px] font-mono px-1.5 py-0.5 rounded border shrink-0"
+                              style={{ borderColor: cardBorder, color: mutedTextColor }}
+                            >
+                              {getContrastTextColor(hsl.hex) === '#FFFFFF' ? 'Világos szöveg' : 'Sötét szöveg'}
                             </span>
                           </div>
-
-                          <svg
-                            viewBox="0 0 240 88"
-                            className="w-full h-22 block"
-                            role="img"
-                            aria-label={`${targetDef.label} világosság grafikon: ${clampedLightness}%`}
-                          >
-                            <defs>
-                              <linearGradient id={`et-hsl-grad-${targetDef.key}`} x1="0%" y1="0%" x2="100%" y2="0%">
-                                <stop offset="0%" stopColor={midLowHex} />
-                                <stop offset="50%" stopColor={midHex} />
-                                <stop offset="100%" stopColor={midHighHex} />
-                              </linearGradient>
-                            </defs>
-                            {/* Subtle horizontal grid */}
-                            <line x1={graphPadX} y1={graphTop} x2={graphPadX + graphW} y2={graphTop} stroke={cardBorder} strokeDasharray="2 3" strokeWidth="1" />
-                            <line x1={graphPadX} y1={graphTop + graphH / 2} x2={graphPadX + graphW} y2={graphTop + graphH / 2} stroke={cardBorder} strokeDasharray="2 3" strokeWidth="1" />
-                            <line x1={graphPadX} y1={graphBottom} x2={graphPadX + graphW} y2={graphBottom} stroke={cardBorder} strokeWidth="1" />
-
-                            {/* Tonal ramp area under curve */}
-                            <polygon
-                              points={`${graphPadX},${graphBottom} ${graphPadX + graphW},${graphTop} ${graphPadX + graphW},${graphBottom}`}
-                              fill={`url(#et-hsl-grad-${targetDef.key})`}
-                              fillOpacity="0.28"
-                            />
-                            {/* Lightness ramp line */}
-                            <line
-                              x1={graphPadX}
-                              y1={graphBottom}
-                              x2={graphPadX + graphW}
-                              y2={graphTop}
-                              stroke={`url(#et-hsl-grad-${targetDef.key})`}
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                            />
-                            {/* Current position vertical hairline */}
-                            <line
-                              x1={currentGraphX}
-                              y1={graphTop}
-                              x2={currentGraphX}
-                              y2={graphBottom}
-                              stroke={cardHighlight}
-                              strokeDasharray="3 2"
-                              strokeWidth="1.25"
-                            />
-                            {/* Current position marker */}
-                            <circle cx={currentGraphX} cy={currentGraphY} r="6" fill={hsl.hex} stroke={cardHighlight} strokeWidth="2" />
-                            <text
-                              x={graphPadX}
-                              y="85"
-                              fontSize="8"
-                              fill={mutedTextColor}
-                              fontFamily="monospace"
-                            >
-                              {KNOB_MIN_LIGHTNESS}%
-                            </text>
-                            <text
-                              x={graphPadX + graphW / 2}
-                              y="85"
-                              fontSize="8"
-                              fill={mutedTextColor}
-                              textAnchor="middle"
-                              fontFamily="monospace"
-                            >
-                              50%
-                            </text>
-                            <text
-                              x={graphPadX + graphW}
-                              y="85"
-                              fontSize="8"
-                              fill={mutedTextColor}
-                              textAnchor="end"
-                              fontFamily="monospace"
-                            >
-                              {KNOB_MAX_LIGHTNESS}%
-                            </text>
-                          </svg>
+                          <input
+                            type="text"
+                            aria-label={`${targetDef.label} HEX érték`}
+                            value={rawTargetHex}
+                            onChange={(e) => updateColorPreview({ [targetDef.key]: e.target.value } as Partial<SiteSettings>)}
+                            style={{
+                              backgroundColor: headerBg,
+                              borderColor: cardBorder,
+                              color: textColor,
+                            }}
+                            className="et-focus-ring w-full border rounded-lg px-2.5 py-1 text-xs font-mono uppercase focus:outline-none"
+                          />
                         </div>
+                      </div>
+
+                      {/* Compact Precision Sliders: Hue + Lightness */}
+                      <div className="space-y-2.5">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <label htmlFor={`et-dyn-hue-${targetDef.key}`} className="font-semibold" style={{ color: textColor }}>
+                              Színárnyalat
+                            </label>
+                            <span className="font-mono tabular-nums font-bold" style={{ color: cardHighlight }}>
+                              {hsl.h}°
+                            </span>
+                          </div>
+                          <input
+                            id={`et-dyn-hue-${targetDef.key}`}
+                            type="range"
+                            min={0}
+                            max={360}
+                            step={1}
+                            value={hsl.h}
+                            onChange={(e) => updateHsl(Number(e.target.value), hsl.s, clampedLightness)}
+                            style={{
+                              background:
+                                'linear-gradient(to right, #EF4444 0%, #EAB308 17%, #22C55E 33%, #06B6D4 50%, #3B82F6 67%, #A855F7 83%, #EF4444 100%)',
+                              accentColor: cardHighlight,
+                            }}
+                            className="et-focus-ring w-full h-2.5 rounded-full appearance-none cursor-pointer border border-white/15"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <label htmlFor={`et-dyn-light-${targetDef.key}`} className="font-semibold" style={{ color: textColor }}>
+                              Világosság
+                            </label>
+                            <span className="font-mono tabular-nums font-bold" style={{ color: cardHighlight }}>
+                              {clampedLightness}%
+                            </span>
+                          </div>
+                          <input
+                            id={`et-dyn-light-${targetDef.key}`}
+                            type="range"
+                            min={KNOB_MIN_LIGHTNESS}
+                            max={KNOB_MAX_LIGHTNESS}
+                            step={1}
+                            value={clampedLightness}
+                            onChange={(e) => updateHsl(hsl.h, hsl.s, Number(e.target.value))}
+                            style={{
+                              background: `linear-gradient(to right, ${lowHex} 0%, ${midHex} 50%, ${highHex} 100%)`,
+                              accentColor: cardHighlight,
+                            }}
+                            className="et-focus-ring w-full h-2.5 rounded-full appearance-none cursor-pointer border border-white/15"
+                          />
+                        </div>
+                      </div>
+
+                      {/* 5 Tonal Quick-Step Chips */}
+                      <div className="grid grid-cols-5 gap-1.5 pt-0.5">
+                        {toneSteps.map((tone) => {
+                          const toneHex = hslToHex(hsl.h, hsl.s, tone);
+                          const isNear = Math.abs(clampedLightness - tone) <= 3;
+                          return (
+                            <button
+                              key={tone}
+                              type="button"
+                              onClick={() => updateHsl(hsl.h, hsl.s, tone)}
+                              aria-label={`${targetDef.label} ${tone}% világosság (${toneHex})`}
+                              title={`${tone}% (${toneHex})`}
+                              style={{
+                                backgroundColor: toneHex,
+                                borderColor: isNear ? cardHighlight : 'rgba(255,255,255,0.18)',
+                                color: getContrastTextColor(toneHex),
+                              }}
+                              className="et-focus-ring h-7 rounded-lg border text-[10px] font-mono font-bold transition-transform duration-150 motion-reduce:transition-none hover:scale-[1.03] active:scale-[0.98] cursor-pointer flex items-center justify-center shadow-sm"
+                            >
+                              {tone}%
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   );
