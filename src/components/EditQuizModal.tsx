@@ -177,10 +177,10 @@ export default function EditQuizModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[1100] bg-black/75 backdrop-blur-md flex justify-center p-4 overflow-y-auto">
       <div
         style={{ backgroundColor: isPartnerContext ? cardBg : undefined, borderColor: cardBorder, color: textColor }}
-        className={`${isPartnerContext ? 'rounded-3xl shadow-2xl' : 'et-admin-glass et-admin-modal'} border max-w-4xl w-full p-6 sm:p-8 space-y-6 my-8`}
+        className={`${isPartnerContext ? 'rounded-3xl shadow-2xl' : 'et-admin-glass et-admin-modal'} border max-w-4xl w-full p-6 sm:p-8 space-y-6 my-auto`}
       >
         <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
           <h3 style={{ color: textColor }} className="text-xl font-black flex items-center gap-2">
