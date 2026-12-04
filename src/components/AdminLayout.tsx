@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, type ReactNode, type CSSProperties } from 'react';
+import { useState, useEffect, useMemo, Suspense, type ReactNode, type CSSProperties } from 'react';
 import { onAuthStateChange } from '../lib/authClient';
 import { getAuthDebugInfo, signOutAdmin, type AuthDebugInfo } from '../lib/authService';
 import { useSiteSettings, getAdminScopeCssVars } from '../services/siteSettingsService';
@@ -6,7 +6,34 @@ import AdminSidebar from './AdminSidebar';
 import AdminHeader from './AdminHeader';
 import AdminLogin from './AdminLogin';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
+import { useAdminTheme } from './admin/adminTheme';
 import type { AdminView } from './AdminSidebar';
+
+function AdminContentFallback() {
+  const { cardBorder, skeletonBg } = useAdminTheme();
+  return (
+    <div className="space-y-6" role="status" aria-live="polite" aria-label="Oldal betöltése">
+      <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero border rounded-2xl p-5 sm:p-6">
+        <div className="flex items-center gap-3.5">
+          <div style={{ backgroundColor: skeletonBg }} className="w-11 h-11 rounded-xl animate-pulse shrink-0" />
+          <div className="space-y-2 flex-1 max-w-md">
+            <div style={{ backgroundColor: skeletonBg }} className="h-5 w-48 rounded-lg animate-pulse" />
+            <div style={{ backgroundColor: skeletonBg }} className="h-3.5 w-72 max-w-full rounded-lg animate-pulse" />
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {[0, 1, 2].map((i) => (
+          <div key={i} style={{ borderColor: cardBorder }} className="et-admin-glass border rounded-2xl p-5 space-y-3">
+            <div style={{ backgroundColor: skeletonBg }} className="h-4 w-28 rounded animate-pulse" />
+            <div style={{ backgroundColor: skeletonBg }} className="h-8 w-20 rounded animate-pulse" />
+            <div style={{ backgroundColor: skeletonBg }} className="h-3 w-full rounded animate-pulse" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 interface AdminLayoutProps {
   onNavigate: (page: string) => void;
@@ -128,7 +155,11 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
           onOpenSidebar={() => setSidebarOpen(true)}
         />
         <main className="flex-1 min-w-0 overflow-x-hidden overflow-y-auto admin-scroll p-4 md:p-8">
-          {children(view, authInfo.userEmail, handleNavigateView, activeSearchQuery)}
+          <Suspense fallback={<AdminContentFallback />}>
+            <div key={view} className="et-admin-page-enter">
+              {children(view, authInfo.userEmail, handleNavigateView, activeSearchQuery)}
+            </div>
+          </Suspense>
         </main>
       </div>
     </div>
