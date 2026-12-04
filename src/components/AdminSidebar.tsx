@@ -1,4 +1,5 @@
-import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare } from 'lucide-react';
+import { useState, useRef, useLayoutEffect, useEffect, useCallback } from 'react';
+import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare, ChevronDown } from 'lucide-react';
 import { useSiteSettings, adjustColorBrightness, getContrastTextColor, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
@@ -130,6 +131,63 @@ export default function AdminSidebar({
   const borderColor = adjustColorBrightness(adminBg, 12);
   const sidebarText = getContrastTextColor(sidebarBg);
   const sidebarMuted = `color-mix(in srgb, ${sidebarText} var(--et-muted-contrast, 62%), transparent)`;
+  const isLightSidebar = sidebarText === '#000000';
+  const hoverItemBg = isLightSidebar ? 'hover:bg-black/[0.06]' : 'hover:bg-white/[0.06]';
+
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const navRef = useRef<HTMLElement>(null);
+  const itemRefs = useRef<Map<AdminView, HTMLButtonElement>>(new Map());
+  const [indicator, setIndicator] = useState<{ top: number; left: number; width: number; height: number; visible: boolean }>({
+    top: 0,
+    left: 0,
+    width: 0,
+    height: 0,
+    visible: false,
+  });
+
+  // Ensure group containing activeView stays expanded
+  useEffect(() => {
+    const activeGroup = NAV_GROUPS.find((g) => g.items.some((item) => item.id === activeView));
+    if (activeGroup) {
+      setCollapsedGroups((prev) => (prev[activeGroup.title] ? { ...prev, [activeGroup.title]: false } : prev));
+    }
+  }, [activeView]);
+
+  const measureIndicator = useCallback(() => {
+    const navEl = navRef.current;
+    const activeBtn = itemRefs.current.get(activeView);
+    if (!navEl || !activeBtn) {
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    const activeGroup = NAV_GROUPS.find((g) => g.items.some((item) => item.id === activeView));
+    if (activeGroup && collapsedGroups[activeGroup.title]) {
+      setIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    const navRect = navEl.getBoundingClientRect();
+    const btnRect = activeBtn.getBoundingClientRect();
+    if (btnRect.height === 0) return;
+    setIndicator({
+      top: btnRect.top - navRect.top + navEl.scrollTop,
+      left: btnRect.left - navRect.left,
+      width: btnRect.width,
+      height: btnRect.height,
+      visible: true,
+    });
+  }, [activeView, collapsedGroups]);
+
+  useLayoutEffect(() => {
+    measureIndicator();
+  }, [measureIndicator, mobileOpen]);
+
+  useEffect(() => {
+    const navEl = navRef.current;
+    if (!navEl || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureIndicator());
+    ro.observe(navEl);
+    return () => ro.disconnect();
+  }, [measureIndicator]);
 
   return (
     <>
@@ -176,49 +234,91 @@ export default function AdminSidebar({
           </button>
         </div>
 
-        <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto admin-scroll">
-          {NAV_GROUPS.map((group) => (
-            <div key={group.title} className="space-y-1">
-              <h3 className="px-3 text-[10px] font-black tracking-widest uppercase opacity-75" style={{ color: sidebarMuted }}>
-                {group.title}
-              </h3>
-              <div className="space-y-0.5">
-                {group.items.map(({ id, label, icon: Icon }) => {
-                  const active = activeView === id;
-                  return (
-                    <button
-                      key={id}
-                      onClick={() => {
-                        onNavigateView(id);
-                        onCloseMobile?.();
-                      }}
-                      style={
-                        active
-                          ? {
-                              backgroundColor: `${adminAccent}1C`,
-                              color: adminAccent,
-                              borderLeftColor: adminAccent,
-                              borderRadius: 'var(--et-radius-control, 12px)',
-                            }
-                          : {
-                              color: sidebarMuted,
-                              borderRadius: 'var(--et-radius-control, 12px)',
-                            }
-                      }
-                      className={`et-focus-ring w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold transition-all cursor-pointer text-left ${
-                        active
-                          ? 'font-bold border-l-2'
-                          : 'hover:bg-white/5 hover:opacity-95'
-                      }`}
-                    >
-                      <Icon size={15} style={active ? { color: adminAccent } : { color: sidebarMuted }} className="shrink-0" />
-                      <span className="min-w-0 flex-1 text-left leading-snug break-words">{label}</span>
-                    </button>
-                  );
-                })}
+        <nav ref={navRef} className="relative flex-1 px-3 py-4 space-y-4 overflow-y-auto admin-scroll">
+          {/* Shared sliding active highlight + curved left accent border */}
+          <div
+            aria-hidden="true"
+            className="et-admin-nav-indicator pointer-events-none absolute top-0 left-0 border-l-2"
+            style={{
+              transform: `translate3d(${indicator.left}px, ${indicator.top}px, 0)`,
+              width: `${indicator.width}px`,
+              height: `${indicator.height}px`,
+              opacity: indicator.visible ? 1 : 0,
+              backgroundColor: `${adminAccent}1C`,
+              borderLeftColor: adminAccent,
+              borderRadius: 'var(--et-radius-control, 12px)',
+            }}
+          />
+
+          {NAV_GROUPS.map((group) => {
+            const isCollapsed = !!collapsedGroups[group.title];
+            const hasActive = group.items.some((item) => item.id === activeView);
+            return (
+              <div key={group.title} className="relative z-10 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => setCollapsedGroups((prev) => ({ ...prev, [group.title]: !isCollapsed }))}
+                  aria-expanded={!isCollapsed}
+                  className="et-focus-ring w-full px-3 py-1 flex items-center justify-between text-left rounded-md transition-colors hover:opacity-100 cursor-pointer group"
+                >
+                  <span
+                    className="text-[10px] font-black tracking-widest uppercase transition-colors"
+                    style={{ color: hasActive ? sidebarText : sidebarMuted, opacity: hasActive ? 0.9 : 0.72 }}
+                  >
+                    {group.title}
+                  </span>
+                  <ChevronDown
+                    size={12}
+                    style={{ color: sidebarMuted }}
+                    className={`transition-transform duration-200 motion-reduce:transition-none opacity-70 group-hover:opacity-100 ${
+                      isCollapsed ? '-rotate-90' : 'rotate-0'
+                    }`}
+                  />
+                </button>
+                <div
+                  className="et-nav-accordion"
+                  data-open={isCollapsed ? 'false' : 'true'}
+                  onTransitionEnd={measureIndicator}
+                >
+                  <div className="et-nav-accordion-inner space-y-0.5">
+                    {group.items.map(({ id, label, icon: Icon }) => {
+                      const active = activeView === id;
+                      return (
+                        <button
+                          key={id}
+                          ref={(el) => {
+                            if (el) itemRefs.current.set(id, el);
+                            else itemRefs.current.delete(id);
+                          }}
+                          type="button"
+                          onClick={() => {
+                            onNavigateView(id);
+                            onCloseMobile?.();
+                          }}
+                          style={{
+                            color: active ? adminAccent : sidebarMuted,
+                            borderRadius: 'var(--et-radius-control, 12px)',
+                          }}
+                          className={`et-focus-ring w-full flex items-center gap-3 px-3 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none cursor-pointer text-left ${
+                            active
+                              ? 'font-bold'
+                              : `font-semibold ${hoverItemBg} hover:opacity-95`
+                          }`}
+                        >
+                          <Icon
+                            size={15}
+                            style={{ color: active ? adminAccent : sidebarMuted }}
+                            className="shrink-0 transition-colors duration-150 motion-reduce:transition-none"
+                          />
+                          <span className="min-w-0 flex-1 text-left leading-snug break-words">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         <div className="px-3 py-4 border-t" style={{ borderColor }}>

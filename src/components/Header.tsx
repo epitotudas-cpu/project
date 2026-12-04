@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
 import {
   Search,
   Menu,
@@ -73,6 +73,15 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobileNavRef = useRef<HTMLDivElement>(null);
+  const mobileItemRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const [mobileIndicator, setMobileIndicator] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    height: number;
+    visible: boolean;
+  }>({ top: 0, left: 0, width: 0, height: 0, visible: false });
   const siteSettings = useSiteSettings();
 
   useEffect(() => {
@@ -456,8 +465,67 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       } else {
         setExpandedMobileSection(null);
       }
+    } else if (
+      typeof document !== 'undefined' &&
+      mobileNavRef.current?.contains(document.activeElement) &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      document.activeElement.blur();
     }
   }, [mobileOpen, currentPage, navStructure, isNavItemActive]);
+
+  const activeMobileKey = useMemo(() => {
+    if (expandedMobileSection) {
+      const expandedItem = navStructure.find((item) => item.page === expandedMobileSection);
+      if (expandedItem?.subItems?.length) {
+        const activeSub = expandedItem.subItems.find((sub) => isSubItemActive(sub.page, currentPage, location));
+        if (activeSub) return `sub:${expandedItem.page}:${activeSub.label}`;
+        if (currentPage === expandedItem.page) return `hub:${expandedItem.page}`;
+      }
+      return `main:${expandedMobileSection}`;
+    }
+    for (const item of navStructure) {
+      if (isNavItemActive(item.page, item.subItems)) {
+        return `main:${item.page}`;
+      }
+    }
+    return null;
+  }, [navStructure, expandedMobileSection, currentPage, location, isNavItemActive, isSubItemActive]);
+
+  const measureMobileIndicator = useCallback(() => {
+    const container = mobileNavRef.current;
+    if (!container || !activeMobileKey || !mobileOpen) {
+      setMobileIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    const target = mobileItemRefs.current.get(activeMobileKey);
+    if (!target) {
+      setMobileIndicator((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+      return;
+    }
+    const cRect = container.getBoundingClientRect();
+    const tRect = target.getBoundingClientRect();
+    if (tRect.height === 0) return;
+    setMobileIndicator({
+      top: tRect.top - cRect.top,
+      left: tRect.left - cRect.left,
+      width: tRect.width,
+      height: tRect.height,
+      visible: true,
+    });
+  }, [activeMobileKey, mobileOpen]);
+
+  useLayoutEffect(() => {
+    measureMobileIndicator();
+  }, [measureMobileIndicator, expandedMobileSection]);
+
+  useEffect(() => {
+    const container = mobileNavRef.current;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => measureMobileIndicator());
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [measureMobileIndicator]);
 
   return (
     <header className="bg-primary border-b border-primary-700 sticky top-0 z-50">
@@ -1076,175 +1144,284 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
         </div>
       )}
 
-      {/* Mobile menu (100% Touch Compatible Scrollable Container + Accordion) */}
-      {mobileOpen && (
-        <div className="xl:hidden bg-primary-800 border-t border-primary-700 max-h-[calc(100vh-64px)] max-h-[calc(100dvh-64px)] overflow-y-auto divide-y divide-primary-700/60 shadow-2xl -webkit-overflow-scrolling-touch pb-12 animate-fadeIn">
-          {navStructure.map((item) => {
-            const active = isNavItemActive(item.page, item.subItems);
-            const hasSub = item.subItems && item.subItems.length > 0;
-            const isExpanded = expandedMobileSection === item.page;
+      {/* Mobile menu (Layered Glassmorphism Drawer + Scrollable Nav + Pinned Footer) */}
+      <div
+        aria-hidden={!mobileOpen}
+        className={`xl:hidden absolute top-full inset-x-0 h-[calc(100dvh-100%)] z-40 transition-[visibility] duration-300 ${
+          mobileOpen ? 'visible pointer-events-auto delay-0' : 'invisible pointer-events-none delay-300'
+        }`}
+      >
+        {/* Translucent blurred backdrop (lets underlying page softly show through) */}
+        <div
+          onClick={() => setMobileOpen(false)}
+          className={`et-nav-reduced-off absolute inset-0 bg-black/45 backdrop-blur-sm transition-opacity duration-300 ${
+            mobileOpen ? 'opacity-100' : 'opacity-0'
+          }`}
+          aria-hidden="true"
+        />
 
-            return (
-              <div key={item.page} className="py-1">
-                {/* Main Row: Tapping row toggles accordion if subitems exist, or navigates if no subitems */}
-                <button
-                  onClick={() => {
-                    if (hasSub) {
-                      setExpandedMobileSection(isExpanded ? null : item.page);
-                    } else {
-                      onNavigate(item.page);
-                      setMobileOpen(false);
-                    }
-                  }}
-                  className={`w-full text-left px-6 py-3.5 text-sm font-bold flex items-center justify-between min-h-[48px] active:bg-white/10 ${active ? 'text-accent bg-accent/10' : 'text-white hover:bg-white/5'
-                    } transition-all cursor-pointer`}
-                >
-                  <span>{item.label}</span>
-                  {hasSub && (
-                    <div className="p-1 min-w-[36px] min-h-[36px] flex items-center justify-center">
-                      <ChevronDown
-                        size={18}
-                        className={`transition-transform duration-300 ${isExpanded ? 'rotate-180 text-accent' : 'text-gray-400'
-                          }`}
-                      />
-                    </div>
-                  )}
-                </button>
+        {/* Floating Frosted Glass Panel */}
+        <div
+          style={{
+            backgroundColor: 'rgba(10, 22, 42, 0.72)',
+            backgroundImage:
+              'linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 42%, rgba(8, 21, 40, 0.42) 100%)',
+            backdropFilter: 'blur(22px) saturate(150%)',
+            WebkitBackdropFilter: 'blur(22px) saturate(150%)',
+          }}
+          className={`et-nav-reduced-off relative mx-2.5 sm:mx-4 mt-2 rounded-2xl border border-white/15 max-h-[calc(100vh-84px)] max-h-[calc(100dvh-84px)] flex flex-col overflow-hidden shadow-[0_24px_56px_-14px_rgba(2,8,20,0.78),0_8px_20px_-6px_rgba(8,27,53,0.5),inset_0_1px_0_rgba(255,255,255,0.18)] transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] origin-top ${
+            mobileOpen ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-3 scale-[0.98]'
+          }`}
+        >
+          {/* Specular top hairline */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+          />
 
-                {/* Accordion Submenu (Seamless Indented Tree List) */}
-                {hasSub && (
+          {/* Independently Scrollable Navigation List */}
+          <div className="flex-1 min-h-0 overflow-y-auto -webkit-overflow-scrolling-touch px-2 py-2">
+            <div ref={mobileNavRef} className="relative space-y-1">
+              {/* Shared sliding glass highlight layer */}
+              <div
+                aria-hidden="true"
+                className="et-mobile-nav-indicator pointer-events-none absolute top-0 left-0 rounded-xl bg-white/[0.12] border border-white/20 shadow-[0_6px_18px_-6px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
+                style={{
+                  transform: `translate3d(${mobileIndicator.left}px, ${mobileIndicator.top}px, 0)`,
+                  width: `${mobileIndicator.width}px`,
+                  height: `${mobileIndicator.height}px`,
+                  opacity: mobileIndicator.visible ? 1 : 0,
+                  borderLeftWidth: '3px',
+                  borderLeftColor: 'var(--color-accent, #4165b4)',
+                }}
+              />
+
+              {navStructure.map((item, itemIdx) => {
+                const active = isNavItemActive(item.page, item.subItems);
+                const hasSub = item.subItems && item.subItems.length > 0;
+                const isExpanded = expandedMobileSection === item.page;
+
+                return (
                   <div
-                    className={`transition-all duration-300 ease-in-out overflow-hidden ${isExpanded ? 'max-h-[500px] opacity-100' : 'max-h-0 opacity-0'
-                      }`}
+                    key={item.page}
+                    style={{ transitionDelay: mobileOpen ? `${Math.min(itemIdx * 20, 120)}ms` : '0ms' }}
+                    className={`et-nav-reduced-off relative z-10 transition-all duration-200 ${
+                      mobileOpen ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
+                    }`}
                   >
-                    <div className="ml-7 my-1 pl-4 pr-4 border-l-2 border-accent/40 space-y-0.5 py-1">
-                      {/* Hub Overview Page Link */}
-                      <button
-                        onClick={() => {
+                    {/* Main Row */}
+                    <button
+                      ref={(el) => {
+                        const key = `main:${item.page}`;
+                        if (el) mobileItemRefs.current.set(key, el);
+                        else mobileItemRefs.current.delete(key);
+                      }}
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => {
+                        if (hasSub) {
+                          setExpandedMobileSection(isExpanded ? null : item.page);
+                        } else {
                           onNavigate(item.page);
                           setMobileOpen(false);
-                        }}
-                        className={`w-full text-left py-2.5 px-3 rounded-lg text-xs font-bold min-h-[44px] flex items-center active:bg-white/10 ${currentPage === item.page
-                            ? 'text-accent font-bold bg-accent/15'
-                            : 'text-gray-200 hover:text-white hover:bg-white/5'
-                          } transition-colors`}
+                        }
+                      }}
+                      className={`w-full text-left px-3.5 py-2.5 text-sm font-bold flex items-center justify-between min-h-[44px] rounded-xl border border-transparent transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 active:scale-[0.99] active:bg-white/[0.14] ${
+                        active
+                          ? 'text-accent'
+                          : 'text-white/95 bg-white/[0.02] hover:bg-white/[0.08] hover:border-white/10'
+                      }`}
+                    >
+                      <span className="transition-colors duration-200">{item.label}</span>
+                      {hasSub && (
+                        <span className="p-1 flex items-center justify-center rounded-lg bg-white/[0.04]">
+                          <ChevronDown
+                            size={16}
+                            className={`et-nav-reduced-off transition-transform duration-300 ease-out ${
+                              isExpanded ? 'rotate-180 text-accent' : active ? 'text-accent' : 'text-gray-300'
+                            }`}
+                          />
+                        </span>
+                      )}
+                    </button>
+
+                    {/* Accordion Submenu (Recessed Glass Card Surface, No Vertical White Divider) */}
+                    {hasSub && (
+                      <div
+                        className="et-nav-accordion"
+                        data-open={isExpanded ? 'true' : 'false'}
+                        onTransitionEnd={measureMobileIndicator}
                       >
-                        <span>Összes {item.label.toLowerCase()} megtekintése</span>
-                      </button>
+                        <div className="et-nav-accordion-inner">
+                          <div className="mx-1.5 mt-1 mb-1.5 p-1.5 rounded-xl bg-black/25 border border-white/[0.08] shadow-[inset_0_1px_3px_rgba(0,0,0,0.3)] space-y-0.5">
+                            {/* Hub Overview Page Link */}
+                            <button
+                              ref={(el) => {
+                                const key = `hub:${item.page}`;
+                                if (el) mobileItemRefs.current.set(key, el);
+                                else mobileItemRefs.current.delete(key);
+                              }}
+                              tabIndex={mobileOpen && isExpanded ? 0 : -1}
+                              onClick={() => {
+                                onNavigate(item.page);
+                                setMobileOpen(false);
+                              }}
+                              style={{ transitionDelay: isExpanded ? '18ms' : '0ms' }}
+                              className={`et-nav-reduced-off w-full text-left py-2 px-3 rounded-lg text-xs font-bold min-h-[38px] flex items-center transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 active:bg-white/[0.12] ${
+                                isExpanded ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
+                              } ${
+                                currentPage === item.page
+                                  ? 'text-accent font-bold'
+                                  : 'text-gray-100 hover:text-white hover:bg-white/[0.07]'
+                              }`}
+                            >
+                              <span>Összes {item.label.toLowerCase()} megtekintése</span>
+                            </button>
 
-                      {/* Subnav items */}
-                      {item.subItems!.map((sub) => {
-                        const isSubActive = isSubItemActive(sub.page, currentPage, location);
-                        return (
-                          <button
-                            key={sub.label}
-                            onClick={() => {
-                              onNavigate(sub.page);
-                              setMobileOpen(false);
-                            }}
-                            className={`w-full text-left py-2.5 px-3 rounded-lg text-xs font-semibold min-h-[44px] flex items-center gap-2.5 active:bg-white/10 ${isSubActive
-                                ? 'text-accent font-bold bg-accent/15'
-                                : 'text-gray-300 hover:text-white hover:bg-white/5'
-                              } transition-colors`}
-                          >
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isSubActive ? 'bg-accent' : 'bg-gray-500'}`} />
-                            <span>{sub.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
+                            {/* Subnav items */}
+                            {item.subItems!.map((sub, subIdx) => {
+                              const isSubActive = isSubItemActive(sub.page, currentPage, location);
+                              return (
+                                <button
+                                  key={sub.label}
+                                  ref={(el) => {
+                                    const key = `sub:${item.page}:${sub.label}`;
+                                    if (el) mobileItemRefs.current.set(key, el);
+                                    else mobileItemRefs.current.delete(key);
+                                  }}
+                                  tabIndex={mobileOpen && isExpanded ? 0 : -1}
+                                  onClick={() => {
+                                    onNavigate(sub.page);
+                                    setMobileOpen(false);
+                                  }}
+                                  style={{ transitionDelay: isExpanded ? `${Math.min((subIdx + 1) * 20, 120)}ms` : '0ms' }}
+                                  className={`et-nav-reduced-off w-full text-left py-2 px-3 rounded-lg text-xs font-semibold min-h-[38px] flex items-center gap-2 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 active:bg-white/[0.12] ${
+                                    isExpanded ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
+                                  } ${
+                                    isSubActive
+                                      ? 'text-accent font-bold'
+                                      : 'text-gray-300 hover:text-white hover:bg-white/[0.07]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors duration-200 ${
+                                      isSubActive ? 'bg-accent shadow-[0_0_6px_var(--color-accent,#4165b4)]' : 'bg-white/30'
+                                    }`}
+                                  />
+                                  <span className="truncate">{sub.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            );
-          })}
+                );
+              })}
+            </div>
+          </div>
 
-          {/* Auth & Account Quick Actions */}
-          <div className="px-6 py-5 space-y-3">
+          {/* Pinned Bottom Auth & Role Actions Footer */}
+          <div className="shrink-0 border-t border-white/10 bg-black/25 backdrop-blur-md px-3 py-3 space-y-2 max-h-[42%] overflow-y-auto">
             {user ? (
               <>
-                <div className="px-4 py-3 bg-primary-700/60 rounded-xl">
-                  <p className="text-white text-sm font-semibold truncate">{displayName}</p>
-                  <p className="text-gray-400 text-xs truncate mt-0.5">{user.email}</p>
+                <div className="px-3 py-2 bg-white/[0.05] border border-white/10 rounded-xl flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-white text-xs font-bold truncate">{displayName}</p>
+                    <p className="text-gray-400 text-[11px] truncate">{user.email}</p>
+                  </div>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
+                    tabIndex={mobileOpen ? 0 : -1}
                     onClick={() => { onNavigate('profile?tab=overview'); setMobileOpen(false); }}
-                    className="py-2.5 px-3 bg-white/10 text-gray-200 text-xs font-bold rounded-xl flex items-center justify-center min-h-[44px] active:bg-white/15 cursor-pointer"
+                    className="py-2 px-2.5 bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-gray-100 text-xs font-bold rounded-xl flex items-center justify-center min-h-[40px] active:bg-white/15 transition-colors cursor-pointer"
                   >
                     Fiókom
                   </button>
                   {!isTeacher && (
                     <button
+                      tabIndex={mobileOpen ? 0 : -1}
                       onClick={() => { onNavigate('profile?tab=learning'); setMobileOpen(false); }}
-                      className="py-2.5 px-3 bg-white/10 text-gray-200 text-xs font-bold rounded-xl flex items-center justify-center min-h-[44px] active:bg-white/15 cursor-pointer"
+                      className="py-2 px-2.5 bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-gray-100 text-xs font-bold rounded-xl flex items-center justify-center min-h-[40px] active:bg-white/15 transition-colors cursor-pointer"
                     >
                       Tanulásom
                     </button>
                   )}
                   <button
+                    tabIndex={mobileOpen ? 0 : -1}
                     onClick={() => { onNavigate('profile?tab=saved'); setMobileOpen(false); }}
-                    className="py-2.5 px-3 bg-white/10 text-gray-200 text-xs font-bold rounded-xl flex items-center justify-center min-h-[44px] active:bg-white/15 cursor-pointer"
+                    className="py-2 px-2.5 bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-gray-100 text-xs font-bold rounded-xl flex items-center justify-center min-h-[40px] active:bg-white/15 transition-colors cursor-pointer"
                   >
                     Mentéseim
                   </button>
                   <button
+                    tabIndex={mobileOpen ? 0 : -1}
                     onClick={() => { onNavigate('profile?tab=settings'); setMobileOpen(false); }}
-                    className="py-2.5 px-3 bg-white/10 text-gray-200 text-xs font-bold rounded-xl flex items-center justify-center min-h-[44px] active:bg-white/15 cursor-pointer"
+                    className="py-2 px-2.5 bg-white/[0.07] hover:bg-white/[0.12] border border-white/10 text-gray-100 text-xs font-bold rounded-xl flex items-center justify-center min-h-[40px] active:bg-white/15 transition-colors cursor-pointer"
                   >
                     Beállítások
                   </button>
                 </div>
-                {isAdmin && (
+                <div className="flex flex-wrap gap-1.5">
+                  {isAdmin && (
+                    <button
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => { onNavigate('admin'); setMobileOpen(false); }}
+                      className="flex-1 min-w-[120px] py-2.5 px-3 bg-accent/20 hover:bg-accent/30 border border-accent/40 text-accent font-bold text-xs rounded-xl min-h-[42px] active:bg-accent/35 transition-colors cursor-pointer"
+                    >
+                      Admin panel
+                    </button>
+                  )}
+                  {isEditor && (
+                    <button
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => { onNavigate('szerkeszto'); setMobileOpen(false); }}
+                      className="flex-1 min-w-[120px] py-2.5 px-3 bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/30 text-purple-200 font-bold text-xs rounded-xl min-h-[42px] active:bg-purple-500/35 transition-colors cursor-pointer"
+                    >
+                      Szerkesztői panel
+                    </button>
+                  )}
+                  {isStudent && (
+                    <button
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => { onNavigate('profile?tab=overview'); setMobileOpen(false); }}
+                      className="flex-1 min-w-[120px] py-2.5 px-3 bg-[#4165b4]/25 hover:bg-[#4165b4]/35 border border-[#4165b4]/40 text-blue-200 font-bold text-xs rounded-xl min-h-[42px] active:bg-[#4165b4]/40 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      Tanuló panel
+                    </button>
+                  )}
+                  {isPartner && (
+                    <button
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => { onNavigate(isTeacher ? 'teacher' : 'partner'); setMobileOpen(false); }}
+                      className="flex-1 min-w-[120px] py-2.5 px-3 bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-blue-200 font-bold text-xs rounded-xl min-h-[42px] active:bg-blue-500/35 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      {isTeacher ? 'Tanár panel' : 'Partner panel'}
+                    </button>
+                  )}
                   <button
-                    onClick={() => { onNavigate('admin'); setMobileOpen(false); }}
-                    className="w-full py-3 bg-accent/15 text-accent font-bold text-sm rounded-xl min-h-[48px] active:bg-accent/25"
+                    tabIndex={mobileOpen ? 0 : -1}
+                    onClick={handleSignOut}
+                    className="flex-1 min-w-[120px] py-2.5 px-3 bg-red-500/15 hover:bg-red-500/25 border border-red-400/25 text-red-300 font-semibold text-xs rounded-xl min-h-[42px] active:bg-red-500/30 transition-colors cursor-pointer"
                   >
-                    Admin panel
+                    Kijelentkezés
                   </button>
-                )}
-                {isEditor && (
-                  <button
-                    onClick={() => { onNavigate('szerkeszto'); setMobileOpen(false); }}
-                    className="w-full py-3 bg-purple-500/15 text-purple-300 font-bold text-sm rounded-xl min-h-[48px] active:bg-purple-500/25"
-                  >
-                    Szerkesztői panel
-                  </button>
-                )}
-                {isStudent && (
-                  <button
-                    onClick={() => { onNavigate('profile?tab=overview'); setMobileOpen(false); }}
-                    className="w-full py-3 bg-[#4165b4]/20 text-[#60a5fa] font-bold text-sm rounded-xl min-h-[48px] active:bg-[#4165b4]/30 flex items-center justify-center"
-                  >
-                    Tanuló panel
-                  </button>
-                )}
-                {isPartner && (
-                  <button
-                    onClick={() => { onNavigate(isTeacher ? 'teacher' : 'partner'); setMobileOpen(false); }}
-                    className="w-full py-3 bg-blue-500/15 text-blue-300 font-bold text-sm rounded-xl min-h-[48px] active:bg-blue-500/25 flex items-center justify-center"
-                  >
-                    {isTeacher ? 'Tanár panel' : 'Partner panel'}
-                  </button>
-                )}
-                <button
-                  onClick={handleSignOut}
-                  className="w-full py-3 bg-red-500/15 text-red-300 font-medium text-sm rounded-xl min-h-[48px] active:bg-red-500/25"
-                >
-                  Kijelentkezés
-                </button>
+                </div>
               </>
             ) : (
-              <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
+                  tabIndex={mobileOpen ? 0 : -1}
                   onClick={() => { onNavigate('login'); setMobileOpen(false); }}
-                  className="w-full py-3 border border-gray-500 text-gray-200 text-sm font-bold rounded-xl text-center min-h-[48px] active:bg-white/10"
+                  className="w-full py-2.5 bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-gray-100 text-xs sm:text-sm font-bold rounded-xl text-center min-h-[44px] active:bg-white/15 transition-colors cursor-pointer"
                 >
                   Bejelentkezés
                 </button>
                 <button
+                  tabIndex={mobileOpen ? 0 : -1}
                   onClick={() => { onNavigate('register'); setMobileOpen(false); }}
-                  className="w-full py-3 bg-accent hover:bg-accent-hover text-white text-sm font-extrabold rounded-xl text-center min-h-[48px] active:scale-95 transition-transform"
+                  className="w-full py-2.5 bg-accent hover:bg-accent-hover text-white text-xs sm:text-sm font-extrabold rounded-xl text-center min-h-[44px] shadow-[0_8px_20px_-6px_var(--color-accent,#4165b4)] active:scale-[0.98] transition-all cursor-pointer"
                 >
                   Regisztráció
                 </button>
@@ -1252,7 +1429,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
             )}
           </div>
         </div>
-      )}
+      </div>
     </header>
   );
 }

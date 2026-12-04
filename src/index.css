@@ -399,6 +399,44 @@
   background-color: rgba(255, 255, 255, 0.035);
 }
 
+/* Shared Navigation Motion Primitives */
+.et-nav-accordion {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.et-nav-accordion[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.et-nav-accordion-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.et-mobile-nav-indicator {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+  will-change: transform, height;
+}
+
+.et-admin-nav-indicator {
+  transition:
+    transform 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    width 210ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 150ms ease;
+  will-change: transform, height;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-banner-fade-in,
   .animate-banner-float,
@@ -415,6 +453,10 @@
   .et-admin-btn-secondary,
   .et-admin-btn-danger,
   .et-admin-table tbody tr,
+  .et-nav-accordion,
+  .et-mobile-nav-indicator,
+  .et-admin-nav-indicator,
+  .et-nav-reduced-off,
   .animate-pulse {
     animation: none !important;
     transform: none !important;
