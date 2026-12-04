@@ -63,6 +63,7 @@ import {
   normalizeVisualEffects,
   normalizeAdminDesign,
   type SiteSettings,
+  type SavedColorSwatch,
   type VisualEffectsSettings,
   type AdminDesignSettings,
 } from '../services/siteSettingsService';
@@ -260,6 +261,88 @@ const SETTINGS_CARDS: SettingsCardDef[] = [
   },
 ];
 
+type DynamicColorTargetKey =
+  | 'primaryColor'
+  | 'adminAccentColor'
+  | 'adminBgColor'
+  | 'adminCardBgColor'
+  | 'adminCardHighlightColor';
+
+const DYNAMIC_COLOR_TARGETS: Array<{
+  key: DynamicColorTargetKey;
+  label: string;
+  fallback: string;
+}> = [
+  { key: 'primaryColor', label: 'Elsődleges', fallback: '#F59E0B' },
+  { key: 'adminAccentColor', label: 'Admin kiemelés', fallback: '#FFC400' },
+  { key: 'adminBgColor', label: 'Admin háttér', fallback: '#0A0A0A' },
+  { key: 'adminCardBgColor', label: 'Admin csempe', fallback: '#111111' },
+  { key: 'adminCardHighlightColor', label: 'Kártya kiemelés', fallback: '#FFC400' },
+];
+
+const KNOB_MIN_LIGHTNESS = 5;
+const KNOB_MAX_LIGHTNESS = 95;
+
+function parseHexToHsl(rawHex: string, fallbackHex = '#3B82F6'): { h: number; s: number; l: number; hex: string } {
+  const clean = rawHex.trim();
+  const normalized = /^#[0-9a-fA-F]{6}$/.test(clean)
+    ? clean.toUpperCase()
+    : /^#[0-9a-fA-F]{3}$/.test(clean)
+      ? `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`.toUpperCase()
+      : fallbackHex.toUpperCase();
+
+  const r = parseInt(normalized.slice(1, 3), 16) / 255;
+  const g = parseInt(normalized.slice(3, 5), 16) / 255;
+  const b = parseInt(normalized.slice(5, 7), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  let h = 0;
+  let s = 0;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      default:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  return {
+    h: Math.round(h * 360),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100),
+    hex: normalized,
+  };
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const light = Math.max(0, Math.min(100, l)) / 100;
+
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n: number) => {
+    const k = (n + hue / 30) % 12;
+    const color = light - a * Math.max(Math.min(k - 3, 9 - k, 1), -1);
+    return Math.round(255 * color)
+      .toString(16)
+      .padStart(2, '0');
+  };
+
+  return `#${f(0)}${f(8)}${f(4)}`.toUpperCase();
+}
+
 export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps) {
   const toast = useToast();
   const [confirmState, setConfirmState] = useState<{
@@ -320,6 +403,9 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
     typography: false,
     motion: false,
   });
+  const [isDynamicColorOpen, setIsDynamicColorOpen] = useState(false);
+  const [dynamicColorTarget, setDynamicColorTarget] = useState<DynamicColorTargetKey>('adminAccentColor');
+  const [isKnobDragging, setIsKnobDragging] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [savedSuccess, setSavedSuccess] = useState(false);
 
@@ -776,6 +862,60 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
     }
   };
 
+  const saveElementColorSwatch = async (targetKey: string, label: string, rawColor: string) => {
+    const clean = rawColor.trim();
+    const normalized = /^#[0-9a-fA-F]{6}$/.test(clean)
+      ? clean.toUpperCase()
+      : /^#[0-9a-fA-F]{3}$/.test(clean)
+        ? `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`.toUpperCase()
+        : null;
+    if (!normalized) {
+      toast.error('Érvénytelen HEX színkód (pl. #1E3A8A).');
+      return;
+    }
+
+    const existing = Array.isArray(settings.savedColorSwatches) ? settings.savedColorSwatches : [];
+    const alreadyExists = existing.some((s) => s.targetKey === targetKey && s.color.toUpperCase() === normalized);
+    if (alreadyExists) {
+      toast.success(`Ez a szín (${normalized}) már el van mentve ehhez az elemhez.`);
+      return;
+    }
+
+    const nextSwatch: SavedColorSwatch = {
+      id: `${targetKey}-${normalized}-${Date.now()}`,
+      targetKey,
+      label,
+      color: normalized,
+    };
+    const updated: SiteSettings = {
+      ...settings,
+      savedColorSwatches: [nextSwatch, ...existing],
+    };
+    setSettings(updated);
+    try {
+      await saveSiteSettings(updated);
+      toast.success(`Szín elmentve (${label}: ${normalized})`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'A szín mentése nem sikerült.';
+      toast.error(msg);
+    }
+  };
+
+  const removeSavedColorSwatch = async (swatchId: string) => {
+    const existing = Array.isArray(settings.savedColorSwatches) ? settings.savedColorSwatches : [];
+    const updated: SiteSettings = {
+      ...settings,
+      savedColorSwatches: existing.filter((s) => s.id !== swatchId),
+    };
+    setSettings(updated);
+    try {
+      await saveSiteSettings(updated);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'A mentett szín törlése nem sikerült.';
+      toast.error(msg);
+    }
+  };
+
   const handleResetDefaults = () => {
     setConfirmState({
       title: 'Beállítások visszaállítása',
@@ -783,7 +923,10 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
       confirmLabel: 'Visszaállítás',
       destructive: true,
       onConfirm: () => {
-        setSettings({ ...DEFAULT_SITE_SETTINGS });
+        setSettings((prev) => ({
+          ...DEFAULT_SITE_SETTINGS,
+          savedColorSwatches: prev.savedColorSwatches,
+        }));
         setImpressumData({ ...DEFAULT_IMPRESSUM_DATA });
         setCalcConfig({ ...DEFAULT_CALCULATOR_CONFIG });
         setLegalDocs({ ...DEFAULT_LEGAL_DOCS });
@@ -985,9 +1128,9 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
   const liveSiteSettings = useSiteSettings();
   const cardBg = settings.adminCardBgColor || liveSiteSettings.adminCardBgColor || '#111111';
   const cardHighlight = settings.adminCardHighlightColor || settings.adminAccentColor || liveSiteSettings.adminCardHighlightColor || '#FFC400';
-  const cardBorder = adjustColorBrightness(cardBg, 12);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
+  const cardBorder = settings.adminBorderColor || adjustColorBrightness(cardBg, 12);
+  const headerBg = settings.adminSurfaceBgColor || adjustColorBrightness(cardBg, 4);
+  const inputBg = settings.adminInputBgColor || adjustColorBrightness(cardBg, -4);
   const textColor = getContrastTextColor(cardBg);
   const inputTextColor = getContrastTextColor(inputBg);
   const mutedTextColor = `color-mix(in srgb, ${textColor} var(--et-muted-contrast, ${normalizeAdminDesign(settings.adminDesign).mutedContrast}%), transparent)`;
@@ -996,6 +1139,64 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
     backgroundColor: inputBg,
     borderColor: cardBorder,
     color: inputTextColor,
+  };
+
+  const renderSaveColorBtn = (targetKey: keyof SiteSettings, label: string, currentColor: string) => (
+    <button
+      type="button"
+      onClick={() => void saveElementColorSwatch(String(targetKey), label, currentColor)}
+      title={`Aktuális szín mentése (${label})`}
+      style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+      className="px-2.5 py-2 rounded-xl border text-[11px] font-bold hover:opacity-90 cursor-pointer shrink-0 flex items-center gap-1"
+    >
+      <Save size={12} style={{ color: cardHighlight }} />
+      <span>Mentés</span>
+    </button>
+  );
+
+  const renderSavedSwatches = (targetKey: keyof SiteSettings) => {
+    const swatches = (settings.savedColorSwatches || []).filter((s) => s.targetKey === String(targetKey));
+    if (swatches.length === 0) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+        <span className="text-[10px] font-bold" style={{ color: mutedTextColor }}>
+          Mentett:
+        </span>
+        {swatches.map((swatch) => (
+          <div
+            key={swatch.id}
+            style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+            className="inline-flex items-center rounded-lg border overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                updateColorPreview({ [targetKey]: swatch.color } as Partial<SiteSettings>);
+                toast.success(`Szín visszaállítva: ${swatch.color}`);
+              }}
+              title={`Visszaállítás: ${swatch.color}`}
+              style={{ color: textColor }}
+              className="px-2 py-1 text-[10px] font-mono font-bold flex items-center gap-1.5 hover:opacity-85 cursor-pointer"
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white/25 shrink-0"
+                style={{ backgroundColor: swatch.color }}
+              />
+              <span>{swatch.color}</span>
+            </button>
+            <button
+              type="button"
+              aria-label={`Mentett szín törlése: ${swatch.color}`}
+              onClick={() => void removeSavedColorSwatch(swatch.id)}
+              style={{ color: mutedTextColor }}
+              className="px-1.5 py-1 hover:text-red-400 cursor-pointer"
+            >
+              <X size={10} />
+            </button>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   const filteredCards = SETTINGS_CARDS.filter((card) => {
@@ -1483,8 +1684,8 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
 
       {/* TAB 1: BRANDING & DESIGN */}
       {activeTab === 'design' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Left Column: Branding Inputs */}
+        <div className="space-y-8">
+          {/* Top Full-Width Card: Branding Inputs */}
           <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 space-y-6 shadow-xl">
             <h2 style={{ color: textColor, borderColor: cardBorder }} className="text-lg font-bold border-b pb-3 flex items-center gap-2">
               <ImageIcon size={20} style={{ color: cardHighlight }} /> Weboldal Arculati Adatok
@@ -1733,11 +1934,15 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
             </div>
           </div>
 
-          {/* Right Column: Theme & Live Preview */}
+          {/* Bottom Full-Width Card: Theme (Left & Right) + Sticky Center Live Preview */}
           <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 space-y-6 shadow-xl">
             <h2 style={{ color: textColor, borderColor: cardBorder }} className="text-lg font-bold border-b pb-3 flex items-center gap-2">
               <Palette size={20} style={{ color: cardHighlight }} /> Színtéma &amp; Paletták
             </h2>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Brand Colors, Dynamic Color Control & Central Design System */}
+              <div className="lg:col-span-4 space-y-6 min-w-0">
 
             <div className="space-y-3">
               <label className="text-xs font-bold text-gray-400 block">Előre összeállított színpaletták</label>
@@ -1777,194 +1982,351 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   style={fieldStyle}
                   className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
                 />
+                {renderSaveColorBtn('primaryColor', 'Elsődleges szín', settings.primaryColor)}
               </div>
+              {renderSavedSwatches('primaryColor')}
             </div>
 
-            {/* Live Header Preview Card */}
-            <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-2">
-              <span className="text-xs font-bold text-gray-400 block">Fejléc Élő Előnézete</span>
-              <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center justify-between shadow-sm">
-                <div className="flex items-center gap-2">
-                  <img
-                    src={settings.logoUrl || '/logo.png'}
-                    alt="Preview Logo"
-                    className="h-8 w-auto object-contain"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = '/logo.png';
-                    }}
-                  />
-                  <span style={{ color: textColor }} className="text-base font-bold">
-                    {settings.siteTitle || 'ÉpítőTudás'}
+              {/* Collapsible Dinamikus színvezérlés Panel */}
+              <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="rounded-2xl border overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setIsDynamicColorOpen((prev) => !prev)}
+                  aria-expanded={isDynamicColorOpen}
+                  className="et-focus-ring w-full px-4 py-3 flex items-center justify-between text-left text-xs font-bold cursor-pointer"
+                  style={{ color: textColor }}
+                >
+                  <span className="flex items-center gap-2">
+                    <SlidersHorizontal size={14} style={{ color: cardHighlight }} />
+                    <span>Dinamikus színvezérlés</span>
                   </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="px-3 py-1 rounded-lg text-xs font-extrabold text-black" style={{ backgroundColor: settings.primaryColor }}>
-                    Kiemelés
-                  </span>
-                </div>
-              </div>
-            </div>
+                  {isDynamicColorOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                </button>
 
-            {/* ADMIN PANEL STYLING SECTION */}
-            <div style={{ borderColor: cardBorder }} className="pt-6 border-t space-y-6">
-              <h3 style={{ color: textColor }} className="text-sm font-bold flex items-center gap-2">
-                <Shield size={18} style={{ color: cardHighlight }} /> Admin Panel Testreszabása (Kiemelés &amp; Háttér)
-              </h3>
+                {isDynamicColorOpen && (() => {
+                  const targetDef =
+                    DYNAMIC_COLOR_TARGETS.find((item) => item.key === dynamicColorTarget) || DYNAMIC_COLOR_TARGETS[0];
+                  const rawTargetHex = settings[targetDef.key] || targetDef.fallback;
+                  const hsl = parseHexToHsl(rawTargetHex, targetDef.fallback);
+                  const clampedLightness = Math.max(KNOB_MIN_LIGHTNESS, Math.min(KNOB_MAX_LIGHTNESS, hsl.l));
+                  const ratio = (clampedLightness - KNOB_MIN_LIGHTNESS) / (KNOB_MAX_LIGHTNESS - KNOB_MIN_LIGHTNESS);
+                  const knobAngleDeg = -135 + ratio * 270;
 
-              {/* Admin Accent Color */}
-              <div className="space-y-3">
-                <label className="text-xs font-bold text-gray-400 block">Admin Panel Kiemelés Színe (Admin Accent Color)</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRESET_ADMIN_ACCENTS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => void applyAndSaveColorPreset({ adminAccentColor: preset.color })}
-                      style={
-                        (settings.adminAccentColor || '#FFC400') === preset.color
-                          ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
-                          : { backgroundColor: inputBg, borderColor: cardBorder }
-                      }
-                      className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
-                    >
-                      <div className="w-4 h-4 rounded-full shrink-0 shadow" style={{ backgroundColor: preset.color }} />
-                      <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
-                    </button>
-                  ))}
-                </div>
+                  const setTargetLightness = (nextL: number) => {
+                    const boundedL = Math.max(KNOB_MIN_LIGHTNESS, Math.min(KNOB_MAX_LIGHTNESS, Math.round(nextL)));
+                    const nextHex = hslToHex(hsl.h, hsl.s, boundedL);
+                    updateColorPreview({ [targetDef.key]: nextHex } as Partial<SiteSettings>);
+                  };
 
-                <div className="flex items-center gap-3 pt-1">
-                  <input
-                    type="color"
-                    value={settings.adminAccentColor || '#FFC400'}
-                    onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
-                    className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={settings.adminAccentColor || '#FFC400'}
-                    onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
-                    style={fieldStyle}
-                    className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
+                  const updateFromPointer = (clientX: number, clientY: number, rect: DOMRect) => {
+                    const cx = rect.left + rect.width / 2;
+                    const cy = rect.top + rect.height / 2;
+                    const dx = clientX - cx;
+                    const dy = clientY - cy;
+                    // Angle in degrees where top (12 o'clock) = 0, right = 90, left = -90, bottom = ±180
+                    let angleFromTop = (Math.atan2(dx, -dy) * 180) / Math.PI;
+                    if (angleFromTop < -135) angleFromTop = -135;
+                    if (angleFromTop > 135) angleFromTop = 135;
+                    const nextRatio = (angleFromTop + 135) / 270;
+                    const nextL = KNOB_MIN_LIGHTNESS + nextRatio * (KNOB_MAX_LIGHTNESS - KNOB_MIN_LIGHTNESS);
+                    setTargetLightness(nextL);
+                  };
 
-              {/* Admin Background Color */}
-              <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
-                <label className="text-xs font-bold text-gray-400 block">Admin Panel Háttér Színe (Admin Background Color)</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRESET_ADMIN_BACKGROUNDS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => void applyAndSaveColorPreset({ adminBgColor: preset.color })}
-                      style={
-                        (settings.adminBgColor || '#0A0A0A') === preset.color
-                          ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
-                          : { backgroundColor: inputBg, borderColor: cardBorder }
-                      }
-                      className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
-                    >
-                      <div className="w-4 h-4 rounded-full shrink-0 border border-gray-600 shadow" style={{ backgroundColor: preset.color }} />
-                      <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
-                    </button>
-                  ))}
-                </div>
+                  const handleKnobKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+                    const step = e.shiftKey ? 5 : 1;
+                    if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
+                      e.preventDefault();
+                      setTargetLightness(clampedLightness + step);
+                    } else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
+                      e.preventDefault();
+                      setTargetLightness(clampedLightness - step);
+                    } else if (e.key === 'PageUp') {
+                      e.preventDefault();
+                      setTargetLightness(clampedLightness + 10);
+                    } else if (e.key === 'PageDown') {
+                      e.preventDefault();
+                      setTargetLightness(clampedLightness - 10);
+                    } else if (e.key === 'Home') {
+                      e.preventDefault();
+                      setTargetLightness(KNOB_MIN_LIGHTNESS);
+                    } else if (e.key === 'End') {
+                      e.preventDefault();
+                      setTargetLightness(KNOB_MAX_LIGHTNESS);
+                    }
+                  };
 
-                <div className="flex items-center gap-3 pt-1">
-                  <input
-                    type="color"
-                    value={settings.adminBgColor || '#0A0A0A'}
-                    onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
-                    className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={settings.adminBgColor || '#0A0A0A'}
-                    onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
-                    style={fieldStyle}
-                    className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
+                  // Arc helper for 270° rotary dial (radius = 40, center = 56,56)
+                  const polarToCartesian = (cx: number, cy: number, r: number, angleDeg: number) => {
+                    const rad = ((angleDeg - 90) * Math.PI) / 180;
+                    return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+                  };
+                  const describeArc = (cx: number, cy: number, r: number, startAngle: number, endAngle: number) => {
+                    const start = polarToCartesian(cx, cy, r, endAngle);
+                    const end = polarToCartesian(cx, cy, r, startAngle);
+                    const largeArcFlag = endAngle - startAngle <= 180 ? '0' : '1';
+                    return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+                  };
 
-              {/* Admin Card Background Color */}
-              <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
-                <label className="text-xs font-bold text-gray-400 block">Admin Csempék Háttérszíne (Admin Card/Tile Background)</label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRESET_ADMIN_CARD_BGS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => void applyAndSaveColorPreset({ adminCardBgColor: preset.color })}
-                      style={
-                        (settings.adminCardBgColor || '#111111') === preset.color
-                          ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
-                          : { backgroundColor: inputBg, borderColor: cardBorder }
-                      }
-                      className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
-                    >
-                      <div className="w-4 h-4 rounded-full shrink-0 border border-gray-600 shadow" style={{ backgroundColor: preset.color }} />
-                      <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
-                    </button>
-                  ))}
-                </div>
+                  const trackPath = describeArc(56, 56, 40, -135, 135);
+                  const activeArcPath =
+                    knobAngleDeg > -134.5 ? describeArc(56, 56, 40, -135, knobAngleDeg) : '';
+                  const needleEnd = polarToCartesian(56, 56, 26, knobAngleDeg);
 
-                <div className="flex items-center gap-3 pt-1">
-                  <input
-                    type="color"
-                    value={settings.adminCardBgColor || '#111111'}
-                    onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
-                    className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={settings.adminCardBgColor || '#111111'}
-                    onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
-                    style={fieldStyle}
-                    className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
-                  />
-                </div>
-              </div>
+                  // Graph coordinates (viewBox 0 0 240 88)
+                  const graphPadX = 14;
+                  const graphW = 240 - graphPadX * 2;
+                  const graphTop = 12;
+                  const graphBottom = 74;
+                  const graphH = graphBottom - graphTop;
+                  const currentGraphX = graphPadX + ratio * graphW;
+                  const currentGraphY = graphBottom - ratio * graphH;
+                  const midLowHex = hslToHex(hsl.h, hsl.s, KNOB_MIN_LIGHTNESS);
+                  const midHex = hslToHex(hsl.h, hsl.s, 50);
+                  const midHighHex = hslToHex(hsl.h, hsl.s, KNOB_MAX_LIGHTNESS);
 
-              {/* Admin Card Text & Badge Highlight Color */}
-              <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
-                <label className="text-xs font-bold text-gray-400 block">Csempéken Szövegkiemelések Színe (Card Text &amp; Badge Highlight)</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {PRESET_ADMIN_CARD_HIGHLIGHTS.map((preset) => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => void applyAndSaveColorPreset({ adminCardHighlightColor: preset.color })}
-                      style={
-                        (settings.adminCardHighlightColor || '#FFC400') === preset.color
-                          ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
-                          : { backgroundColor: inputBg, borderColor: cardBorder }
-                      }
-                      className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
-                    >
-                      <div className="w-4 h-4 rounded-full shrink-0 shadow" style={{ backgroundColor: preset.color }} />
-                      <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
-                    </button>
-                  ))}
-                </div>
+                  return (
+                    <div className="px-4 pb-4 pt-1 space-y-3 border-t" style={{ borderColor: cardBorder }}>
+                      {/* Target color selector (5 existing settings) */}
+                      <div className="flex flex-wrap gap-1.5 pt-2" role="tablist" aria-label="Színbeállítás kiválasztása">
+                        {DYNAMIC_COLOR_TARGETS.map((item) => {
+                          const itemHex = settings[item.key] || item.fallback;
+                          const isSelected = item.key === targetDef.key;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              role="tab"
+                              aria-selected={isSelected}
+                              onClick={() => setDynamicColorTarget(item.key)}
+                              style={
+                                isSelected
+                                  ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight, color: textColor }
+                                  : { backgroundColor: inputBg, borderColor: cardBorder, color: mutedTextColor }
+                              }
+                              className="px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all hover:opacity-90 min-h-[34px]"
+                            >
+                              <span
+                                className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                                style={{ backgroundColor: itemHex }}
+                              />
+                              <span>{item.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
 
-                <div className="flex items-center gap-3 pt-1">
-                  <input
-                    type="color"
-                    value={settings.adminCardHighlightColor || '#FFC400'}
-                    onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
-                    className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
-                  />
-                  <input
-                    type="text"
-                    value={settings.adminCardHighlightColor || '#FFC400'}
-                    onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
-                    style={fieldStyle}
-                    className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
-                  />
-                </div>
+                      {/* Compact Industrial Rotary Knob + Live Lightness Graph */}
+                      <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-3 items-center">
+                        {/* Rotary Knob */}
+                        <div className="flex flex-col items-center gap-1.5">
+                          <div
+                            role="slider"
+                            tabIndex={0}
+                            aria-label={`${targetDef.label} világosság`}
+                            aria-valuemin={KNOB_MIN_LIGHTNESS}
+                            aria-valuemax={KNOB_MAX_LIGHTNESS}
+                            aria-valuenow={clampedLightness}
+                            aria-valuetext={`${clampedLightness}% világosság (${hsl.hex})`}
+                            onKeyDown={handleKnobKeyDown}
+                            onPointerDown={(e) => {
+                              e.preventDefault();
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                              setIsKnobDragging(true);
+                              updateFromPointer(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+                            }}
+                            onPointerMove={(e) => {
+                              if (!isKnobDragging) return;
+                              updateFromPointer(e.clientX, e.clientY, e.currentTarget.getBoundingClientRect());
+                            }}
+                            onPointerUp={(e) => {
+                              if (!isKnobDragging) return;
+                              setIsKnobDragging(false);
+                              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                                e.currentTarget.releasePointerCapture(e.pointerId);
+                              }
+                            }}
+                            onPointerCancel={() => setIsKnobDragging(false)}
+                            className="et-focus-ring relative select-none touch-none cursor-grab active:cursor-grabbing rounded-full p-1"
+                            style={{ width: 112, height: 112 }}
+                          >
+                            <svg viewBox="0 0 112 112" className="w-full h-full overflow-visible" aria-hidden="true">
+                              {/* Outer subtle bezel */}
+                              <circle
+                                cx="56"
+                                cy="56"
+                                r="50"
+                                fill={inputBg}
+                                stroke={cardBorder}
+                                strokeWidth="1"
+                              />
+                              {/* Background arc track */}
+                              <path
+                                d={trackPath}
+                                fill="none"
+                                stroke={cardBorder}
+                                strokeWidth="5"
+                                strokeLinecap="round"
+                              />
+                              {/* Active arc */}
+                              {activeArcPath && (
+                                <path
+                                  d={activeArcPath}
+                                  fill="none"
+                                  stroke={hsl.hex}
+                                  strokeWidth="5"
+                                  strokeLinecap="round"
+                                />
+                              )}
+                              {/* Inner metallic dial cap */}
+                              <circle
+                                cx="56"
+                                cy="56"
+                                r="30"
+                                fill={headerBg}
+                                stroke={cardBorder}
+                                strokeWidth="1.25"
+                              />
+                              {/* Indicator line */}
+                              <line
+                                x1="56"
+                                y1="56"
+                                x2={needleEnd.x}
+                                y2={needleEnd.y}
+                                stroke={cardHighlight}
+                                strokeWidth="2.5"
+                                strokeLinecap="round"
+                              />
+                              <circle cx="56" cy="56" r="3.5" fill={cardHighlight} />
+                            </svg>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              aria-label="Világosság csökkentése"
+                              onClick={() => setTargetLightness(clampedLightness - 2)}
+                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+                              className="w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center cursor-pointer hover:opacity-90"
+                            >
+                              -
+                            </button>
+                            <span
+                              className="px-2 py-1 rounded-lg text-[11px] font-mono font-bold tabular-nums border"
+                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: cardHighlight }}
+                            >
+                              {clampedLightness}%
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="Világosság növelése"
+                              onClick={() => setTargetLightness(clampedLightness + 2)}
+                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+                              className="w-8 h-8 rounded-lg border text-xs font-bold flex items-center justify-center cursor-pointer hover:opacity-90"
+                            >
+                              +
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Real-time Lightness Graph + Readout */}
+                        <div
+                          style={{ backgroundColor: inputBg, borderColor: cardBorder }}
+                          className="rounded-xl border p-3 space-y-2 min-w-0"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-bold flex items-center gap-1.5" style={{ color: textColor }}>
+                              <span
+                                className="w-3 h-3 rounded-sm border border-white/20 shrink-0"
+                                style={{ backgroundColor: hsl.hex }}
+                              />
+                              {targetDef.label}
+                            </span>
+                            <span className="font-mono tabular-nums" style={{ color: mutedTextColor }}>
+                              H:{hsl.h}° · S:{hsl.s}% · L:{clampedLightness}% · <strong style={{ color: textColor }}>{hsl.hex}</strong>
+                            </span>
+                          </div>
+
+                          <svg
+                            viewBox="0 0 240 88"
+                            className="w-full h-22 block"
+                            role="img"
+                            aria-label={`${targetDef.label} világosság grafikon: ${clampedLightness}%`}
+                          >
+                            <defs>
+                              <linearGradient id={`et-hsl-grad-${targetDef.key}`} x1="0%" y1="0%" x2="100%" y2="0%">
+                                <stop offset="0%" stopColor={midLowHex} />
+                                <stop offset="50%" stopColor={midHex} />
+                                <stop offset="100%" stopColor={midHighHex} />
+                              </linearGradient>
+                            </defs>
+                            {/* Subtle horizontal grid */}
+                            <line x1={graphPadX} y1={graphTop} x2={graphPadX + graphW} y2={graphTop} stroke={cardBorder} strokeDasharray="2 3" strokeWidth="1" />
+                            <line x1={graphPadX} y1={graphTop + graphH / 2} x2={graphPadX + graphW} y2={graphTop + graphH / 2} stroke={cardBorder} strokeDasharray="2 3" strokeWidth="1" />
+                            <line x1={graphPadX} y1={graphBottom} x2={graphPadX + graphW} y2={graphBottom} stroke={cardBorder} strokeWidth="1" />
+
+                            {/* Tonal ramp area under curve */}
+                            <polygon
+                              points={`${graphPadX},${graphBottom} ${graphPadX + graphW},${graphTop} ${graphPadX + graphW},${graphBottom}`}
+                              fill={`url(#et-hsl-grad-${targetDef.key})`}
+                              fillOpacity="0.28"
+                            />
+                            {/* Lightness ramp line */}
+                            <line
+                              x1={graphPadX}
+                              y1={graphBottom}
+                              x2={graphPadX + graphW}
+                              y2={graphTop}
+                              stroke={`url(#et-hsl-grad-${targetDef.key})`}
+                              strokeWidth="2.5"
+                              strokeLinecap="round"
+                            />
+                            {/* Current position vertical hairline */}
+                            <line
+                              x1={currentGraphX}
+                              y1={graphTop}
+                              x2={currentGraphX}
+                              y2={graphBottom}
+                              stroke={cardHighlight}
+                              strokeDasharray="3 2"
+                              strokeWidth="1.25"
+                            />
+                            {/* Current position marker */}
+                            <circle cx={currentGraphX} cy={currentGraphY} r="6" fill={hsl.hex} stroke={cardHighlight} strokeWidth="2" />
+                            <text
+                              x={graphPadX}
+                              y="85"
+                              fontSize="8"
+                              fill={mutedTextColor}
+                              fontFamily="monospace"
+                            >
+                              {KNOB_MIN_LIGHTNESS}%
+                            </text>
+                            <text
+                              x={graphPadX + graphW / 2}
+                              y="85"
+                              fontSize="8"
+                              fill={mutedTextColor}
+                              textAnchor="middle"
+                              fontFamily="monospace"
+                            >
+                              50%
+                            </text>
+                            <text
+                              x={graphPadX + graphW}
+                              y="85"
+                              fontSize="8"
+                              fill={mutedTextColor}
+                              textAnchor="end"
+                              fontFamily="monospace"
+                            >
+                              {KNOB_MAX_LIGHTNESS}%
+                            </text>
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Central Admin Design System Controls (Local Preview until saved) */}
@@ -2170,9 +2532,37 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   );
                 })()}
               </div>
+              </div>
 
-              {/* Live Admin Layout Preview */}
-              <div style={{ borderColor: cardBorder }} className="pt-4 border-t space-y-2">
+              {/* Center Column: Sticky Live Previews (Header + Admin Panel) */}
+              <div className="lg:col-span-4 lg:sticky lg:top-[272px] self-start space-y-4 min-w-0">
+                {/* Live Header Preview Card */}
+                <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="p-4 rounded-2xl border space-y-2 shadow-sm">
+                  <span className="text-xs font-bold text-gray-400 block">Fejléc Élő Előnézete</span>
+                  <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl flex items-center justify-between shadow-sm">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={settings.logoUrl || '/logo.png'}
+                        alt="Preview Logo"
+                        className="h-8 w-auto object-contain shrink-0"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src = '/logo.png';
+                        }}
+                      />
+                      <span style={{ color: textColor }} className="text-base font-bold truncate">
+                        {settings.siteTitle || 'ÉpítőTudás'}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="px-3 py-1 rounded-lg text-xs font-extrabold text-black" style={{ backgroundColor: settings.primaryColor }}>
+                        Kiemelés
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Admin Layout Preview */}
+                <div style={{ borderColor: cardBorder, backgroundColor: headerBg }} className="p-4 rounded-2xl border space-y-2 shadow-sm">
                 <span className="text-xs font-bold block" style={{ color: mutedTextColor }}>
                   Admin Panel Élő Előnézete (Kártya, Gomb, Input, Táblázat, Modál)
                 </span>
@@ -2209,7 +2599,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   </div>
 
                   {/* Card + Controls Preview */}
-                  <div className="relative grid grid-cols-1 sm:grid-cols-2 et-admin-grid text-xs">
+                  <div className="relative grid grid-cols-1 et-admin-grid text-xs">
                     <div
                       className="et-admin-glass et-admin-kpi-card border space-y-2.5"
                       style={{
@@ -2236,9 +2626,9 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                         value="Keresőmező előnézet..."
                         aria-label="Előnézeti keresőmező"
                         style={{
-                          backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', -4),
-                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 14),
-                          color: getContrastTextColor(adjustColorBrightness(settings.adminCardBgColor || '#111111', -4)),
+                          backgroundColor: inputBg,
+                          borderColor: cardBorder,
+                          color: inputTextColor,
                         }}
                         className="et-admin-input w-full px-3 text-xs"
                       />
@@ -2256,9 +2646,9 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                         <button
                           type="button"
                           style={{
-                            backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 4),
-                            borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 14),
-                            color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
+                            backgroundColor: headerBg,
+                            borderColor: cardBorder,
+                            color: getContrastTextColor(headerBg),
                           }}
                           className="et-admin-btn-secondary et-focus-ring border px-3"
                         >
@@ -2272,7 +2662,7 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                       <div
                         className="et-admin-glass et-admin-modal border p-3 space-y-1.5"
                         style={{
-                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                          borderColor: cardBorder,
                           color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
                         }}
                       >
@@ -2290,13 +2680,13 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                       <div
                         className="et-admin-glass border overflow-hidden"
                         style={{
-                          borderColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 15),
+                          borderColor: cardBorder,
                           color: getContrastTextColor(settings.adminCardBgColor || '#111111'),
                         }}
                       >
                         <div className="et-admin-table-wrap">
                           <table className="et-admin-table">
-                            <thead style={{ backgroundColor: adjustColorBrightness(settings.adminCardBgColor || '#111111', 4) }}>
+                            <thead style={{ backgroundColor: headerBg }}>
                               <tr>
                                 <th className="px-3 py-1.5 text-[10px]">Elem</th>
                                 <th className="px-3 py-1.5 text-[10px]">Állapot</th>
@@ -2314,7 +2704,253 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                     </div>
                   </div>
                 </div>
+                </div>
               </div>
+
+              {/* Right Column: Admin Panel Color Settings */}
+              <div className="lg:col-span-4 space-y-6 min-w-0">
+                {/* ADMIN PANEL STYLING SECTION */}
+                <div className="space-y-6">
+                  <h3 style={{ color: textColor }} className="text-sm font-bold flex items-center gap-2">
+                    <Shield size={18} style={{ color: cardHighlight }} /> Admin Panel Testreszabása (Kiemelés &amp; Háttér)
+                  </h3>
+
+                  {/* Admin Accent Color */}
+                  <div className="space-y-3">
+                    <label className="text-xs font-bold text-gray-400 block">Admin Panel Kiemelés Színe (Admin Accent Color)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {PRESET_ADMIN_ACCENTS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => void applyAndSaveColorPreset({ adminAccentColor: preset.color })}
+                          style={
+                            (settings.adminAccentColor || '#FFC400') === preset.color
+                              ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
+                              : { backgroundColor: inputBg, borderColor: cardBorder }
+                          }
+                          className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
+                        >
+                          <div className="w-4 h-4 rounded-full shrink-0 shadow" style={{ backgroundColor: preset.color }} />
+                          <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="color"
+                        value={settings.adminAccentColor || '#FFC400'}
+                        onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
+                        className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settings.adminAccentColor || '#FFC400'}
+                        onChange={(e) => updateColorPreview({ adminAccentColor: e.target.value })}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
+                      />
+                      {renderSaveColorBtn('adminAccentColor', 'Admin kiemelés', settings.adminAccentColor || '#FFC400')}
+                    </div>
+                    {renderSavedSwatches('adminAccentColor')}
+                  </div>
+
+                  {/* Admin Background Color */}
+                  <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
+                    <label className="text-xs font-bold text-gray-400 block">Admin Panel Háttér Színe (Admin Background Color)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {PRESET_ADMIN_BACKGROUNDS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => void applyAndSaveColorPreset({ adminBgColor: preset.color })}
+                          style={
+                            (settings.adminBgColor || '#0A0A0A') === preset.color
+                              ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
+                              : { backgroundColor: inputBg, borderColor: cardBorder }
+                          }
+                          className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
+                        >
+                          <div className="w-4 h-4 rounded-full shrink-0 border border-gray-600 shadow" style={{ backgroundColor: preset.color }} />
+                          <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="color"
+                        value={settings.adminBgColor || '#0A0A0A'}
+                        onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
+                        className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settings.adminBgColor || '#0A0A0A'}
+                        onChange={(e) => updateColorPreview({ adminBgColor: e.target.value })}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
+                      />
+                      {renderSaveColorBtn('adminBgColor', 'Admin háttér', settings.adminBgColor || '#0A0A0A')}
+                    </div>
+                    {renderSavedSwatches('adminBgColor')}
+                  </div>
+
+                  {/* Admin Card Background Color */}
+                  <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
+                    <label className="text-xs font-bold text-gray-400 block">Admin Csempék Háttérszíne (Admin Card/Tile Background)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {PRESET_ADMIN_CARD_BGS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => void applyAndSaveColorPreset({ adminCardBgColor: preset.color })}
+                          style={
+                            (settings.adminCardBgColor || '#111111') === preset.color
+                              ? { backgroundColor: `${cardHighlight}20`, borderColor: cardHighlight }
+                              : { backgroundColor: inputBg, borderColor: cardBorder }
+                          }
+                          className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
+                        >
+                          <div className="w-4 h-4 rounded-full shrink-0 border border-gray-600 shadow" style={{ backgroundColor: preset.color }} />
+                          <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="color"
+                        value={settings.adminCardBgColor || '#111111'}
+                        onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
+                        className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settings.adminCardBgColor || '#111111'}
+                        onChange={(e) => updateColorPreview({ adminCardBgColor: e.target.value })}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
+                      />
+                      {renderSaveColorBtn('adminCardBgColor', 'Admin csempe', settings.adminCardBgColor || '#111111')}
+                    </div>
+                    {renderSavedSwatches('adminCardBgColor')}
+                  </div>
+
+                  {/* Admin Card Text & Badge Highlight Color */}
+                  <div style={{ borderColor: cardBorder }} className="space-y-3 pt-3 border-t">
+                    <label className="text-xs font-bold text-gray-400 block">Csempéken Szövegkiemelések Színe (Card Text &amp; Badge Highlight)</label>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {PRESET_ADMIN_CARD_HIGHLIGHTS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          onClick={() => void applyAndSaveColorPreset({ adminCardHighlightColor: preset.color })}
+                          style={
+                            (settings.adminCardHighlightColor || '#FFC400') === preset.color
+                              ? { backgroundColor: `${preset.color}20`, borderColor: preset.color }
+                              : { backgroundColor: inputBg, borderColor: cardBorder }
+                          }
+                          className="p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer hover:opacity-90"
+                        >
+                          <div className="w-4 h-4 rounded-full shrink-0 shadow" style={{ backgroundColor: preset.color }} />
+                          <span style={{ color: textColor }} className="text-[11px] font-bold truncate">{preset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="color"
+                        value={settings.adminCardHighlightColor || '#FFC400'}
+                        onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
+                        className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
+                      />
+                      <input
+                        type="text"
+                        value={settings.adminCardHighlightColor || '#FFC400'}
+                        onChange={(e) => updateColorPreview({ adminCardHighlightColor: e.target.value })}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
+                      />
+                      {renderSaveColorBtn('adminCardHighlightColor', 'Kártya kiemelés', settings.adminCardHighlightColor || '#FFC400')}
+                    </div>
+                    {renderSavedSwatches('adminCardHighlightColor')}
+                  </div>
+
+                  {/* Separate Controls for Search/Inputs, Surface Headers, and Borders */}
+                  {[
+                    {
+                      key: 'adminInputBgColor' as const,
+                      label: 'Keresőmezők & Inputok Háttérszíne',
+                      hint: 'Keresők, szövegmezők, legördülők háttere (üresen hagyva a csempéből számolja).',
+                      effectiveColor: inputBg,
+                    },
+                    {
+                      key: 'adminSurfaceBgColor' as const,
+                      label: 'Belső Panelek & Táblázat Fejlécek Színe',
+                      hint: 'Táblázat fejlécek, másodlagos gombok, belső panelek háttere.',
+                      effectiveColor: headerBg,
+                    },
+                    {
+                      key: 'adminBorderColor' as const,
+                      label: 'Keretek & Elválasztók Színe',
+                      hint: 'Kártyák, inputok és táblázatok körvonalainak színe.',
+                      effectiveColor: cardBorder,
+                    },
+                  ].map((ctrl) => {
+                    const customVal = settings[ctrl.key];
+                    const pickerVal = /^#[0-9a-fA-F]{6}$/.test((ctrl.effectiveColor || '').trim())
+                      ? ctrl.effectiveColor
+                      : '#1F2937';
+                    return (
+                      <div key={ctrl.key} style={{ borderColor: cardBorder }} className="space-y-2 pt-3 border-t">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-bold text-gray-400 block">{ctrl.label}</label>
+                          {customVal && (
+                            <button
+                              type="button"
+                              onClick={() => updateColorPreview({ [ctrl.key]: undefined })}
+                              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: mutedTextColor }}
+                              className="px-2 py-0.5 rounded-lg border text-[10px] font-bold hover:opacity-90 cursor-pointer shrink-0"
+                            >
+                              Auto
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                          {ctrl.hint}
+                        </p>
+                        <div className="flex items-center gap-3">
+                          <input
+                            type="color"
+                            value={pickerVal}
+                            aria-label={ctrl.label}
+                            onChange={(e) => updateColorPreview({ [ctrl.key]: e.target.value })}
+                            className="w-12 h-10 rounded-xl bg-transparent border-0 cursor-pointer"
+                          />
+                          <input
+                            type="text"
+                            value={customVal ?? ''}
+                            placeholder={`Auto (${ctrl.effectiveColor})`}
+                            aria-label={`${ctrl.label} HEX`}
+                            onChange={(e) => {
+                              const val = e.target.value.trim();
+                              updateColorPreview({ [ctrl.key]: val ? e.target.value : undefined });
+                            }}
+                            style={fieldStyle}
+                            className="w-full border rounded-xl px-4 py-2.5 text-sm font-mono focus:outline-none"
+                          />
+                          {renderSaveColorBtn(ctrl.key, ctrl.label, pickerVal)}
+                        </div>
+                        {renderSavedSwatches(ctrl.key)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
 
               {/* Explicit Arculat Mentése Button */}
               <div style={{ borderColor: cardBorder }} className="pt-6 border-t flex flex-wrap items-center justify-between gap-4">
@@ -2354,7 +2990,6 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
               </div>
             </div>
           </div>
-        </div>
       )}
 
       {/* TAB: HERO IMAGES & ROTATION */}

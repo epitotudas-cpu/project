@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 
 interface ConfirmDialogProps {
@@ -49,7 +50,7 @@ export default function ConfirmDialog({
     }
   }
 
-  return (
+  const dialogMarkup = (
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
       onClick={() => !busy && onCancel()}
@@ -100,4 +101,9 @@ export default function ConfirmDialog({
       </div>
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(dialogMarkup, document.body);
+  }
+  return dialogMarkup;
 }

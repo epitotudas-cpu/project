@@ -202,6 +202,9 @@ export function getAdminScopeCssVars(settings?: Partial<SiteSettings> | null): R
   const adminBg = settings?.adminBgColor || '#0A0A0A';
   const adminCardBg = settings?.adminCardBgColor || '#111111';
   const adminCardHighlight = settings?.adminCardHighlightColor || '#FFC400';
+  const adminInputBg = settings?.adminInputBgColor || adjustColorBrightness(adminCardBg, -4);
+  const adminSurfaceBg = settings?.adminSurfaceBgColor || adjustColorBrightness(adminCardBg, 4);
+  const adminBorder = settings?.adminBorderColor || adjustColorBrightness(adminCardBg, 12);
   const design = normalizeAdminDesign(settings?.adminDesign);
   const effectVars = getVisualEffectsCssVars(settings?.visualEffects);
   const designVars = getAdminDesignCssVars(design);
@@ -221,12 +224,21 @@ export function getAdminScopeCssVars(settings?: Partial<SiteSettings> | null): R
     '--color-admin-sidebar': adjustColorBrightness(adminBg, 2),
     '--color-admin-border': adjustColorBrightness(adminBg, 12),
     '--color-admin-card-bg': adminCardBg,
-    '--color-admin-card-border': adjustColorBrightness(adminCardBg, 12),
+    '--color-admin-card-border': adminBorder,
+    '--color-admin-input-bg': adminInputBg,
+    '--color-admin-surface-bg': adminSurfaceBg,
     '--color-admin-card-highlight': adminCardHighlight,
     '--color-admin-card-highlight-bg': `${adminCardHighlight}1C`,
     ...effectVars,
     ...designVars,
   };
+}
+
+export interface SavedColorSwatch {
+  id: string;
+  targetKey: string;
+  label: string;
+  color: string;
 }
 
 export interface SiteSettings {
@@ -242,6 +254,10 @@ export interface SiteSettings {
   adminBgColor?: string;
   adminCardBgColor?: string;
   adminCardHighlightColor?: string;
+  adminInputBgColor?: string;
+  adminSurfaceBgColor?: string;
+  adminBorderColor?: string;
+  savedColorSwatches?: SavedColorSwatch[];
 
   // Centralized Visual Effects (Dashboard / Glassmorphism & Motion)
   visualEffects?: VisualEffectsSettings;

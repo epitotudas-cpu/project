@@ -17,6 +17,11 @@ function normalizeHex6(color: string | undefined, fallback: string): string {
   return fallback;
 }
 
+function isValidHex(color: string | undefined): boolean {
+  const raw = (color || '').trim().replace('#', '');
+  return /^[0-9a-fA-F]{3}$/.test(raw) || /^[0-9a-fA-F]{6}$/.test(raw);
+}
+
 /**
  * Resolves contrast-safe surface, border, and highlight tokens from SiteSettings.
  */
@@ -28,11 +33,18 @@ export function useAdminTheme() {
   const textColor = getContrastTextColor(cardBg);
   const isLightCard = textColor === '#000000';
   const mutedTextColor = `color-mix(in srgb, ${textColor} var(--et-muted-contrast, ${adminDesign.mutedContrast}%), transparent)`;
-  const cardBorder = isLightCard
+  const defaultBorder = isLightCard
     ? 'rgba(15, 23, 42, 0.14)'
     : adjustColorBrightness(cardBg, 14);
-  const headerBg = adjustColorBrightness(cardBg, 4);
-  const inputBg = adjustColorBrightness(cardBg, -4);
+  const cardBorder = isValidHex(siteSettings.adminBorderColor)
+    ? normalizeHex6(siteSettings.adminBorderColor, defaultBorder)
+    : defaultBorder;
+  const headerBg = isValidHex(siteSettings.adminSurfaceBgColor)
+    ? normalizeHex6(siteSettings.adminSurfaceBgColor, adjustColorBrightness(cardBg, 4))
+    : adjustColorBrightness(cardBg, 4);
+  const inputBg = isValidHex(siteSettings.adminInputBgColor)
+    ? normalizeHex6(siteSettings.adminInputBgColor, adjustColorBrightness(cardBg, -4))
+    : adjustColorBrightness(cardBg, -4);
   const inputTextColor = getContrastTextColor(inputBg);
   const innerCardBg = isLightCard
     ? 'rgba(15, 23, 42, 0.045)'

@@ -146,7 +146,7 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
       />
-      <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-hidden">
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-clip">
         <AdminHeader
           userEmail={authInfo.userEmail}
           role={authInfo.role || 'user'}
@@ -154,7 +154,7 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
           onNavigateView={handleNavigateView}
           onOpenSidebar={() => setSidebarOpen(true)}
         />
-        <main className="flex-1 min-w-0 overflow-x-hidden overflow-y-auto admin-scroll p-4 md:p-8">
+        <main className="flex-1 min-w-0 overflow-x-clip admin-scroll p-4 md:p-8">
           <Suspense fallback={<AdminContentFallback />}>
             <div key={view} className="et-admin-page-enter">
               {children(view, authInfo.userEmail, handleNavigateView, activeSearchQuery)}
