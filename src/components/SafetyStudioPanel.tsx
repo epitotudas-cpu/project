@@ -370,11 +370,16 @@ export default function SafetyStudioPanel() {
     if (busyRuleId === rule.id) return;
     setBusyRuleId(rule.id);
     try {
-      const updated = await updateSafetyRule(rule.id, { status: 'archived' });
+      const updated = await updateSafetyRule(rule.id, { status: 'archived' }, rule.version);
       toast.success(`Szabály archiválva (v${updated.version}).`);
       await loadRules();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'A szabály archiválása nem sikerült.');
+      if (err instanceof SafetyRuleConflictError) {
+        toast.error(err.message);
+        void loadRules();
+      } else {
+        toast.error(err instanceof Error ? err.message : 'A szabály archiválása nem sikerült.');
+      }
     } finally {
       setBusyRuleId(null);
     }
