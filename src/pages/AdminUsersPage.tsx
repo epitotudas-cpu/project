@@ -602,6 +602,14 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                   const lastActiveIso = u.last_sign_in_at || u.updated_at || u.created_at;
 
                   async function handleRoleChange(userId: string, newRole: string) {
+                    if (newRole === '__grant_safety_expert__') {
+                      await handleGrantSafetyExpert(u);
+                      return;
+                    }
+                    if (newRole === '__revoke_safety_expert__') {
+                      setRevokeExpertTarget(u);
+                      return;
+                    }
                     if (!isAdmin) {
                       toast.error('Kizárólag Adminisztrátor módosíthatja a platform szerepköröket.');
                       return;
@@ -646,18 +654,39 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                       <td className="px-4 py-3.5 whitespace-nowrap">
                         {isAdmin ? (
                           isSelf ? (
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold border ${badge.class}`}>
                                 {badge.label}
                               </span>
                               <span className="text-[10px] text-gray-500 font-medium">(Saját fiók)</span>
+                              {safetyExpertsMap[u.id]?.status === 'active' ? (
+                                <button
+                                  type="button"
+                                  disabled={expertActionUserId === u.id}
+                                  onClick={() => setRevokeExpertTarget(u)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-red-500/15 hover:text-red-300 hover:border-red-500/30 transition-colors cursor-pointer disabled:opacity-40"
+                                  title="Munkavédelmi szakértői jog visszavonása"
+                                >
+                                  <HardHat size={11} /> ✓ Szakértő
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={expertActionUserId === u.id}
+                                  onClick={() => void handleGrantSafetyExpert(u)}
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/20 transition-colors cursor-pointer disabled:opacity-40"
+                                >
+                                  <HardHat size={11} /> + Szakértővé jelölés
+                                </button>
+                              )}
                             </div>
                           ) : (
                             <select
                               value={u.role}
+                              disabled={expertActionUserId === u.id}
                               onChange={(e) => handleRoleChange(u.id, e.target.value)}
                               style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
-                              className="border text-xs font-bold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-amber-400 cursor-pointer"
+                              className="border text-xs font-bold rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-amber-400 cursor-pointer disabled:opacity-50"
                             >
                               <option value="student">Tanuló (Student)</option>
                               <option value="user">Felhasználó (User)</option>
@@ -667,6 +696,13 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                               <option value="school">Iskola (School)</option>
                               <option value="teacher">Tanár / Oktató (Teacher)</option>
                               <option value="admin">Adminisztrátor (Admin)</option>
+                              <optgroup label="Munkavédelmi Stúdió (kiegészítő)">
+                                {safetyExpertsMap[u.id]?.status === 'active' ? (
+                                  <option value="__revoke_safety_expert__">✓ Munkavédelmi szakértő (Visszavonás)</option>
+                                ) : (
+                                  <option value="__grant_safety_expert__">+ Kijelölés munkavédelmi szakértőnek</option>
+                                )}
+                              </optgroup>
                             </select>
                           )
                         ) : (
