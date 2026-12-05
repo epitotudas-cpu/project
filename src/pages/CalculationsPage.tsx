@@ -35,11 +35,15 @@ import {
   Paintbrush,
   Truck,
   Flame,
+  ChevronDown,
+  ChevronUp,
+  Package,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
+import { buildCalculatorReport } from '../lib/calculatorBreakdown';
 import { useToast } from '../components/ToastProvider';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { useSafeTimeouts } from '../hooks/useSafeTimeouts';
@@ -1149,6 +1153,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeTab, setActiveTab] = useState<CalculatorTab>('concrete');
   const [copied, setCopied] = useState(false);
+  const [projectName, setProjectName] = useState<string>('');
+  const [showBreakdown, setShowBreakdown] = useState<boolean>(false);
+  const [showExplanation, setShowExplanation] = useState<boolean>(false);
   const calcConfig = useCalculatorConfig();
 
   const activeCategoryObj = useMemo(() => {
@@ -1318,7 +1325,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   // --------------------------------------------------------------------------
   // 1. BETON & ZSALUZAT STATE
   // --------------------------------------------------------------------------
-  const [concreteShape, setConcreteShape] = useState<'slab' | 'strip' | 'column'>('slab');
+  const [concreteShape, setConcreteShape] = useState<'slab' | 'strip' | 'column' | 'beam'>('slab');
   const [cLength, setCLength] = useState<number | ''>('');
   const [cWidth, setCWidth] = useState<number | ''>('');
   const [cHeight, setCHeight] = useState<number | ''>(''); // meters
@@ -1347,6 +1354,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (concreteShape === 'strip') {
       netVol = numL * numW * numH;
       formArea = 2 * numL * numH;
+    } else if (concreteShape === 'beam') {
+      netVol = numL * numW * numH * (numCnt || 1);
+      formArea = (2 * numH + numW) * numL * (numCnt || 1);
     } else {
       netVol = numL * numW * numH * (numCnt || 1);
       formArea = 2 * (numL + numW) * numH * (numCnt || 1);
@@ -1363,7 +1373,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const soderM3 = grossVol > 0 ? Number((grossVol * 1.15).toFixed(2)) : 0;
     const waterLiters = totalCementKg > 0 ? Math.ceil(totalCementKg * 0.55) : 0;
 
-    const rebarRatio = concreteShape === 'column' ? 110 : concreteShape === 'strip' ? 80 : 65;
+    const rebarRatio = concreteShape === 'column' ? 110 : concreteShape === 'beam' ? 95 : concreteShape === 'strip' ? 80 : 65;
     const rebarKg = grossVol > 0 ? Math.ceil(grossVol * rebarRatio) : 0;
 
     return {
@@ -1447,10 +1457,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [insulationMat, setInsulationMat] = useState<'eps' | 'grafit' | 'kozetgyapot' | 'xps' | 'pir'>('grafit');
   const [insulationCm, setInsulationCm] = useState<number | ''>('');
   const [insArea, setInsArea] = useState<number | ''>(''); // m2
+  const [insDeduction, setInsDeduction] = useState<number | ''>(''); // m2 openings
 
   const insulationCalc = useMemo(() => {
     const numCm = parseNumberValue(insulationCm);
     const numArea = parseNumberValue(insArea);
+    const numDed = parseNumberValue(insDeduction) ?? 0;
 
     const baseWallSpecs = {
       b30: { name: 'B30 Téglafal (30 cm)', R: 0.60 },
@@ -1468,25 +1480,27 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
     const isReady = numCm !== null && numArea !== null;
     if (!isReady) {
-      return { isReady: false, baseName: baseWallSpecs.name, matName: matSpecs.name, uValue: 0, passesKNE: false, adhesiveBags: 0, meshM2: 0, boardPcs: 0, dowelPcs: 0, primerLiters: 0 };
+      return { isReady: false, baseName: baseWallSpecs.name, matName: matSpecs.name, netArea: 0, uValue: 0, passesKNE: false, adhesiveBags: 0, meshM2: 0, boardPcs: 0, dowelPcs: 0, primerLiters: 0 };
     }
 
+    const netArea = Math.max(0, numArea - numDed);
     const R_insulation = numCm > 0 ? (numCm / 100) / matSpecs.lambda : 0;
     const R_total = baseWallSpecs.R + R_insulation + 0.17;
     const uValue = Number((1 / R_total).toFixed(3));
 
     const passesKNE = uValue <= 0.24;
 
-    const adhesiveBags = numArea > 0 ? Math.ceil((numArea * 9) / 25) : 0;
-    const meshM2 = numArea > 0 ? Math.ceil(numArea * 1.1) : 0;
-    const boardPcs = numArea > 0 ? Math.ceil(numArea * 2) : 0;
-    const dowelPcs = numArea > 0 ? Math.ceil(numArea * 6) : 0;
-    const primerLiters = numArea > 0 ? Math.ceil(numArea * 0.2) : 0;
+    const adhesiveBags = netArea > 0 ? Math.ceil((netArea * 9) / 25) : 0;
+    const meshM2 = netArea > 0 ? Math.ceil(netArea * 1.1) : 0;
+    const boardPcs = netArea > 0 ? Math.ceil(netArea * 2) : 0;
+    const dowelPcs = netArea > 0 ? Math.ceil(netArea * 6) : 0;
+    const primerLiters = netArea > 0 ? Math.ceil(netArea * 0.2) : 0;
 
     return {
       isReady: true,
       baseName: baseWallSpecs.name,
       matName: matSpecs.name,
+      netArea: Number(netArea.toFixed(2)),
       uValue,
       passesKNE,
       adhesiveBags,
@@ -1495,7 +1509,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       dowelPcs,
       primerLiters,
     };
-  }, [wallBase, insulationMat, insulationCm, insArea]);
+  }, [wallBase, insulationMat, insulationCm, insArea, insDeduction]);
 
   // --------------------------------------------------------------------------
   // 4. VAKOLAT, ESZTRICH & BURKOLAT STATE
@@ -1640,6 +1654,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [rOverhang, setROverhang] = useState<number | ''>(''); // eresz túlnyúlás L_eresz (m)
   const [rSpacing, setRSpacing] = useState<number | ''>(85); // szarufa tengelytáv (cm)
   const [rRoofLength, setRRoofLength] = useState<number | ''>(''); // tető hossza L_tető (m)
+  const [rafterSection, setRafterSection] = useState<'7.5x15' | '10x15' | '10x20'>('7.5x15');
 
   const rafterCalc = useMemo(() => {
     const numSpan = parseNumberValue(rSpan);
@@ -1676,10 +1691,11 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
     if (numRoofLength !== null && numRoofLength > 0) {
       const spacingM = numSpacing / 100;
+      const sectionAreaM2 = rafterSection === '10x20' ? 0.10 * 0.20 : rafterSection === '10x15' ? 0.10 * 0.15 : 0.075 * 0.15;
       raftersPerSide = Math.ceil(numRoofLength / spacingM) + 1; // Szarufaállások / párok száma
       totalRaftersBothSides = raftersPerSide * 2; // Szükséges szarufák száma (2 tetősík)
       totalLumberMeters = totalRaftersBothSides * stdStockLength; // Összes rendelendő szarufaanyag (fm)
-      totalLumberVolumeM3 = Number((totalLumberMeters * 0.075 * 0.15).toFixed(2)); // Becsült faanyag (m³)
+      totalLumberVolumeM3 = Number((totalLumberMeters * sectionAreaM2).toFixed(2)); // Becsült faanyag (m³)
     }
 
     return {
@@ -1693,7 +1709,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       totalLumberMeters,
       totalLumberVolumeM3,
     };
-  }, [rSpan, rAngle, rOverhang, rSpacing, rRoofLength]);
+  }, [rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection]);
 
   // 8. KÁBEL KERESZTMETSZET STATE & MEMO
   const [cablePhase, setCablePhase] = useState<'1phase' | '3phase'>('1phase');
@@ -1911,6 +1927,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
   const costEstimate = useMemo(() => {
     let materialNet = 0;
+    let machineryNet = 0;
     if (activeTab === 'concrete' && concreteCalc.isReady) {
       materialNet = concreteCalc.grossVol * calcConfig.concretePricePerM3;
     } else if (activeTab === 'masonry' && masonryCalc.isReady) {
@@ -1943,9 +1960,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         pavingCalc.borderStones * calcConfig.pavingBorderPricePerPiece +
         pavingCalc.beddingM3 * calcConfig.pavingBeddingPricePerM3;
     } else if (activeTab === 'earthwork' && earthCalc.isReady) {
-      materialNet =
-        earthCalc.bankM3 * calcConfig.earthworkPricePerM3 +
-        earthCalc.gravelTonnes * calcConfig.gravelPricePerTonne;
+      machineryNet = earthCalc.bankM3 * calcConfig.earthworkPricePerM3;
+      materialNet = earthCalc.gravelTonnes * calcConfig.gravelPricePerTonne;
     } else if (activeTab === 'underfloor' && underfloorCalc.isReady) {
       materialNet =
         underfloorCalc.totalPipeM * calcConfig.underfloorPipePricePerM +
@@ -1953,19 +1969,149 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         underfloorCalc.circuits * calcConfig.underfloorCircuitPrice;
     }
 
-    const laborNet = materialNet * (calcConfig.laborCostMultiplier - 1);
-    const subtotalNet = materialNet + laborNet;
+    const baseForLabor = materialNet + machineryNet;
+    const laborNet = baseForLabor * (calcConfig.laborCostMultiplier - 1);
+    const subtotalNet = materialNet + machineryNet + laborNet;
     const vatAmount = subtotalNet * (calcConfig.vatRatePercent / 100);
     const totalGross = subtotalNet + vatAmount;
 
     return {
       materialNet: Math.round(materialNet),
+      machineryNet: Math.round(machineryNet),
       laborNet: Math.round(laborNet),
       subtotalNet: Math.round(subtotalNet),
       vatAmount: Math.round(vatAmount),
       totalGross: Math.round(totalGross),
     };
   }, [activeTab, concreteCalc, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, calcConfig]);
+
+  const activeReport = useMemo(() => {
+    if (!isCurrentCalcReady) return null;
+    const concreteShapeLabel =
+      concreteShape === 'slab' ? 'Lemezalap / Födém' : concreteShape === 'strip' ? 'Sávalap / Koszorú' : concreteShape === 'beam' ? 'Gerenda' : 'Pillér / Oszlop';
+    const drywallTypeLabel =
+      dwType === 'wall1' ? '1 rétegű válaszfal' : dwType === 'wall2' ? '2 rétegű válaszfal' : 'Álmennyezet';
+    const tileTypeLabel =
+      tileType === 'ceramic' ? 'Kerámia tetőcserép' : tileType === 'concrete' ? 'Betoncserép' : 'Trapézlemez / Cserepeslemez';
+    const rafterSectionLabel =
+      rafterSection === '10x20' ? '10×20 cm' : rafterSection === '10x15' ? '10×15 cm' : '7,5×15 cm';
+    const ufInsLabel =
+      ufInsulation === 'passive' ? 'Passzív / Alacsony energia' : ufInsulation === 'modern' ? 'Modern' : ufInsulation === 'average' ? 'Átlagos' : 'Régi szigeteletlen';
+
+    return buildCalculatorReport({
+      activeTab,
+      calcConfig,
+      costEstimate,
+      concrete: {
+        shape: concreteShapeLabel,
+        length: String(cLength || 0),
+        width: String(cWidth || 0),
+        height: String(cHeight || 0),
+        count: concreteShape === 'column' || concreteShape === 'beam' ? String(cCount || 1) : '',
+        grade: cGrade,
+        wastePercent: parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent,
+        ...concreteCalc,
+      },
+      masonry: {
+        length: String(wLength || 0),
+        height: String(wHeight || 0),
+        deduction: String(wDeduction || 0),
+        wastePercent: parseNumberValue(wWaste) ?? calcConfig.masonryDefaultWastePercent,
+        ...masonryCalc,
+      },
+      insulation: {
+        thicknessCm: String(insulationCm || 0),
+        grossArea: String(insArea || 0),
+        deduction: String(insDeduction || 0),
+        ...insulationCalc,
+      },
+      tiling: {
+        type: tilingType,
+        area: String(tArea || 0),
+        tileSize: tTileSize,
+        thicknessMm: String(tThicknessMm || 0),
+        wastePercent: parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent,
+        ...tilingCalc,
+      },
+      drywall: {
+        typeLabel: drywallTypeLabel,
+        area: String(dwArea || 0),
+        ...drywallCalc,
+      },
+      roofing: {
+        footprint: String(roofFootprint || 0),
+        angle: String(roofAngle || 0),
+        tileTypeLabel,
+        ...roofingCalc,
+      },
+      rafter: {
+        span: String(rSpan || 0),
+        angle: String(rAngle || 0),
+        overhang: String(rOverhang || 0),
+        spacing: String(rSpacing || 85),
+        roofLength: String(rRoofLength || ''),
+        sectionLabel: rafterSectionLabel,
+        ...rafterCalc,
+      },
+      cable: {
+        phase: cablePhase,
+        powerKw: cablePower,
+        lengthM: cableLength,
+        material: cableMaterial,
+        cosPhi: cableCosPhi,
+        ...cableCalc,
+      },
+      paint: {
+        roomLength,
+        roomWidth,
+        roomHeight,
+        openingArea,
+        coats: paintCoats,
+        coverage: paintCoverage,
+        glettThickness: glettThickness,
+        ...paintCalc,
+      },
+      paving: {
+        area: pavingArea,
+        perimeter: pavingPerimeter,
+        thickness: pavingThickness,
+        pattern: pavingPattern,
+        beddingThickness,
+        wastePercent: pavingPattern === 'diagonal' ? calcConfig.pavingDiagonalWastePercent : calcConfig.pavingStandardWastePercent,
+        ...pavingCalc,
+      },
+      earthwork: {
+        type: earthType,
+        length: earthLength,
+        width: earthWidth,
+        depth: earthDepth,
+        soilType,
+        gravelBedThickness,
+        ...earthCalc,
+      },
+      underfloor: {
+        area: ufArea,
+        insulationLabel: ufInsLabel,
+        spacing: ufSpacing,
+        maxCircuit: ufMaxCircuit,
+        ...underfloorCalc,
+      },
+    });
+  }, [
+    isCurrentCalcReady, activeTab, calcConfig, costEstimate,
+    concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc,
+    wLength, wHeight, wDeduction, wWaste, masonryCalc,
+    insulationCm, insArea, insDeduction, insulationCalc,
+    tilingType, tArea, tTileSize, tThicknessMm, tWaste, tilingCalc,
+    dwType, dwArea, drywallCalc,
+    roofFootprint, roofAngle, tileType, roofingCalc,
+    rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection, rafterCalc,
+    cablePhase, cablePower, cableLength, cableMaterial, cableCosPhi, cableCalc,
+    roomLength, roomWidth, roomHeight, openingArea, paintCoats, paintCoverage, glettThickness, paintCalc,
+    pavingArea, pavingPerimeter, pavingThickness, pavingPattern, beddingThickness, pavingCalc,
+    earthType, earthLength, earthWidth, earthDepth, soilType, gravelBedThickness, earthCalc,
+    ufArea, ufInsulation, ufSpacing, ufMaxCircuit, underfloorCalc,
+  ]);
 
   // --------------------------------------------------------------------------
   // SUMMARY TEXT GENERATOR & COPY ACTION
@@ -2099,6 +2245,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
   return (
     <div className="bg-[#f8fafc] text-[#1e293b] min-h-screen pb-20">
+      <div className="print:hidden">
       {/* Hero Header */}
       <div className="bg-primary text-white border-b border-primary-700 py-10 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto space-y-4">
@@ -2690,11 +2837,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
                     <div className="space-y-4">
                       <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Szerkezet Típusa</label>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {[
                           { id: 'slab', label: 'Lemezalap / Födém' },
                           { id: 'strip', label: 'Sávalap / Koszorú' },
                           { id: 'column', label: 'Pillér / Oszlop' },
+                          { id: 'beam', label: 'Gerenda / Áthidaló' },
                         ].map((s) => (
                           <button
                             key={s.id}
@@ -2735,9 +2883,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       />
                     </div>
 
-                    {concreteShape === 'column' && (
+                    {(concreteShape === 'column' || concreteShape === 'beam') && (
                       <CalculatorInput
-                        label="Pillérek Száma (db)"
+                        label={concreteShape === 'beam' ? 'Gerendák Száma (db)' : 'Pillérek Száma (db)'}
                         step="1"
                         value={cCount}
                         onChange={setCCount}
@@ -2887,7 +3035,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <CalculatorInput
                         label="Szigetelés Vastagsága (cm)"
                         step="1"
@@ -2901,6 +3049,13 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         value={insArea}
                         onChange={setInsArea}
                         placeholder="pl. 120"
+                      />
+                      <CalculatorInput
+                        label="Nyílászáró Levonás (m²)"
+                        step="0.5"
+                        value={insDeduction}
+                        onChange={setInsDeduction}
+                        placeholder="pl. 12"
                       />
                     </div>
                   </div>
@@ -3120,7 +3275,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       />
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <CalculatorInput
                         label="Eresz Vízszintes Túlnyúlása (L_eresz, m)"
                         step="0.05"
@@ -3145,7 +3300,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         </select>
                         <span className="text-[11px] text-gray-500 mt-1 block">Ácsszerkezeti tengelytáv</span>
                       </div>
+                    </div>
 
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <CalculatorInput
                         label="Tető Hossza (L_tető, m) [Opcionális]"
                         step="0.5"
@@ -3154,6 +3311,19 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         placeholder="pl. 10.0"
                         helpText="A szarufák összdarabszámának kiszámításához"
                       />
+                      <div>
+                        <label className="block text-xs font-bold text-gray-700 mb-1">Szarufa Keresztmetszete</label>
+                        <select
+                          value={rafterSection}
+                          onChange={(e) => setRafterSection(e.target.value as typeof rafterSection)}
+                          className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                        >
+                          <option value="7.5x15">7,5 × 15 cm (Szabványos)</option>
+                          <option value="10x15">10 × 15 cm (Erősített)</option>
+                          <option value="10x20">10 × 20 cm (Nagy fesztáv)</option>
+                        </select>
+                        <span className="text-[11px] text-gray-500 mt-1 block">Faanyag m³ számításához</span>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -3919,7 +4089,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                             <span className="text-[10px] text-gray-400">({rafterCalc.stdStockLength}m szálhosszal)</span>
                           </div>
                           <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
-                            <span className="text-gray-400">Becsült Faterfogat (7.5x15)</span>
+                            <span className="text-gray-400">Becsült Faterfogat ({rafterSection})</span>
                             <div className="text-base font-bold text-white">~{rafterCalc.totalLumberVolumeM3} m³</div>
                             <span className="text-[10px] text-gray-400">(Fűrészáru térfogat)</span>
                           </div>
@@ -4122,11 +4292,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className={`grid gap-2 text-[11px] ${costEstimate.machineryNet > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                       <div className="bg-white/5 p-2.5 rounded-xl">
                         <div className="text-gray-400">Nettó Anyagköltség:</div>
                         <div className="text-sm font-extrabold text-white">{costEstimate.materialNet.toLocaleString('hu-HU')} Ft</div>
                       </div>
+                      {costEstimate.machineryNet > 0 && (
+                        <div className="bg-white/5 p-2.5 rounded-xl">
+                          <div className="text-gray-400">Gépi földmunka:</div>
+                          <div className="text-sm font-extrabold text-amber-300">{costEstimate.machineryNet.toLocaleString('hu-HU')} Ft</div>
+                        </div>
+                      )}
                       <div className="bg-white/5 p-2.5 rounded-xl">
                         <div className="text-gray-400">Nettó Munkadíj:</div>
                         <div className="text-sm font-extrabold text-gray-200">{costEstimate.laborNet.toLocaleString('hu-HU')} Ft</div>
@@ -4145,8 +4321,141 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
                 )}
 
+                {/* II., III., V. ÜTEM: Anyagkimutatás, Beszerzési lista, Magyarázat & PDF */}
+                {isCurrentCalcReady && activeReport && (
+                  <div className="space-y-2.5">
+                    <input
+                      type="text"
+                      value={projectName}
+                      onChange={(e) => setProjectName(e.target.value)}
+                      placeholder="Projekt megnevezése (opcionális, PDF-hez)..."
+                      aria-label="Projekt megnevezése"
+                      className="w-full bg-white/5 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-accent"
+                    />
+
+                    {/* Collapsible Material Breakdown & Procurement List */}
+                    <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowBreakdown((prev) => !prev)}
+                        aria-expanded={showBreakdown}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-white hover:bg-white/5 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Package size={14} className="text-accent" />
+                          <span>Részletes anyagkimutatás &amp; Beszerzési lista</span>
+                        </span>
+                        {showBreakdown ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+
+                      {showBreakdown && (
+                        <div className="px-3.5 pb-3.5 pt-2 border-t border-white/10 space-y-3 text-[11px]">
+                          {activeReport.wasteSummary && (
+                            <div className="bg-white/5 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 border border-white/5">
+                              <span className="text-gray-300">
+                                Nettó: <strong className="text-white">{activeReport.wasteSummary.netQuantity} {activeReport.wasteSummary.unit}</strong>
+                              </span>
+                              <span className="text-amber-300 font-bold">
+                                Ráhagyás: +{activeReport.wasteSummary.wastePercent}%
+                              </span>
+                              <span className="text-gray-300">
+                                Bruttó: <strong className="text-accent">{activeReport.wasteSummary.grossQuantity} {activeReport.wasteSummary.unit}</strong>
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Anyagkimutatás</div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left border-collapse">
+                                <thead>
+                                  <tr className="border-b border-white/10 text-[10px] text-gray-400">
+                                    <th className="py-1 pr-2">Anyag</th>
+                                    <th className="py-1 px-1 text-right">Menny.</th>
+                                    <th className="py-1 pl-2 text-right">Részösszeg</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {activeReport.materialItems.map((row, idx) => (
+                                    <tr key={idx} className="border-b border-white/5">
+                                      <td className="py-1.5 pr-2 text-gray-200">
+                                        <div>{row.name}</div>
+                                        {row.note && <div className="text-[10px] text-gray-400">{row.note}</div>}
+                                      </td>
+                                      <td className="py-1.5 px-1 text-right font-mono text-white whitespace-nowrap">
+                                        {row.quantity} {row.unit}
+                                      </td>
+                                      <td className="py-1.5 pl-2 text-right font-mono text-accent whitespace-nowrap">
+                                        {row.subtotal !== undefined ? `${row.subtotal.toLocaleString('hu-HU')} Ft` : '—'}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Beszerzési lista</div>
+                            <div className="space-y-1">
+                              {activeReport.procurementItems.map((item, idx) => (
+                                <div key={idx} className="bg-white/5 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-white truncate">{item.name}</div>
+                                    <div className="text-[10px] text-gray-400">{item.packSizeText}</div>
+                                  </div>
+                                  <div className="text-right font-mono shrink-0">
+                                    <div className="text-accent font-bold">{item.orderCountText}</div>
+                                    {item.subtotal !== undefined && (
+                                      <div className="text-[10px] text-gray-300">{item.subtotal.toLocaleString('hu-HU')} Ft</div>
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Collapsible Calculation Explanation */}
+                    <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setShowExplanation((prev) => !prev)}
+                        aria-expanded={showExplanation}
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-white hover:bg-white/5 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Info size={14} className="text-accent" />
+                          <span>Számítás menete &amp; Képletmagyarázat</span>
+                        </span>
+                        {showExplanation ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                      </button>
+
+                      {showExplanation && (
+                        <div className="px-3.5 pb-3.5 pt-2 border-t border-white/10 space-y-2 text-[11px] text-gray-300">
+                          <div className="font-mono text-[11px] bg-black/30 border border-white/10 rounded-lg px-2.5 py-1.5 text-accent">
+                            {activeReport.explanation.formula}
+                          </div>
+                          <ul className="list-disc pl-4 space-y-1">
+                            {activeReport.explanation.steps.map((step, idx) => (
+                              <li key={idx}>{step}</li>
+                            ))}
+                          </ul>
+                          {activeReport.explanation.note && (
+                            <p className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2">
+                              {activeReport.explanation.note}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
                 {/* Action Buttons */}
-                <div className="pt-2">
+                <div className="pt-2 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
                   <button
                     disabled={!isCurrentCalcReady}
                     onClick={handleCopySummary}
@@ -4160,11 +4469,128 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                     {copied
                       ? 'Teljes Számítás Másolva!'
                       : isCurrentCalcReady
-                      ? 'Anyaglista Kimásolása Hozzávalókkal'
-                      : 'Add meg az adatokat a másoláshoz'}
+                      ? 'Anyaglista Másolása'
+                      : 'Add meg az adatokat'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isCurrentCalcReady}
+                    onClick={handlePrint}
+                    className={`px-4 py-3 font-bold text-xs rounded-xl border transition-all flex items-center justify-center gap-2 ${
+                      isCurrentCalcReady
+                        ? 'bg-white/10 hover:bg-white/15 text-white border-white/20 cursor-pointer'
+                        : 'bg-white/5 text-gray-500 border-white/10 cursor-not-allowed opacity-60'
+                    }`}
+                  >
+                    <Printer size={16} />
+                    <span>PDF / Nyomtatás</span>
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      </div>
+
+      {/* III. ÜTEM: Dedicated Print / Save-as-PDF A4 Sheet */}
+      {isCurrentCalcReady && activeReport && (
+        <div className="hidden print:block p-8 bg-white text-black space-y-6 text-xs">
+          <div className="flex items-start justify-between border-b-2 border-gray-800 pb-4">
+            <div>
+              <div className="text-lg font-black tracking-tight">ÉpítőTudás — Kalkulációs Kimutatás</div>
+              <div className="text-sm font-bold text-gray-700 mt-0.5">{activeReport.title}</div>
+              {projectName.trim() && (
+                <div className="text-xs text-gray-600 mt-1">Projekt: <strong>{projectName.trim()}</strong></div>
+              )}
+            </div>
+            <div className="text-right text-gray-600">
+              <div>Dátum: {new Date().toLocaleDateString('hu-HU')}</div>
+            </div>
+          </div>
+
+          <div>
+            <h2 className="font-bold uppercase tracking-wider text-[11px] text-gray-700 mb-2">Bemeneti adatok</h2>
+            <div className="grid grid-cols-2 gap-2 border border-gray-300 rounded-lg p-3">
+              {activeReport.inputsSummary.map((inp, idx) => (
+                <div key={idx}>
+                  <span className="text-gray-600">{inp.label}:</span> <strong>{inp.value}</strong>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <h2 className="font-bold uppercase tracking-wider text-[11px] text-gray-700 mb-2">Részletes anyagkimutatás</h2>
+            <table className="w-full border-collapse border border-gray-300">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-left">Anyag / Tétel</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Mennyiség</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Egységár</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Részösszeg</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeReport.materialItems.map((row, idx) => (
+                  <tr key={idx}>
+                    <td className="border border-gray-300 px-2.5 py-1.5">
+                      {row.name} {row.note ? `(${row.note})` : ''}
+                    </td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono">
+                      {row.quantity} {row.unit}
+                    </td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono">
+                      {row.unitPrice !== undefined ? `${row.unitPrice.toLocaleString('hu-HU')} Ft` : '—'}
+                    </td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono font-bold">
+                      {row.subtotal !== undefined ? `${row.subtotal.toLocaleString('hu-HU')} Ft` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h2 className="font-bold uppercase tracking-wider text-[11px] text-gray-700 mb-2">Beszerzési lista</h2>
+            <table className="w-full border-collapse border border-gray-300">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-left">Anyag</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Szükséglet</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-left">Kiszerelés</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Beszerzendő</th>
+                  <th className="border border-gray-300 px-2.5 py-1.5 text-right">Részösszeg</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeReport.procurementItems.map((item, idx) => (
+                  <tr key={idx}>
+                    <td className="border border-gray-300 px-2.5 py-1.5">{item.name}</td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono">{item.neededText}</td>
+                    <td className="border border-gray-300 px-2.5 py-1.5">{item.packSizeText}</td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono font-bold">{item.orderCountText}</td>
+                    <td className="border border-gray-300 px-2.5 py-1.5 text-right font-mono">
+                      {item.subtotal !== undefined ? `${item.subtotal.toLocaleString('hu-HU')} Ft` : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="border border-gray-800 rounded-lg p-4 space-y-1.5">
+            <div className="flex justify-between"><span>Nettó anyagköltség:</span><strong>{activeReport.costBreakdown.materialNet.toLocaleString('hu-HU')} Ft</strong></div>
+            {activeReport.costBreakdown.machineryNet > 0 && (
+              <div className="flex justify-between"><span>Gépi földmunka (nettó):</span><strong>{activeReport.costBreakdown.machineryNet.toLocaleString('hu-HU')} Ft</strong></div>
+            )}
+            <div className="flex justify-between"><span>Nettó munkadíj:</span><strong>{activeReport.costBreakdown.laborNet.toLocaleString('hu-HU')} Ft</strong></div>
+            <div className="flex justify-between"><span>ÁFA ({activeReport.costBreakdown.vatRatePercent}%):</span><strong>{activeReport.costBreakdown.vatAmount.toLocaleString('hu-HU')} Ft</strong></div>
+            <div className="flex justify-between border-t border-gray-400 pt-2 text-sm font-black">
+              <span>VÁRHATÓ BRUTTÓ VÉGÖSSZEG:</span>
+              <span>{activeReport.costBreakdown.totalGross.toLocaleString('hu-HU')} Ft</span>
             </div>
           </div>
         </div>

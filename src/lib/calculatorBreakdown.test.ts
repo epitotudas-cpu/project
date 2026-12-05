@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_CALCULATOR_CONFIG } from '../services/calculatorConfigService';
+import { buildCalculatorReport, type BuildCalculatorReportInput } from './calculatorBreakdown';
+
+function createBaseInput(
+  activeTab: BuildCalculatorReportInput['activeTab'],
+  overrides: Partial<BuildCalculatorReportInput> = {}
+): BuildCalculatorReportInput {
+  return {
+    activeTab,
+    calcConfig: { ...DEFAULT_CALCULATOR_CONFIG },
+    costEstimate: {
+      materialNet: 336000,
+      machineryNet: 0,
+      laborNet: 84000,
+      subtotalNet: 420000,
+      vatAmount: 113400,
+      totalGross: 533400,
+    },
+    concrete: {
+      shape: 'Lemezalap / Födém',
+      length: '5',
+      width: '4',
+      height: '0.5',
+      count: '',
+      grade: 'C20',
+      wastePercent: 5,
+      netVol: 10,
+      grossVol: 10.5,
+      formArea: 9,
+      cementBags25kg: 135,
+      totalCementKg: 3360,
+      soderTons: 19.43,
+      soderM3: 12.08,
+      waterLiters: 1848,
+      rebarKg: 683,
+    },
+    masonry: {
+      brickName: 'Porotherm 30 N+F',
+      length: '10',
+      height: '3',
+      deduction: '4',
+      wastePercent: 5,
+      netArea: 26,
+      grossPcs: 437,
+      pallets: 6,
+      mortarBags: 39,
+      zsalukoConcreteM3: 0,
+      isZsaluko: false,
+      mortarName: 'Falazóhabarcs (25kg)',
+    },
+    insulation: {
+      baseName: 'Porotherm 30 N+F (30 cm)',
+      matName: 'Grafitos EPS 80 polisztirol',
+      thicknessCm: '15',
+      grossArea: '120',
+      deduction: '10',
+      netArea: 110,
+      uValue: 0.163,
+      passesKNE: true,
+      boardPcs: 220,
+      adhesiveBags: 40,
+      dowelPcs: 660,
+      meshM2: 121,
+      primerLiters: 22,
+    },
+    tiling: {
+      type: 'tile',
+      area: '20',
+      tileSize: '60x60',
+      thicknessMm: '',
+      wastePercent: 10,
+      tilesM2: 22,
+      adhesiveBags: 4,
+      groutKg: 8,
+      screedBags: 0,
+      primerLiters: 3,
+      waterproofingKg: 30,
+    },
+    drywall: {
+      typeLabel: '1 rétegű válaszfal',
+      boardNames: 'Normál RB Gipszkarton (12.5mm)',
+      area: '30',
+      boardCount: 14,
+      mainProfileFm: 84,
+      perimeterProfileFm: 27,
+      jointFillerKg: 15,
+      screwsPcs: 540,
+      tapeM: 45,
+      insulationM2: 32,
+    },
+    roofing: {
+      footprint: '100',
+      angle: '35',
+      tileTypeLabel: 'Kerámia tetőcserép',
+      actualRoofArea: 134.3,
+      totalTiles: 1495,
+      battenFm: 430,
+      counterBattenFm: 336,
+      membraneM2: 155,
+      ridgeTiles: 42,
+    },
+    rafter: {
+      span: '4',
+      angle: '35',
+      overhang: '0.6',
+      spacing: '85',
+      roofLength: '10',
+      sectionLabel: '7,5×15 cm',
+      rafterLength: 5.62,
+      stdStockLength: 6,
+      totalRaftersBothSides: 26,
+      totalLumberMeters: 156,
+      totalLumberVolumeM3: 1.75,
+    },
+    cable: {
+      phase: '1phase',
+      powerKw: '3.5',
+      lengthM: '25',
+      material: 'cu',
+      cosPhi: '0.95',
+      currentA: 16,
+      recommendedGauge: 2.5,
+      deltaV: 1.43,
+      deltaPercent: 0.62,
+    },
+    paint: {
+      roomLength: '5',
+      roomWidth: '4',
+      roomHeight: '2.7',
+      openingArea: '4.5',
+      coats: 2,
+      coverage: '8',
+      glettThickness: '1.5',
+      totalArea: 64.1,
+      paintLiters: 17.6,
+      cans14L: 1,
+      cans5L: 0,
+      cans25L: 2,
+      glettKg: 97,
+      glettBags: 4,
+    },
+    paving: {
+      area: '45',
+      perimeter: '28',
+      thickness: '6cm',
+      pattern: 'diagonal',
+      beddingThickness: '4',
+      wastePercent: 10,
+      grossArea: 49.5,
+      pallets: 5,
+      borderStones: 30,
+      borderConcreteM3: 1.54,
+      beddingM3: 2.3,
+      jointSandKg: 158,
+    },
+    earthwork: {
+      type: 'pit',
+      length: '10',
+      width: '8',
+      depth: '1.2',
+      soilType: 'clay',
+      gravelBedThickness: '20',
+      bankM3: 96,
+      looseM3: 124.8,
+      truckLoads: 13,
+      gravelM3: 20,
+      gravelTonnes: 36,
+    },
+    underfloor: {
+      area: '35',
+      insulationLabel: 'Modern',
+      spacing: '15cm',
+      maxCircuit: '90',
+      heatLossKw: 1.9,
+      totalPipeM: 253,
+      circuits: 3,
+      avgCircuitM: 84,
+      screedM3: 2.3,
+    },
+    ...overrides,
+  };
+}
+
+describe('calculatorBreakdown', () => {
+  it('builds detailed material, waste, procurement, and explanation for concrete', () => {
+    const report = buildCalculatorReport(createBaseInput('concrete'));
+
+    expect(report.title).toContain('Beton');
+    expect(report.wasteSummary).toEqual({
+      netQuantity: 10,
+      wastePercent: 5,
+      grossQuantity: 10.5,
+      unit: 'm³',
+    });
+    expect(report.materialItems[0].subtotal).toBe(336000);
+    expect(report.procurementItems[0].orderCountText).toBe('10.5 m³');
+    expect(report.explanation.formula).toContain('V_bruttó');
+  });
+
+  it('separates machineryNet and materialNet for earthwork', () => {
+    const report = buildCalculatorReport(
+      createBaseInput('earthwork', {
+        costEstimate: {
+          materialNet: 270000,
+          machineryNet: 336000,
+          laborNet: 151500,
+          subtotalNet: 757500,
+          vatAmount: 204525,
+          totalGross: 962025,
+        },
+      })
+    );
+
+    expect(report.costBreakdown.machineryNet).toBe(336000);
+    expect(report.costBreakdown.materialNet).toBe(270000);
+    expect(report.procurementItems[0].orderCountText).toBe('13 fuvar');
+  });
+
+  it('includes professional disclaimer on cable and underfloor calculators', () => {
+    const cableReport = buildCalculatorReport(createBaseInput('cable'));
+    const underfloorReport = buildCalculatorReport(createBaseInput('underfloor'));
+
+    expect(cableReport.explanation.note).toContain('villanyszerelő');
+    expect(underfloorReport.explanation.note).toContain('épületgépész');
+  });
+
+  it('generates valid non-empty breakdown and procurement items for all 12 calculators', () => {
+    const tabs: BuildCalculatorReportInput['activeTab'][] = [
+      'concrete', 'masonry', 'insulation', 'tiling', 'drywall', 'roofing',
+      'rafter', 'cable', 'paint', 'paving', 'earthwork', 'underfloor',
+    ];
+
+    for (const tab of tabs) {
+      const report = buildCalculatorReport(createBaseInput(tab));
+      expect(report.materialItems.length).toBeGreaterThan(0);
+      expect(report.procurementItems.length).toBeGreaterThan(0);
+      expect(report.explanation.steps.length).toBeGreaterThan(0);
+    }
+  });
+});

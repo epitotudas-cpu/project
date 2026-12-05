@@ -4,6 +4,7 @@ import {
   fetchCalculatorConfigFromCloud,
   normalizeCalculatorConfig,
   saveCalculatorConfig,
+  validateCalculatorConfig,
   type CalculatorConfig,
 } from './calculatorConfigService';
 
@@ -99,5 +100,23 @@ describe('calculatorConfigService', () => {
         slug: 'system-calc-prices-config',
       }
     );
+  });
+
+  it('validates negative/zero prices as errors and unusual prices as warnings without mutating input', () => {
+    const candidate: Partial<CalculatorConfig> = {
+      ...DEFAULT_CALCULATOR_CONFIG,
+      concretePricePerM3: -100,
+      insulationPricePerM2: 50, // suspiciously low -> warning
+      laborCostMultiplier: 0.8,
+      vatRatePercent: 60,
+    };
+
+    const issues = validateCalculatorConfig(candidate);
+    expect(issues.some((i) => i.field === 'concretePricePerM3' && i.severity === 'error')).toBe(true);
+    expect(issues.some((i) => i.field === 'laborCostMultiplier' && i.severity === 'error')).toBe(true);
+    expect(issues.some((i) => i.field === 'vatRatePercent' && i.severity === 'error')).toBe(true);
+    expect(issues.some((i) => i.field === 'insulationPricePerM2' && i.severity === 'warning')).toBe(true);
+    // Input is never mutated
+    expect(candidate.concretePricePerM3).toBe(-100);
   });
 });

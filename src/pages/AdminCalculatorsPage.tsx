@@ -31,6 +31,7 @@ import {
   getCalculatorConfig,
   normalizeCalculatorConfig,
   saveCalculatorConfig,
+  validateCalculatorConfig,
   type CalculatorConfig,
 } from '../services/calculatorConfigService';
 
@@ -303,18 +304,45 @@ export default function AdminCalculatorsPage({ initialSearchQuery = '', onNaviga
     });
   }, [searchQuery, selectedCategory]);
 
+  const validationIssues = useMemo(() => validateCalculatorConfig(config), [config]);
+  const validationErrors = useMemo(
+    () => validationIssues.filter((i) => i.severity === 'error'),
+    [validationIssues]
+  );
+  const validationWarnings = useMemo(
+    () => validationIssues.filter((i) => i.severity === 'warning'),
+    [validationIssues]
+  );
+
   const updateField = (key: keyof CalculatorConfig, rawValue: string) => {
-    const parsed = Number(rawValue);
-    if (!Number.isFinite(parsed)) return;
+    const parsed = rawValue.trim() === '' ? Number.NaN : Number(rawValue);
     setConfig((prev) => ({
       ...prev,
-      [key]: Math.max(0, parsed),
+      [key]: parsed,
+    }));
+    setSavedNotice(false);
+  };
+
+  const updatePriceMeta = (key: keyof CalculatorConfig, patch: { source?: string; updatedAt?: string }) => {
+    setConfig((prev) => ({
+      ...prev,
+      priceMeta: {
+        ...(prev.priceMeta || {}),
+        [key]: {
+          ...(prev.priceMeta?.[String(key)] || {}),
+          ...patch,
+        },
+      },
     }));
     setSavedNotice(false);
   };
 
   const handleSave = async () => {
     if (!canEditCalculators || saving) return;
+    if (validationErrors.length > 0) {
+      toast.error(validationErrors[0].message);
+      return;
+    }
     setSaving(true);
     try {
       const normalized = normalizeCalculatorConfig(config);
@@ -433,6 +461,28 @@ export default function AdminCalculatorsPage({ initialSearchQuery = '', onNaviga
         <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 rounded-2xl flex items-center gap-2.5 text-xs font-bold">
           <CheckCircle2 size={16} className="shrink-0" />
           <span>A kalkulátor beállítások mentve és szinkronizálva lettek a nyilvános felülettel.</span>
+        </div>
+      )}
+
+      {validationErrors.length > 0 && (
+        <div className="p-3.5 bg-red-500/10 border border-red-500/30 text-red-300 rounded-2xl space-y-1 text-xs">
+          <div className="font-bold">Javítsd a hibás mezőket a mentéshez ({validationErrors.length}):</div>
+          <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+            {validationErrors.slice(0, 4).map((err, idx) => (
+              <li key={`${err.field}-${idx}`}>{err.message}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {validationErrors.length === 0 && validationWarnings.length > 0 && (
+        <div className="p-3.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-2xl space-y-1 text-xs">
+          <div className="font-bold">Ár-ellenőrzési figyelmeztetés ({validationWarnings.length}):</div>
+          <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
+            {validationWarnings.slice(0, 3).map((warn, idx) => (
+              <li key={`${warn.field}-${idx}`}>{warn.message}</li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -609,11 +659,21 @@ export default function AdminCalculatorsPage({ initialSearchQuery = '', onNaviga
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {calc.fields.map((field) => {
                       const defVal = DEFAULT_CALCULATOR_CONFIG[field.key];
+                      const val = config[field.key];
+                      const issue = validationIssues.find((i) => i.field === field.key);
+                      const meta = config.priceMeta?.[String(field.key)];
+                      const borderStyle =
+                        issue?.severity === 'error'
+                          ? '#EF4444'
+                          : issue?.severity === 'warning'
+                            ? '#F59E0B'
+                            : cardBorder;
+
                       return (
-                        <label
+                        <div
                           key={field.key}
-                          style={{ backgroundColor: headerBg, borderColor: cardBorder }}
-                          className="p-3 rounded-xl border space-y-1.5 block"
+                          style={{ backgroundColor: headerBg, borderColor: borderStyle }}
+                          className="p-3 rounded-xl border space-y-2"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[11px] font-bold" style={{ color: textColor }}>
@@ -626,18 +686,49 @@ export default function AdminCalculatorsPage({ initialSearchQuery = '', onNaviga
                           <input
                             type="number"
                             step={field.step || '1'}
-                            min={field.min ?? 0}
+                            min={field.min}
                             max={field.max}
                             disabled={!canEditCalculators}
-                            value={config[field.key]}
+                            value={typeof val === 'number' && Number.isFinite(val) ? val : ''}
                             onChange={(e) => updateField(field.key, e.target.value)}
                             style={fieldStyle}
                             className="et-admin-input w-full border rounded-lg px-3 py-1.5 text-xs font-mono disabled:opacity-60"
                           />
-                          <span className="text-[10px] block" style={{ color: mutedTextColor }}>
-                            Alapértelmezett: {defVal.toLocaleString('hu-HU')} {field.unit}
-                          </span>
-                        </label>
+                          {issue ? (
+                            <span
+                              className={`text-[10px] font-semibold block ${
+                                issue.severity === 'error' ? 'text-red-400' : 'text-amber-300'
+                              }`}
+                            >
+                              {issue.message}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] block" style={{ color: mutedTextColor }}>
+                              Alapértelmezett: {typeof defVal === 'number' ? defVal.toLocaleString('hu-HU') : ''} {field.unit}
+                            </span>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-1.5 pt-1 border-t" style={{ borderColor: cardBorder }}>
+                            <input
+                              type="text"
+                              disabled={!canEditCalculators}
+                              value={meta?.source ?? ''}
+                              placeholder="Árforrás (opcionális)"
+                              aria-label={`${field.label} árforrás`}
+                              onChange={(e) => updatePriceMeta(field.key, { source: e.target.value })}
+                              style={fieldStyle}
+                              className="w-full border rounded-lg px-2 py-1 text-[10px] disabled:opacity-60"
+                            />
+                            <input
+                              type="date"
+                              disabled={!canEditCalculators}
+                              value={meta?.updatedAt ?? ''}
+                              aria-label={`${field.label} frissítési dátuma`}
+                              onChange={(e) => updatePriceMeta(field.key, { updatedAt: e.target.value })}
+                              style={fieldStyle}
+                              className="border rounded-lg px-2 py-1 text-[10px] disabled:opacity-60"
+                            />
+                          </div>
+                        </div>
                       );
                     })}
                   </div>

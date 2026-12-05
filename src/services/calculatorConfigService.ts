@@ -1,6 +1,17 @@
 import { useState, useEffect } from 'react';
 import { readAppConfig, writeAppConfig } from './appConfigService';
 
+export interface PriceMetaEntry {
+  source?: string;
+  updatedAt?: string;
+}
+
+export interface CalculatorValidationIssue {
+  field: keyof CalculatorConfig;
+  severity: 'error' | 'warning';
+  message: string;
+}
+
 export interface CalculatorConfig {
   // Meglévő 8 konfigurációs mező (100% kompatibilis kulcsok)
   concretePricePerM3: number;
@@ -33,6 +44,9 @@ export interface CalculatorConfig {
   underfloorPipePricePerM: number;
   underfloorScreedPricePerM3: number;
   underfloorCircuitPrice: number;
+
+  // I. ütem: opcionális árforrás és utolsó frissítési dátum mezőnként
+  priceMeta?: Record<string, PriceMetaEntry>;
 }
 
 export const DEFAULT_CALCULATOR_CONFIG: CalculatorConfig = {
@@ -105,7 +119,82 @@ export function normalizeCalculatorConfig(raw?: Partial<CalculatorConfig> | null
     underfloorPipePricePerM: sanitizeNumber(src.underfloorPipePricePerM, DEFAULT_CALCULATOR_CONFIG.underfloorPipePricePerM),
     underfloorScreedPricePerM3: sanitizeNumber(src.underfloorScreedPricePerM3, DEFAULT_CALCULATOR_CONFIG.underfloorScreedPricePerM3),
     underfloorCircuitPrice: sanitizeNumber(src.underfloorCircuitPrice, DEFAULT_CALCULATOR_CONFIG.underfloorCircuitPrice),
+    priceMeta: src.priceMeta && typeof src.priceMeta === 'object' ? src.priceMeta : undefined,
   };
+}
+
+export function validateCalculatorConfig(raw: Partial<CalculatorConfig>): CalculatorValidationIssue[] {
+  const issues: CalculatorValidationIssue[] = [];
+  const priceFields: Array<{ key: keyof CalculatorConfig; label: string; minWarn: number; maxWarn: number }> = [
+    { key: 'concretePricePerM3', label: 'Beton egységár', minWarn: 10000, maxWarn: 150000 },
+    { key: 'masonryMortarPricePerM2', label: 'Falazóhabarcs egységár', minWarn: 500, maxWarn: 40000 },
+    { key: 'masonryBrickPricePerPiece', label: 'Tégla darabár', minWarn: 100, maxWarn: 10000 },
+    { key: 'insulationPricePerM2', label: 'Hőszigetelés egységár', minWarn: 1000, maxWarn: 50000 },
+    { key: 'tilingTilePricePerM2', label: 'Burkolólap egységár', minWarn: 800, maxWarn: 80000 },
+    { key: 'tilingAdhesivePricePerKg', label: 'Csemperagasztó egységár', minWarn: 50, maxWarn: 5000 },
+    { key: 'drywallBoardPricePerM2', label: 'Gipszkarton egységár', minWarn: 500, maxWarn: 25000 },
+    { key: 'roofingTilePricePerM2', label: 'Tetőcserép egységár', minWarn: 1000, maxWarn: 45000 },
+    { key: 'rafterLumberPricePerM3', label: 'Faanyag egységár', minWarn: 50000, maxWarn: 600000 },
+    { key: 'cableBasePricePerM', label: 'Kábel alapár', minWarn: 100, maxWarn: 20000 },
+    { key: 'cableGaugePricePerMm2', label: 'Keresztmetszet felár', minWarn: 50, maxWarn: 10000 },
+    { key: 'paintPricePerLiter', label: 'Festék egységár', minWarn: 500, maxWarn: 25000 },
+    { key: 'puttyBagPrice', label: 'Glett zsákár', minWarn: 800, maxWarn: 25000 },
+    { key: 'pavingStonePricePerM2', label: 'Térkő egységár', minWarn: 1000, maxWarn: 40000 },
+    { key: 'pavingBorderPricePerPiece', label: 'Szegélykő egységár', minWarn: 300, maxWarn: 15000 },
+    { key: 'pavingBeddingPricePerM3', label: 'Ágyazat egységár', minWarn: 2000, maxWarn: 50000 },
+    { key: 'earthworkPricePerM3', label: 'Földkiemelés egységár', minWarn: 800, maxWarn: 30000 },
+    { key: 'gravelPricePerTonne', label: 'Kavicságy egységár', minWarn: 1500, maxWarn: 40000 },
+    { key: 'underfloorPipePricePerM', label: 'Padlófűtéscső egységár', minWarn: 100, maxWarn: 5000 },
+    { key: 'underfloorScreedPricePerM3', label: 'Esztrich egységár', minWarn: 10000, maxWarn: 120000 },
+    { key: 'underfloorCircuitPrice', label: 'Osztó-gyűjtő körár', minWarn: 5000, maxWarn: 150000 },
+  ];
+
+  for (const pf of priceFields) {
+    const val = raw[pf.key];
+    const num = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(num)) {
+      issues.push({ field: pf.key, severity: 'error', message: `${pf.label}: hibás vagy üres számérték.` });
+    } else if (num <= 0) {
+      issues.push({ field: pf.key, severity: 'error', message: `${pf.label}: az egységárnak 0-nál nagyobbnak kell lennie.` });
+    } else if (num < pf.minWarn || num > pf.maxWarn) {
+      issues.push({
+        field: pf.key,
+        severity: 'warning',
+        message: `${pf.label}: szokatlan érték (${num.toLocaleString('hu-HU')} Ft). Ellenőrizd a mértékegységet!`,
+      });
+    }
+  }
+
+  const mult = Number(raw.laborCostMultiplier);
+  if (!Number.isFinite(mult) || mult < 1) {
+    issues.push({ field: 'laborCostMultiplier', severity: 'error', message: 'Munkadíj szorzó: legalább 1.00 értékűnek kell lennie.' });
+  } else if (mult > 4) {
+    issues.push({ field: 'laborCostMultiplier', severity: 'warning', message: 'Munkadíj szorzó: szokatlanul magas érték (> 4.0).' });
+  }
+
+  const vat = Number(raw.vatRatePercent);
+  if (!Number.isFinite(vat) || vat < 0 || vat > 50) {
+    issues.push({ field: 'vatRatePercent', severity: 'error', message: 'ÁFA kulcs: 0% és 50% között kell lennie.' });
+  }
+
+  const wasteFields: Array<{ key: keyof CalculatorConfig; label: string }> = [
+    { key: 'concreteDefaultWastePercent', label: 'Beton veszteség %' },
+    { key: 'masonryDefaultWastePercent', label: 'Falazat veszteség %' },
+    { key: 'tilingDefaultWastePercent', label: 'Burkolat veszteség %' },
+    { key: 'pavingStandardWastePercent', label: 'Térkő normál ráhagyás %' },
+    { key: 'pavingDiagonalWastePercent', label: 'Térkő átlós ráhagyás %' },
+  ];
+
+  for (const wf of wasteFields) {
+    const num = Number(raw[wf.key]);
+    if (!Number.isFinite(num) || num < 0 || num > 50) {
+      issues.push({ field: wf.key, severity: 'error', message: `${wf.label}: 0% és 50% közötti érték adható meg.` });
+    } else if (num > 25) {
+      issues.push({ field: wf.key, severity: 'warning', message: `${wf.label}: magas ráhagyási arány (${num}%).` });
+    }
+  }
+
+  return issues;
 }
 
 const STORAGE_KEY = 'epitotudas_calc_config_v1';
