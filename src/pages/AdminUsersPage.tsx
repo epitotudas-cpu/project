@@ -13,9 +13,16 @@ import {
   Eye,
   UserCheck,
   X,
+  HardHat,
 } from 'lucide-react';
 import type { Profile } from '../lib/supabase';
 import { listProfiles, deleteUser, updateProfileRole } from '../services/userService';
+import {
+  listSafetyExperts,
+  grantSafetyExpertAccess,
+  revokeSafetyExpertAccess,
+  type SafetyExpertRecord,
+} from '../services/safetyStudioService';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin as isAdminProfile } from '../lib/permissions';
 import {
@@ -98,6 +105,10 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
   const isAdmin = isAdminProfile(currentProfile);
   const [users, setUsers] = useState<Profile[]>([]);
   const [trustProfiles, setTrustProfiles] = useState<Record<string, UserTrustProfile>>({});
+  const [safetyExpertsMap, setSafetyExpertsMap] = useState<Record<string, SafetyExpertRecord>>({});
+  const [safetyExpertsError, setSafetyExpertsError] = useState<string | null>(null);
+  const [expertActionUserId, setExpertActionUserId] = useState<string | null>(null);
+  const [revokeExpertTarget, setRevokeExpertTarget] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,6 +125,22 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
     }
   }, [initialSearchQuery]);
 
+  const refreshSafetyExperts = useCallback(async () => {
+    setSafetyExpertsError(null);
+    try {
+      const experts = await listSafetyExperts();
+      const map: Record<string, SafetyExpertRecord> = {};
+      experts.forEach((rec) => {
+        map[rec.user_id] = rec;
+      });
+      setSafetyExpertsMap(map);
+    } catch (err) {
+      setSafetyExpertsError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni a munkavédelmi szakértői státuszokat.'
+      );
+    }
+  }, []);
+
   const loadUsers = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -128,12 +155,13 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
         })
       );
       setTrustProfiles(trustMap);
+      await refreshSafetyExperts();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Hiba történt a felhasználók betöltésekor.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshSafetyExperts]);
 
   useEffect(() => {
     loadUsers();
@@ -162,6 +190,42 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
     } catch (err) {
       console.error('Hiba a bizalmi pontszám módosításakor:', err);
       toast.error(err instanceof Error ? err.message : 'Hiba a bizalmi pontszám módosításakor.');
+    }
+  }
+
+  async function handleGrantSafetyExpert(targetUser: Profile) {
+    if (!isAdmin) {
+      toast.error('Kizárólag Adminisztrátor jelölhet ki munkavédelmi szakértőt.');
+      return;
+    }
+    if (expertActionUserId === targetUser.id) return;
+    setExpertActionUserId(targetUser.id);
+    try {
+      await grantSafetyExpertAccess(targetUser.id);
+      await refreshSafetyExperts();
+      toast.success(`Munkavédelmi szakértői jogosultság megadva: ${targetUser.full_name || targetUser.email || targetUser.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült megadni a szakértői jogosultságot.');
+    } finally {
+      setExpertActionUserId(null);
+    }
+  }
+
+  async function confirmRevokeSafetyExpert(targetUser: Profile) {
+    if (!isAdmin) {
+      toast.error('Kizárólag Adminisztrátor vonhat vissza szakértői jogosultságot.');
+      return;
+    }
+    if (expertActionUserId === targetUser.id) return;
+    setExpertActionUserId(targetUser.id);
+    try {
+      await revokeSafetyExpertAccess(targetUser.id);
+      await refreshSafetyExperts();
+      toast.success(`Munkavédelmi szakértői jogosultság visszavonva: ${targetUser.full_name || targetUser.email || targetUser.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült visszavonni a szakértői jogosultságot.');
+    } finally {
+      setExpertActionUserId(null);
     }
   }
 
@@ -470,6 +534,20 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
       </div>
 
       {/* Main Data Table */}
+      {safetyExpertsError && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3 text-xs text-amber-300 flex items-center justify-between gap-2">
+          <span>
+            <strong>Munkavédelmi szakértői státusz figyelmeztetés:</strong> {safetyExpertsError}
+          </span>
+          <button
+            type="button"
+            onClick={() => void refreshSafetyExperts()}
+            className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 rounded-lg font-bold text-[11px] cursor-pointer shrink-0"
+          >
+            Újrapróbálás
+          </button>
+        </div>
+      )}
       <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden">
         <div tabIndex={0} role="region" aria-label="Felhasználók táblázata" className="et-admin-table-wrap">
           <table className="et-admin-table">
@@ -477,6 +555,7 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
               <tr style={{ backgroundColor: headerBg, borderColor: cardBorder, color: mutedTextColor }} className="border-b font-bold uppercase tracking-wider">
                 <th className="px-4 py-3.5">Felhasználó / E-mail</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Szerepkör</th>
+                <th className="px-4 py-3.5 whitespace-nowrap">Munkavédelmi Szakértő</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">E-mail Visszaigazolás</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Regisztrált</th>
                 <th className="px-4 py-3.5 whitespace-nowrap">Utolsó Aktivitás</th>
@@ -491,6 +570,7 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                   <tr key={i} className="animate-pulse">
                     <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-48 rounded" /></td>
                     <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-20 rounded-full" /></td>
+                    <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-28 rounded-md" /></td>
                     <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-5 w-24 rounded-md" /></td>
                     <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-28 rounded" /></td>
                     <td className="px-4 py-4"><div style={{ backgroundColor: skeletonBg }} className="h-4 w-24 rounded" /></td>
@@ -502,7 +582,7 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
 
               {!loading && filteredUsers.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-16 text-center">
+                  <td colSpan={9} className="px-4 py-16 text-center">
                     <Users size={36} className="mx-auto text-gray-500 mb-3" />
                     <p className="text-gray-400 font-bold text-sm">Nincs megjeleníthető felhasználó a megadott szűrőkkel.</p>
                     <p className="text-gray-500 text-xs mt-1">Próbáld meg tisztítani a keresési mezőt vagy a szűrőfüleket.</p>
@@ -594,6 +674,56 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
                             {badge.label}
                           </span>
                         )}
+                      </td>
+
+                      {/* Safety Expert Status & Actions */}
+                      <td className="px-4 py-3.5 whitespace-nowrap">
+                        {(() => {
+                          const expertRecord = safetyExpertsMap[u.id];
+                          const isBusy = expertActionUserId === u.id;
+                          const isActiveExpert = expertRecord?.status === 'active';
+                          const isRevokedExpert = expertRecord?.status === 'revoked';
+
+                          return (
+                            <div className="flex items-center gap-2">
+                              {isActiveExpert ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                  <HardHat size={12} /> Aktív szakértő
+                                </span>
+                              ) : isRevokedExpert ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                  Visszavont
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-gray-500/10 text-gray-400 border border-gray-500/20">
+                                  Nem szakértő
+                                </span>
+                              )}
+
+                              {isAdmin && (
+                                isActiveExpert ? (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => setRevokeExpertTarget(u)}
+                                    className="px-2 py-0.5 text-[10px] font-bold rounded-md border border-red-500/30 bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    {isBusy ? 'Folyamatban...' : 'Visszavonás'}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={() => void handleGrantSafetyExpert(u)}
+                                    className="px-2 py-0.5 text-[10px] font-bold rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                  >
+                                    {isBusy ? 'Folyamatban...' : isRevokedExpert ? 'Újrakijelölés' : 'Kijelölés'}
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Email Confirmation Status */}
@@ -784,13 +914,43 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
               </div>
 
               {/* Action Buttons in Modal */}
-              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center justify-between gap-3">
-                <button
-                  onClick={() => handleToggleTrusted(selectedUserDetail.id, trustProfiles[selectedUserDetail.id]?.isTrusted || false)}
-                  className="px-4 py-2 bg-purple-500/20 text-purple-300 border border-purple-500/30 font-bold rounded-xl hover:bg-purple-500/30 transition-colors cursor-pointer text-xs"
-                >
-                  {trustProfiles[selectedUserDetail.id]?.isTrusted ? '✓ Auto-Publikációs Jog Visszavonása' : '+ Megbízható Feltöltővé Tétel'}
-                </button>
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => handleToggleTrusted(selectedUserDetail.id, trustProfiles[selectedUserDetail.id]?.isTrusted || false)}
+                    className="px-4 py-2 bg-purple-500/20 text-purple-300 border border-purple-500/30 font-bold rounded-xl hover:bg-purple-500/30 transition-colors cursor-pointer text-xs"
+                  >
+                    {trustProfiles[selectedUserDetail.id]?.isTrusted ? '✓ Auto-Publikációs Jog Visszavonása' : '+ Megbízható Feltöltővé Tétel'}
+                  </button>
+
+                  {isAdmin && (
+                    safetyExpertsMap[selectedUserDetail.id]?.status === 'active' ? (
+                      <button
+                        type="button"
+                        disabled={expertActionUserId === selectedUserDetail.id}
+                        onClick={() => setRevokeExpertTarget(selectedUserDetail)}
+                        className="px-4 py-2 bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold rounded-xl hover:bg-amber-500/25 transition-colors cursor-pointer text-xs flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <HardHat size={14} />
+                        {expertActionUserId === selectedUserDetail.id ? 'Folyamatban...' : 'Szakértői Jog Visszavonása'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={expertActionUserId === selectedUserDetail.id}
+                        onClick={() => void handleGrantSafetyExpert(selectedUserDetail)}
+                        className="px-4 py-2 bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold rounded-xl hover:bg-emerald-500/25 transition-colors cursor-pointer text-xs flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
+                        <HardHat size={14} />
+                        {expertActionUserId === selectedUserDetail.id
+                          ? 'Folyamatban...'
+                          : safetyExpertsMap[selectedUserDetail.id]?.status === 'revoked'
+                          ? 'Szakértői Jog Újrakijelölése'
+                          : 'Kijelölés Munkavédelmi Szakértőnek'}
+                      </button>
+                    )
+                  )}
+                </div>
 
                 <button
                   onClick={() => handleDeleteUser(selectedUserDetail)}
@@ -940,6 +1100,23 @@ WITH CHECK (public.is_admin_role());`;
           setDeleteUserTarget(null);
         }}
         onCancel={() => setDeleteUserTarget(null)}
+      />
+      <ConfirmDialog
+        open={Boolean(revokeExpertTarget)}
+        title="Munkavédelmi szakértői jogosultság visszavonása"
+        message={
+          revokeExpertTarget
+            ? `Biztosan visszavonod "${revokeExpertTarget.full_name || revokeExpertTarget.email}" munkavédelmi szakértői jogosultságát? A visszavonás után a Stúdió-hozzáférése azonnal megszűnik.`
+            : ''
+        }
+        confirmLabel="Visszavonás"
+        destructive
+        onConfirm={async () => {
+          const target = revokeExpertTarget;
+          setRevokeExpertTarget(null);
+          if (target) await confirmRevokeSafetyExpert(target);
+        }}
+        onCancel={() => setRevokeExpertTarget(null)}
       />
     </div>
   );
