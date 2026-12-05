@@ -28,6 +28,7 @@ import {
   deleteSafetyRule,
   cloneOfficialSafetyCard,
   listSafetyRuleVersions,
+  SafetyRuleConflictError,
 } from './safetyStudioService';
 
 describe('safetyStudioService', () => {
@@ -179,6 +180,27 @@ describe('safetyStudioService', () => {
       status: 'active',
     });
     expect(eqMock).toHaveBeenCalledWith('id', 'rule-1');
+  });
+
+  it('updateSafetyRule enforces expectedVersion optimistic lock and throws SafetyRuleConflictError on mismatch', async () => {
+    const maybeSingleMock = vi
+      .fn()
+      .mockResolvedValueOnce({ data: { id: 'rule-1', version: 3 }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    const selectMock = vi.fn(() => ({ maybeSingle: maybeSingleMock }));
+    const eqVersionMock = vi.fn(() => ({ select: selectMock }));
+    const eqIdMock = vi.fn(() => ({ eq: eqVersionMock }));
+    const updateMock = vi.fn(() => ({ eq: eqIdMock }));
+    fromMock.mockReturnValue({ update: updateMock });
+
+    const okRes = await updateSafetyRule('rule-1', { title: 'Új cím' }, 2);
+    expect(eqIdMock).toHaveBeenCalledWith('id', 'rule-1');
+    expect(eqVersionMock).toHaveBeenCalledWith('version', 2);
+    expect(okRes.version).toBe(3);
+
+    await expect(updateSafetyRule('rule-1', { title: 'Ütköző cím' }, 2)).rejects.toThrow(
+      SafetyRuleConflictError
+    );
   });
 
   it('deleteSafetyRule deletes by ruleId and propagates errors', async () => {

@@ -25,6 +25,7 @@ import {
   deleteSafetyRule,
   cloneOfficialSafetyCard,
   listSafetyRuleVersions,
+  SafetyRuleConflictError,
   type SafetyStudioRule,
   type SafetyStudioRuleVersion,
   type SafetyRuleStatus,
@@ -344,7 +345,7 @@ export default function SafetyStudioPanel() {
     setSavingRule(true);
     try {
       if (editingRule) {
-        const updated = await updateSafetyRule(editingRule.id, payload);
+        const updated = await updateSafetyRule(editingRule.id, payload, editingRule.version);
         toast.success(`Szabály frissítve (v${updated.version}).`);
       } else {
         const created = await createSafetyRule(payload);
@@ -354,7 +355,12 @@ export default function SafetyStudioPanel() {
       setEditingRule(null);
       await loadRules();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'A szabály mentése nem sikerült.');
+      if (err instanceof SafetyRuleConflictError) {
+        toast.error(err.message);
+        void loadRules();
+      } else {
+        toast.error(err instanceof Error ? err.message : 'A szabály mentése nem sikerült.');
+      }
     } finally {
       setSavingRule(false);
     }

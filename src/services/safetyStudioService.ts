@@ -90,6 +90,15 @@ export interface ListSafetyRuleVersionsOptions {
   ownerUserId?: string;
 }
 
+export class SafetyRuleConflictError extends Error {
+  constructor(
+    message = 'A szabályt időközben módosították vagy törölték. Kérjük, töltsd be újra a friss verziót a mentés előtt.'
+  ) {
+    super(message);
+    this.name = 'SafetyRuleConflictError';
+  }
+}
+
 function toReadableStudioError(err: unknown, fallbackMessage: string): Error {
   const rawMsg =
     err instanceof Error
@@ -266,11 +275,13 @@ export async function createSafetyRule(
 
 /**
  * Updates editable content or status fields on an existing private safety rule.
+ * When `expectedVersion` is provided, performs an optimistic version check to prevent silent overwrites.
  * Server-managed fields (`id`, `owner_user_id`, `version`, `created_at`, `updated_at`, `source_*`) are never sent.
  */
 export async function updateSafetyRule(
   ruleId: string,
-  input: SafetyStudioRuleUpdateInput
+  input: SafetyStudioRuleUpdateInput,
+  expectedVersion?: number
 ): Promise<SafetyStudioRule> {
   const cleanRuleId = ruleId.trim();
   if (!cleanRuleId) {
@@ -303,6 +314,28 @@ export async function updateSafetyRule(
 
   if (Object.keys(patch).length === 0) {
     throw new Error('Nincs módosítandó mező.');
+  }
+
+  if (expectedVersion !== undefined) {
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      throw new Error('Érvénytelen elvárt verziószám.');
+    }
+
+    const { data, error } = await supabase
+      .from('safety_studio_rules')
+      .update(patch as never)
+      .eq('id', cleanRuleId)
+      .eq('version', expectedVersion)
+      .select('*')
+      .maybeSingle();
+
+    if (error) {
+      throw toReadableStudioError(error, 'Nem sikerült frissíteni a szabályt.');
+    }
+    if (!data) {
+      throw new SafetyRuleConflictError();
+    }
+    return data as unknown as SafetyStudioRule;
   }
 
   const { data, error } = await supabase
