@@ -449,7 +449,7 @@ export default function SafetyStudioPanel() {
         <button
           type="button"
           onClick={() => setActiveTab('rules')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'rules'
               ? 'bg-[#4165b4] text-white shadow-md'
               : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
@@ -461,7 +461,7 @@ export default function SafetyStudioPanel() {
         <button
           type="button"
           onClick={() => setActiveTab('clone')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'clone'
               ? 'bg-[#4165b4] text-white shadow-md'
               : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
@@ -476,7 +476,7 @@ export default function SafetyStudioPanel() {
             setHistoryRuleFilter(null);
             setActiveTab('history');
           }}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap flex items-center gap-2 ${
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'history'
               ? 'bg-[#4165b4] text-white shadow-md'
               : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
