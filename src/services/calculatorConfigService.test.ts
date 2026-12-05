@@ -1,29 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_CALCULATOR_CONFIG,
-  fetchCalculatorConfigFromCloud,
+  getCalculatorConfig,
   normalizeCalculatorConfig,
-  saveCalculatorConfig,
   validateCalculatorConfig,
   type CalculatorConfig,
 } from './calculatorConfigService';
 
-const { readAppConfigMock, writeAppConfigMock } = vi.hoisted(() => ({
-  readAppConfigMock: vi.fn(),
-  writeAppConfigMock: vi.fn(),
-}));
-
-vi.mock('./appConfigService', () => ({
-  readAppConfig: readAppConfigMock,
-  writeAppConfig: writeAppConfigMock,
-}));
-
 describe('calculatorConfigService', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    writeAppConfigMock.mockResolvedValue(undefined);
-  });
-
   it('normalizes legacy 8-field configs with safe defaults for all new fields', () => {
     const legacyPartial: Partial<CalculatorConfig> = {
       concretePricePerM3: 41000,
@@ -40,7 +24,6 @@ describe('calculatorConfigService', () => {
 
     expect(normalized.concretePricePerM3).toBe(41000);
     expect(normalized.laborCostMultiplier).toBe(1.35);
-    // All newly added fields fall back safely to defaults
     expect(normalized.concreteDefaultWastePercent).toBe(DEFAULT_CALCULATOR_CONFIG.concreteDefaultWastePercent);
     expect(normalized.masonryBrickPricePerPiece).toBe(DEFAULT_CALCULATOR_CONFIG.masonryBrickPricePerPiece);
     expect(normalized.tilingTilePricePerM2).toBe(DEFAULT_CALCULATOR_CONFIG.tilingTilePricePerM2);
@@ -64,42 +47,8 @@ describe('calculatorConfigService', () => {
     expect(normalized.vatRatePercent).toBe(DEFAULT_CALCULATOR_CONFIG.vatRatePercent);
   });
 
-  it('fetches cloud config and merges missing fields safely', async () => {
-    readAppConfigMock.mockResolvedValue({
-      concretePricePerM3: 39500,
-      pavingStonePricePerM2: 5200,
-    });
-
-    const cloud = await fetchCalculatorConfigFromCloud();
-    expect(readAppConfigMock).toHaveBeenCalledWith(
-      '__SYSTEM_CONFIG_CALCULATOR_PRICES__',
-      '00000000-0000-0000-0000-000000000005'
-    );
-    expect(cloud?.concretePricePerM3).toBe(39500);
-    expect(cloud?.pavingStonePricePerM2).toBe(5200);
-    expect(cloud?.underfloorCircuitPrice).toBe(DEFAULT_CALCULATOR_CONFIG.underfloorCircuitPrice);
-  });
-
-  it('persists normalized config via writeAppConfig on saveCalculatorConfig', async () => {
-    const updated: CalculatorConfig = {
-      ...DEFAULT_CALCULATOR_CONFIG,
-      rafterLumberPricePerM3: 199000,
-      pavingDiagonalWastePercent: 12,
-    };
-
-    await saveCalculatorConfig(updated);
-
-    expect(writeAppConfigMock).toHaveBeenCalledWith(
-      '__SYSTEM_CONFIG_CALCULATOR_PRICES__',
-      expect.objectContaining({
-        rafterLumberPricePerM3: 199000,
-        pavingDiagonalWastePercent: 12,
-      }),
-      {
-        id: '00000000-0000-0000-0000-000000000005',
-        slug: 'system-calc-prices-config',
-      }
-    );
+  it('returns DEFAULT_CALCULATOR_CONFIG without reading any browser or cloud storage', () => {
+    expect(getCalculatorConfig()).toEqual(DEFAULT_CALCULATOR_CONFIG);
   });
 
   it('validates negative/zero prices as errors and unusual prices as warnings without mutating input', () => {
@@ -116,7 +65,6 @@ describe('calculatorConfigService', () => {
     expect(issues.some((i) => i.field === 'laborCostMultiplier' && i.severity === 'error')).toBe(true);
     expect(issues.some((i) => i.field === 'vatRatePercent' && i.severity === 'error')).toBe(true);
     expect(issues.some((i) => i.field === 'insulationPricePerM2' && i.severity === 'warning')).toBe(true);
-    // Input is never mutated
     expect(candidate.concretePricePerM3).toBe(-100);
   });
 });

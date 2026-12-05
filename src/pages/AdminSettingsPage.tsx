@@ -1,4 +1,4 @@
-import { useState, useEffect, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   Palette,
@@ -28,7 +28,6 @@ import {
   Edit3,
   ChevronRight,
   ChevronDown,
-  Calculator,
   Shield,
   Target,
   Share2,
@@ -88,12 +87,6 @@ import {
   DEFAULT_NAV_ITEMS,
   type MenuItem,
 } from '../services/navigationService';
-import {
-  getCalculatorConfig,
-  saveCalculatorConfig,
-  DEFAULT_CALCULATOR_CONFIG,
-  type CalculatorConfig,
-} from '../services/calculatorConfigService';
 import {
   getLegalDocs,
   saveLegalDocs,
@@ -167,7 +160,6 @@ export type SettingsCategoryKey =
   | 'impressum'
   | 'about'
   | 'legal'
-  | 'calculators'
   | 'ads'
   | 'icons_sharing'
   | 'smtp'
@@ -228,12 +220,6 @@ const SETTINGS_CARDS: SettingsCardDef[] = [
     title: 'Jogi Szövegek',
     description: 'Adatkezelés, ÁSZF, cookie tájékoztató és egyéb jogi oldalak tartalma.',
     icon: ShieldCheck,
-  },
-  {
-    key: 'calculators',
-    title: 'Kalkulátor Árak',
-    description: 'A kalkulátorok árazása, csomagok, jogosultságok és kapcsolódó beállítások.',
-    icon: Calculator,
   },
   {
     key: 'ads',
@@ -367,18 +353,6 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
       images: Array.isArray(h?.images) && h.images.length > 0 ? h.images : DEFAULT_HERO_IMAGES,
     };
   });
-  const [calcConfig, setCalcConfig] = useState<CalculatorConfig>(() => {
-    const c = getCalculatorConfig();
-    return { ...DEFAULT_CALCULATOR_CONFIG, ...c };
-  });
-
-  useEffect(() => {
-    const syncCalcConfig = () => {
-      setCalcConfig({ ...DEFAULT_CALCULATOR_CONFIG, ...getCalculatorConfig() });
-    };
-    window.addEventListener('calc-config-changed', syncCalcConfig);
-    return () => window.removeEventListener('calc-config-changed', syncCalcConfig);
-  }, []);
   const [legalDocs, setLegalDocs] = useState<LegalDocsData>(() => {
     const l = getLegalDocs();
     return {
@@ -806,7 +780,6 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
       await saveSiteSettings(settings);
       await saveImpressumData(impressumData);
       await saveHeroState(heroState);
-      await saveCalculatorConfig(calcConfig);
       await saveLegalDocs(legalDocs);
       await saveAboutSettings(aboutSettings);
 
@@ -935,14 +908,12 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
           savedColorSwatches: prev.savedColorSwatches,
         }));
         setImpressumData({ ...DEFAULT_IMPRESSUM_DATA });
-        setCalcConfig({ ...DEFAULT_CALCULATOR_CONFIG });
         setLegalDocs({ ...DEFAULT_LEGAL_DOCS });
         const defaultHeroState: HeroState = { config: DEFAULT_HERO_CONFIG, images: DEFAULT_HERO_IMAGES };
         setHeroState(defaultHeroState);
         saveSiteSettings(DEFAULT_SITE_SETTINGS);
         saveImpressumData(DEFAULT_IMPRESSUM_DATA);
         saveHeroState(defaultHeroState);
-        saveCalculatorConfig(DEFAULT_CALCULATOR_CONFIG);
         saveLegalDocs(DEFAULT_LEGAL_DOCS);
         setSavedSuccess(true);
         setTimeout(() => setSavedSuccess(false), 3000);
@@ -3560,119 +3531,6 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
                   </div>
                 );
               })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB: CALCULATOR PRICING CONFIGURATOR */}
-      {activeTab === 'calculators' && (
-        <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 space-y-6 shadow-xl max-w-4xl">
-          <div>
-            <h2 style={{ color: textColor, borderColor: cardBorder }} className="text-lg font-bold border-b pb-3 flex items-center gap-2">
-              <Calculator size={20} style={{ color: cardHighlight }} /> Kalkulátor Anyag- és Munkadíj Egységárak
-            </h2>
-            <p className="text-xs text-gray-400 mt-1">
-              Az itt megadott alapértelmezett egységárak és szorzók alapján számítja ki a rendszer az anyagköltségeket a Számítások &amp; Kalkulátorok oldalon.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">C20/25 Transzportbeton Egységár (Ft / m³)</label>
-              <input
-                type="number"
-                value={calcConfig.concretePricePerM3}
-                onChange={(e) => setCalcConfig({ ...calcConfig, concretePricePerM3: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 32,000 Ft / m³</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Falazóhabarcs Egységár (Ft / m²)</label>
-              <input
-                type="number"
-                value={calcConfig.masonryMortarPricePerM2}
-                onChange={(e) => setCalcConfig({ ...calcConfig, masonryMortarPricePerM2: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 4,500 Ft / m²</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Homlokzati Hőszigetelés Egységár (Ft / m²)</label>
-              <input
-                type="number"
-                value={calcConfig.insulationPricePerM2}
-                onChange={(e) => setCalcConfig({ ...calcConfig, insulationPricePerM2: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 6,800 Ft / m²</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Csemperagasztó Egységár (Ft / kg)</label>
-              <input
-                type="number"
-                value={calcConfig.tilingAdhesivePricePerKg}
-                onChange={(e) => setCalcConfig({ ...calcConfig, tilingAdhesivePricePerKg: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 350 Ft / kg</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Gipszkarton Tábla Egységár (Ft / m²)</label>
-              <input
-                type="number"
-                value={calcConfig.drywallBoardPricePerM2}
-                onChange={(e) => setCalcConfig({ ...calcConfig, drywallBoardPricePerM2: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 2,200 Ft / m²</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Tetőcserép Egységár (Ft / m²)</label>
-              <input
-                type="number"
-                value={calcConfig.roofingTilePricePerM2}
-                onChange={(e) => setCalcConfig({ ...calcConfig, roofingTilePricePerM2: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 5,400 Ft / m²</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">Munkadíj Becslési Szorzó</label>
-              <input
-                type="number"
-                step="0.05"
-                value={calcConfig.laborCostMultiplier}
-                onChange={(e) => setCalcConfig({ ...calcConfig, laborCostMultiplier: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">pl. 1.25 = anyagköltség + 25% munkadíj</span>
-            </div>
-
-            <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-4 border rounded-2xl space-y-2">
-              <label className="text-xs font-bold text-gray-400 block">ÁFA Kulcs (%)</label>
-              <input
-                type="number"
-                value={calcConfig.vatRatePercent}
-                onChange={(e) => setCalcConfig({ ...calcConfig, vatRatePercent: Number(e.target.value) })}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-mono focus:outline-none"
-              />
-              <span className="text-[11px] text-gray-400">Alapértelmezett: 27 %</span>
             </div>
           </div>
         </div>

@@ -43,11 +43,44 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport } from '../lib/calculatorBreakdown';
+import {
+  calculatePlaster,
+  calculatePlasterCosts,
+  PLASTER_WORK_TYPE_LABELS,
+  type PlasterInput,
+  type PlasterPricingInput,
+  type PlasterWorkType,
+} from '../lib/plasterCalculator';
+import {
+  calculateRebar,
+  calculateRebarCosts,
+  REBAR_DIAMETERS_MM,
+  REBAR_STRUCTURE_LABELS,
+  REBAR_WORK_TYPE_LABELS,
+  type RebarAdditionalItem,
+  type RebarInput,
+  type RebarPricingInput,
+  type RebarStructureType,
+  type RebarWorkType,
+} from '../lib/rebarCalculator';
+import {
+  calculateFormwork,
+  calculateFormworkCosts,
+  FORMWORK_SHEATHING_LABELS,
+  FORMWORK_TIE_LABELS,
+  FORMWORK_WORK_TYPE_LABELS,
+  type FormworkInput,
+  type FormworkLumberSection,
+  type FormworkPricingInput,
+  type FormworkSheathingType,
+  type FormworkTieType,
+  type FormworkWorkType,
+} from '../lib/formworkCalculator';
 import { useToast } from '../components/ToastProvider';
 import { copyTextToClipboard } from '../lib/clipboard';
 import { useSafeTimeouts } from '../hooks/useSafeTimeouts';
-import { useCalculatorConfig } from '../services/calculatorConfigService';
+import { DEFAULT_CALCULATOR_CONFIG, type CalculatorConfig } from '../services/calculatorConfigService';
 import { useAuth } from '../contexts/AuthContext';
 import AuthPromptModal from '../components/AuthPromptModal';
 
@@ -67,7 +100,64 @@ type CalculatorTab =
   | 'paint'
   | 'paving'
   | 'earthwork'
-  | 'underfloor';
+  | 'underfloor'
+  | 'formwork'
+  | 'rebar'
+  | 'plaster';
+
+const TAB_PRICE_FIELDS: Record<
+  CalculatorTab,
+  Array<{ key: keyof CalculatorConfig; label: string; unit: string; placeholder: string }>
+> = {
+  concrete: [
+    { key: 'concretePricePerM3', label: 'Beton egységár', unit: 'Ft/m³', placeholder: 'pl. 32000' },
+  ],
+  masonry: [
+    { key: 'masonryBrickPricePerPiece', label: 'Tégla / falazóelem ár', unit: 'Ft/db', placeholder: 'pl. 950' },
+    { key: 'masonryMortarPricePerM2', label: 'Habarcs / ragasztó ár', unit: 'Ft/m²', placeholder: 'pl. 4500' },
+  ],
+  insulation: [
+    { key: 'insulationPricePerM2', label: 'Hőszigetelő rendszer ár', unit: 'Ft/m²', placeholder: 'pl. 6800' },
+  ],
+  tiling: [
+    { key: 'tilingTilePricePerM2', label: 'Burkolólap ár', unit: 'Ft/m²', placeholder: 'pl. 3800' },
+    { key: 'tilingAdhesivePricePerKg', label: 'Csemperagasztó ár', unit: 'Ft/kg', placeholder: 'pl. 350' },
+  ],
+  drywall: [
+    { key: 'drywallBoardPricePerM2', label: 'Gipszkarton rendszerár', unit: 'Ft/m²', placeholder: 'pl. 2200' },
+  ],
+  roofing: [
+    { key: 'roofingTilePricePerM2', label: 'Tetőfedő anyag ár', unit: 'Ft/m²', placeholder: 'pl. 5400' },
+  ],
+  rafter: [
+    { key: 'rafterLumberPricePerM3', label: 'Fűrészáru ár', unit: 'Ft/m³', placeholder: 'pl. 185000' },
+  ],
+  cable: [
+    { key: 'cableBasePricePerM', label: 'Kábel alapár', unit: 'Ft/m', placeholder: 'pl. 450' },
+    { key: 'cableGaugePricePerMm2', label: 'Keresztmetszet felár', unit: 'Ft/mm²', placeholder: 'pl. 300' },
+  ],
+  paint: [
+    { key: 'paintPricePerLiter', label: 'Festék egységár', unit: 'Ft/liter', placeholder: 'pl. 2200' },
+    { key: 'puttyBagPrice', label: 'Glettanyag zsákár', unit: 'Ft/zsák', placeholder: 'pl. 4500' },
+  ],
+  paving: [
+    { key: 'pavingStonePricePerM2', label: 'Térkő ár', unit: 'Ft/m²', placeholder: 'pl. 4500' },
+    { key: 'pavingBorderPricePerPiece', label: 'Szegélykő ár', unit: 'Ft/db', placeholder: 'pl. 1800' },
+    { key: 'pavingBeddingPricePerM3', label: 'Ágyazó réteg ár', unit: 'Ft/m³', placeholder: 'pl. 8500' },
+  ],
+  earthwork: [
+    { key: 'earthworkPricePerM3', label: 'Gépi földkiemelés ár', unit: 'Ft/m³', placeholder: 'pl. 3500' },
+    { key: 'gravelPricePerTonne', label: 'Kavics / zúzalék ár', unit: 'Ft/tonna', placeholder: 'pl. 7500' },
+  ],
+  underfloor: [
+    { key: 'underfloorPipePricePerM', label: 'Padlófűtéscső ár', unit: 'Ft/m', placeholder: 'pl. 480' },
+    { key: 'underfloorScreedPricePerM3', label: 'Esztrich beton ár', unit: 'Ft/m³', placeholder: 'pl. 35000' },
+    { key: 'underfloorCircuitPrice', label: 'Osztó-gyűjtő kör ár', unit: 'Ft/kör', placeholder: 'pl. 25000' },
+  ],
+  formwork: [],
+  rebar: [],
+  plaster: [],
+};
 
 interface MainCategory {
   id: string;
@@ -1156,7 +1246,182 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [projectName, setProjectName] = useState<string>('');
   const [showBreakdown, setShowBreakdown] = useState<boolean>(false);
   const [showExplanation, setShowExplanation] = useState<boolean>(false);
-  const calcConfig = useCalculatorConfig();
+  const [userPrices, setUserPrices] = useState<Record<string, string>>({ vatRatePercent: '27' });
+
+  const calcConfig = useMemo<CalculatorConfig>(() => {
+    const numPrice = (key: keyof CalculatorConfig) => {
+      const parsed = parseNumberValue(userPrices[key] ?? '');
+      return parsed !== null && parsed > 0 ? parsed : 0;
+    };
+    const mult = parseNumberValue(userPrices.laborCostMultiplier ?? '');
+    const vat = parseNumberValue(userPrices.vatRatePercent ?? '');
+
+    return {
+      concretePricePerM3: numPrice('concretePricePerM3'),
+      masonryMortarPricePerM2: numPrice('masonryMortarPricePerM2'),
+      insulationPricePerM2: numPrice('insulationPricePerM2'),
+      tilingAdhesivePricePerKg: numPrice('tilingAdhesivePricePerKg'),
+      drywallBoardPricePerM2: numPrice('drywallBoardPricePerM2'),
+      roofingTilePricePerM2: numPrice('roofingTilePricePerM2'),
+      laborCostMultiplier: mult !== null && mult >= 1 ? mult : 1,
+      vatRatePercent: vat !== null && vat >= 0 && vat <= 50 ? vat : 27,
+
+      concreteDefaultWastePercent: DEFAULT_CALCULATOR_CONFIG.concreteDefaultWastePercent,
+      masonryBrickPricePerPiece: numPrice('masonryBrickPricePerPiece'),
+      masonryDefaultWastePercent: DEFAULT_CALCULATOR_CONFIG.masonryDefaultWastePercent,
+      tilingTilePricePerM2: numPrice('tilingTilePricePerM2'),
+      tilingDefaultWastePercent: DEFAULT_CALCULATOR_CONFIG.tilingDefaultWastePercent,
+      rafterLumberPricePerM3: numPrice('rafterLumberPricePerM3'),
+      cableBasePricePerM: numPrice('cableBasePricePerM'),
+      cableGaugePricePerMm2: numPrice('cableGaugePricePerMm2'),
+      paintPricePerLiter: numPrice('paintPricePerLiter'),
+      puttyBagPrice: numPrice('puttyBagPrice'),
+      pavingStonePricePerM2: numPrice('pavingStonePricePerM2'),
+      pavingBorderPricePerPiece: numPrice('pavingBorderPricePerPiece'),
+      pavingBeddingPricePerM3: numPrice('pavingBeddingPricePerM3'),
+      pavingStandardWastePercent: DEFAULT_CALCULATOR_CONFIG.pavingStandardWastePercent,
+      pavingDiagonalWastePercent: DEFAULT_CALCULATOR_CONFIG.pavingDiagonalWastePercent,
+      earthworkPricePerM3: numPrice('earthworkPricePerM3'),
+      gravelPricePerTonne: numPrice('gravelPricePerTonne'),
+      underfloorPipePricePerM: numPrice('underfloorPipePricePerM'),
+      underfloorScreedPricePerM3: numPrice('underfloorScreedPricePerM3'),
+      underfloorCircuitPrice: numPrice('underfloorCircuitPrice'),
+    };
+  }, [userPrices]);
+
+  const missingPriceLabels = useMemo(() => {
+    const fields = TAB_PRICE_FIELDS[activeTab] || [];
+    return fields
+      .filter((f) => {
+        const parsed = parseNumberValue(userPrices[f.key] ?? '');
+        return parsed === null || parsed <= 0;
+      })
+      .map((f) => `${f.label} (${f.unit})`);
+  }, [activeTab, userPrices]);
+
+  const hasRequiredPrices = missingPriceLabels.length === 0;
+
+  // 13. Zsaluzási kalkulátor állapotok (1. ütem — nincs ármentés)
+  const [fwWorkType, setFwWorkType] = useState<FormworkWorkType>('wall');
+  const [fwLength, setFwLength] = useState<string>('10');
+  const [fwWidth, setFwWidth] = useState<string>('0.3');
+  const [fwHeight, setFwHeight] = useState<string>('3');
+  const [fwCount, setFwCount] = useState<string>('1');
+  const [fwSides, setFwSides] = useState<string>('2');
+  const [fwOpenings, setFwOpenings] = useState<string>('0');
+  const [fwPanelLength, setFwPanelLength] = useState<string>('2.5');
+  const [fwPanelWidth, setFwPanelWidth] = useState<string>('0.5');
+  const [fwSheathingType, setFwSheathingType] = useState<FormworkSheathingType>('plywood');
+  const [fwSheathingThickness, setFwSheathingThickness] = useState<string>('21');
+  const [fwLumberSection, setFwLumberSection] = useState<FormworkLumberSection>('8x8');
+  const [fwBracingSpacing, setFwBracingSpacing] = useState<string>('0.6');
+  const [fwPropSpacing, setFwPropSpacing] = useState<string>('1.2');
+  const [fwTieType, setFwTieType] = useState<FormworkTieType>('threaded_rod');
+  const [fwTiesPerM2, setFwTiesPerM2] = useState<string>('2.5');
+  const [fwWaste, setFwWaste] = useState<string>('5');
+  const [fwReuseCycles, setFwReuseCycles] = useState<string>('1');
+  const [fwPrices, setFwPrices] = useState<{
+    sheathingPricePerM2: string;
+    lumberPricePerM3: string;
+    propPricePerPiece: string;
+    tiePricePerPiece: string;
+    laborNet: string;
+    shippingNet: string;
+    otherNet: string;
+    vatRatePercent: string;
+  }>({
+    sheathingPricePerM2: '',
+    lumberPricePerM3: '',
+    propPricePerPiece: '',
+    tiePricePerPiece: '',
+    laborNet: '',
+    shippingNet: '',
+    otherNet: '',
+    vatRatePercent: '27',
+  });
+
+  // 14. Betonacél- és vasaláskalkulátor állapotok (2. ütem — nincs ármentés)
+  const [rbWorkType, setRbWorkType] = useState<RebarWorkType>('straight');
+  const [rbStructureType, setRbStructureType] = useState<RebarStructureType>('beam');
+  const [rbLength, setRbLength] = useState<string>('6');
+  const [rbWidth, setRbWidth] = useState<string>('4');
+  const [rbDiameter, setRbDiameter] = useState<number>(12);
+  const [rbSecDiameter, setRbSecDiameter] = useState<number>(10);
+  const [rbBarCount, setRbBarCount] = useState<string>('10');
+  const [rbSpacing, setRbSpacing] = useState<string>('15');
+  const [rbSecSpacing, setRbSecSpacing] = useState<string>('15');
+  const [rbSingleLen, setRbSingleLen] = useState<string>('6');
+  const [rbCover, setRbCover] = useState<string>('30');
+  const [rbLapLen, setRbLapLen] = useState<string>('0.6');
+  const [rbLapsPerBar, setRbLapsPerBar] = useState<string>('0');
+  const [rbHookCm, setRbHookCm] = useState<string>('0');
+  const [rbStirrupW, setRbStirrupW] = useState<string>('30');
+  const [rbStirrupH, setRbStirrupH] = useState<string>('50');
+  const [rbMeshLen, setRbMeshLen] = useState<string>('5');
+  const [rbMeshWid, setRbMeshWid] = useState<string>('2.15');
+  const [rbMeshOverlap, setRbMeshOverlap] = useState<string>('15');
+  const [rbLayers, setRbLayers] = useState<string>('1');
+  const [rbWaste, setRbWaste] = useState<string>('5');
+  const [rbStockLen, setRbStockLen] = useState<string>('12');
+  const [rbAdditionalItems, setRbAdditionalItems] = useState<RebarAdditionalItem[]>([
+    { id: '1', label: 'Sarokvasalás / pótvas', diameterMm: 12, count: 8, lengthM: 1.5, extraHookOrLapM: 0.3 },
+  ]);
+  const [rbPrices, setRbPrices] = useState<{
+    steelPricePerKg: string;
+    laborNet: string;
+    shippingNet: string;
+    otherNet: string;
+    vatRatePercent: string;
+  }>({
+    steelPricePerKg: '',
+    laborNet: '',
+    shippingNet: '',
+    otherNet: '',
+    vatRatePercent: '27',
+  });
+
+  // 15. Vakolási kalkulátor állapotok (3. ütem — nincs ármentés és nincs kitalált termékfogyasztás)
+  const [plWorkType, setPlWorkType] = useState<PlasterWorkType>('lime_cement');
+  const [plWallLength, setPlWallLength] = useState<string>('12');
+  const [plWallHeight, setPlWallHeight] = useState<string>('3');
+  const [plOpeningsCount, setPlOpeningsCount] = useState<string>('2');
+  const [plOpeningWidth, setPlOpeningWidth] = useState<string>('1.5');
+  const [plOpeningHeight, setPlOpeningHeight] = useState<string>('2');
+  const [plThickness, setPlThickness] = useState<string>('15');
+  const [plLayers, setPlLayers] = useState<string>('1');
+  const [plConsumption, setPlConsumption] = useState<string>('');
+  const [plPackSize, setPlPackSize] = useState<string>('25');
+  const [plPackUnit, setPlPackUnit] = useState<'zsák' | 'vödör'>('zsák');
+  const [plWaste, setPlWaste] = useState<string>('5');
+  const [plPrimer, setPlPrimer] = useState<string>('0');
+  const [plBonding, setPlBonding] = useState<string>('0');
+  const [plUseMesh, setPlUseMesh] = useState<boolean>(false);
+  const [plMeshOverlap, setPlMeshOverlap] = useState<string>('10');
+  const [plCornerBead, setPlCornerBead] = useState<string>('0');
+  const [plGuideRail, setPlGuideRail] = useState<string>('0');
+  const [plPrices, setPlPrices] = useState<{
+    plasterPackPrice: string;
+    primerPricePerUnit: string;
+    bondingBridgePricePerKg: string;
+    meshPricePerM2: string;
+    cornerBeadPricePerFm: string;
+    guideRailPricePerFm: string;
+    laborNet: string;
+    shippingNet: string;
+    otherNet: string;
+    vatRatePercent: string;
+  }>({
+    plasterPackPrice: '',
+    primerPricePerUnit: '',
+    bondingBridgePricePerKg: '',
+    meshPricePerM2: '',
+    cornerBeadPricePerFm: '',
+    guideRailPricePerFm: '',
+    laborNet: '',
+    shippingNet: '',
+    otherNet: '',
+    vatRatePercent: '27',
+  });
 
   const activeCategoryObj = useMemo(() => {
     return MAIN_CATEGORIES.find((c) => c.id === selectedCategory) || null;
@@ -1217,7 +1482,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         setViewMode('interactive-calculators');
         if (
           tabParam &&
-          ['concrete', 'masonry', 'insulation', 'tiling', 'drywall', 'roofing', 'rafter', 'cable', 'paint', 'paving', 'earthwork', 'underfloor'].includes(tabParam)
+          ['concrete', 'masonry', 'insulation', 'tiling', 'drywall', 'roofing', 'rafter', 'cable', 'paint', 'paving', 'earthwork', 'underfloor', 'formwork', 'rebar', 'plaster'].includes(tabParam)
         ) {
           setActiveTab(tabParam as CalculatorTab);
         }
@@ -1907,6 +2172,128 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     };
   }, [ufArea, ufInsulation, ufSpacing, ufMaxCircuit]);
 
+  const formworkInput = useMemo<FormworkInput>(() => ({
+    workType: fwWorkType,
+    lengthM: parseNumberValue(fwLength) ?? NaN,
+    widthM: parseNumberValue(fwWidth) ?? NaN,
+    heightM: parseNumberValue(fwHeight) ?? NaN,
+    count: parseNumberValue(fwCount) ?? NaN,
+    sides: parseNumberValue(fwSides) ?? 2,
+    openingsAreaM2: parseNumberValue(fwOpenings) ?? 0,
+    panelLengthM: parseNumberValue(fwPanelLength) ?? NaN,
+    panelWidthM: parseNumberValue(fwPanelWidth) ?? NaN,
+    sheathingType: fwSheathingType,
+    sheathingThicknessMm: parseNumberValue(fwSheathingThickness) ?? NaN,
+    lumberSection: fwLumberSection,
+    bracingSpacingM: parseNumberValue(fwBracingSpacing) ?? NaN,
+    propSpacingM: parseNumberValue(fwPropSpacing) ?? NaN,
+    tieType: fwTieType,
+    tiesPerM2: parseNumberValue(fwTiesPerM2) ?? NaN,
+    wastePercent: parseNumberValue(fwWaste) ?? NaN,
+    reuseCycles: parseNumberValue(fwReuseCycles) ?? NaN,
+  }), [fwWorkType, fwLength, fwWidth, fwHeight, fwCount, fwSides, fwOpenings, fwPanelLength, fwPanelWidth, fwSheathingType, fwSheathingThickness, fwLumberSection, fwBracingSpacing, fwPropSpacing, fwTieType, fwTiesPerM2, fwWaste, fwReuseCycles]);
+
+  const formworkCalc = useMemo(() => calculateFormwork(formworkInput), [formworkInput]);
+
+  const formworkPricing = useMemo<FormworkPricingInput>(() => ({
+    sheathingPricePerM2: parseNumberValue(fwPrices.sheathingPricePerM2),
+    lumberPricePerM3: parseNumberValue(fwPrices.lumberPricePerM3),
+    propPricePerPiece: parseNumberValue(fwPrices.propPricePerPiece),
+    tiePricePerPiece: parseNumberValue(fwPrices.tiePricePerPiece),
+    laborNet: parseNumberValue(fwPrices.laborNet),
+    shippingNet: parseNumberValue(fwPrices.shippingNet),
+    otherNet: parseNumberValue(fwPrices.otherNet),
+    vatRatePercent: parseNumberValue(fwPrices.vatRatePercent) ?? 27,
+  }), [fwPrices]);
+
+  const formworkCosts = useMemo(
+    () => calculateFormworkCosts(formworkCalc, formworkPricing),
+    [formworkCalc, formworkPricing]
+  );
+
+  const rebarInput = useMemo<RebarInput>(() => ({
+    workType: rbWorkType,
+    structureType: rbStructureType,
+    lengthM: parseNumberValue(rbLength) ?? NaN,
+    widthM: parseNumberValue(rbWidth) ?? NaN,
+    heightM: 0,
+    diameterMm: rbDiameter,
+    secondaryDiameterMm: rbSecDiameter,
+    barCount: parseNumberValue(rbBarCount) ?? NaN,
+    spacingCm: parseNumberValue(rbSpacing) ?? NaN,
+    secondarySpacingCm: parseNumberValue(rbSecSpacing) ?? NaN,
+    singleBarLengthM: parseNumberValue(rbSingleLen) ?? NaN,
+    concreteCoverMm: parseNumberValue(rbCover) ?? NaN,
+    lapLengthM: parseNumberValue(rbLapLen) ?? 0,
+    lapsPerBar: parseNumberValue(rbLapsPerBar) ?? 0,
+    hookLengthCm: parseNumberValue(rbHookCm) ?? 0,
+    stirrupWidthCm: parseNumberValue(rbStirrupW) ?? NaN,
+    stirrupHeightCm: parseNumberValue(rbStirrupH) ?? NaN,
+    meshSheetLengthM: parseNumberValue(rbMeshLen) ?? NaN,
+    meshSheetWidthM: parseNumberValue(rbMeshWid) ?? NaN,
+    meshOverlapCm: parseNumberValue(rbMeshOverlap) ?? 0,
+    layers: parseNumberValue(rbLayers) ?? NaN,
+    wastePercent: parseNumberValue(rbWaste) ?? NaN,
+    stockBarLengthM: parseNumberValue(rbStockLen) ?? NaN,
+    additionalItems: rbAdditionalItems,
+  }), [rbWorkType, rbStructureType, rbLength, rbWidth, rbDiameter, rbSecDiameter, rbBarCount, rbSpacing, rbSecSpacing, rbSingleLen, rbCover, rbLapLen, rbLapsPerBar, rbHookCm, rbStirrupW, rbStirrupH, rbMeshLen, rbMeshWid, rbMeshOverlap, rbLayers, rbWaste, rbStockLen, rbAdditionalItems]);
+
+  const rebarCalc = useMemo(() => calculateRebar(rebarInput), [rebarInput]);
+
+  const rebarPricing = useMemo<RebarPricingInput>(() => ({
+    steelPricePerKg: parseNumberValue(rbPrices.steelPricePerKg),
+    laborNet: parseNumberValue(rbPrices.laborNet),
+    shippingNet: parseNumberValue(rbPrices.shippingNet),
+    otherNet: parseNumberValue(rbPrices.otherNet),
+    vatRatePercent: parseNumberValue(rbPrices.vatRatePercent) ?? 27,
+  }), [rbPrices]);
+
+  const rebarCosts = useMemo(
+    () => calculateRebarCosts(rebarCalc, rebarPricing),
+    [rebarCalc, rebarPricing]
+  );
+
+  const plasterInput = useMemo<PlasterInput>(() => ({
+    workType: plWorkType,
+    wallLengthM: parseNumberValue(plWallLength) ?? NaN,
+    wallHeightM: parseNumberValue(plWallHeight) ?? NaN,
+    openingsCount: parseNumberValue(plOpeningsCount) ?? 0,
+    openingWidthM: parseNumberValue(plOpeningWidth) ?? 0,
+    openingHeightM: parseNumberValue(plOpeningHeight) ?? 0,
+    thicknessMm: parseNumberValue(plThickness) ?? NaN,
+    layers: parseNumberValue(plLayers) ?? NaN,
+    consumptionKgPerM2PerMm: parseNumberValue(plConsumption),
+    packSizeKg: parseNumberValue(plPackSize) ?? NaN,
+    packUnit: plPackUnit,
+    wastePercent: parseNumberValue(plWaste) ?? NaN,
+    primerConsumptionLPerM2: parseNumberValue(plPrimer) ?? 0,
+    bondingBridgeKgPerM2: parseNumberValue(plBonding) ?? 0,
+    useMesh: plUseMesh,
+    meshOverlapPercent: parseNumberValue(plMeshOverlap) ?? 0,
+    cornerBeadFm: parseNumberValue(plCornerBead) ?? 0,
+    guideRailFm: parseNumberValue(plGuideRail) ?? 0,
+  }), [plWorkType, plWallLength, plWallHeight, plOpeningsCount, plOpeningWidth, plOpeningHeight, plThickness, plLayers, plConsumption, plPackSize, plPackUnit, plWaste, plPrimer, plBonding, plUseMesh, plMeshOverlap, plCornerBead, plGuideRail]);
+
+  const plasterCalc = useMemo(() => calculatePlaster(plasterInput), [plasterInput]);
+
+  const plasterPricing = useMemo<PlasterPricingInput>(() => ({
+    plasterPackPrice: parseNumberValue(plPrices.plasterPackPrice),
+    primerPricePerUnit: parseNumberValue(plPrices.primerPricePerUnit),
+    bondingBridgePricePerKg: parseNumberValue(plPrices.bondingBridgePricePerKg),
+    meshPricePerM2: parseNumberValue(plPrices.meshPricePerM2),
+    cornerBeadPricePerFm: parseNumberValue(plPrices.cornerBeadPricePerFm),
+    guideRailPricePerFm: parseNumberValue(plPrices.guideRailPricePerFm),
+    laborNet: parseNumberValue(plPrices.laborNet),
+    shippingNet: parseNumberValue(plPrices.shippingNet),
+    otherNet: parseNumberValue(plPrices.otherNet),
+    vatRatePercent: parseNumberValue(plPrices.vatRatePercent) ?? 27,
+  }), [plPrices]);
+
+  const plasterCosts = useMemo(
+    () => calculatePlasterCosts(plasterCalc, plasterPricing),
+    [plasterCalc, plasterPricing]
+  );
+
   const isCurrentCalcReady = useMemo(() => {
     switch (activeTab) {
       case 'concrete': return concreteCalc.isReady;
@@ -1921,9 +2308,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       case 'paving': return pavingCalc.isReady;
       case 'earthwork': return earthCalc.isReady;
       case 'underfloor': return underfloorCalc.isReady;
+      case 'formwork': return formworkCalc.isReady;
+      case 'rebar': return rebarCalc.isReady;
+      case 'plaster': return plasterCalc.isReady;
       default: return false;
     }
-  }, [activeTab, concreteCalc.isReady, masonryCalc.isReady, insulationCalc.isReady, tilingCalc.isReady, drywallCalc.isReady, roofingCalc.isReady, rafterCalc.isReady, cableCalc.isReady, paintCalc.isReady, pavingCalc.isReady, earthCalc.isReady, underfloorCalc.isReady]);
+  }, [activeTab, concreteCalc.isReady, masonryCalc.isReady, insulationCalc.isReady, tilingCalc.isReady, drywallCalc.isReady, roofingCalc.isReady, rafterCalc.isReady, cableCalc.isReady, paintCalc.isReady, pavingCalc.isReady, earthCalc.isReady, underfloorCalc.isReady, formworkCalc.isReady, rebarCalc.isReady, plasterCalc.isReady]);
 
   const costEstimate = useMemo(() => {
     let materialNet = 0;
@@ -1987,6 +2377,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
   const activeReport = useMemo(() => {
     if (!isCurrentCalcReady) return null;
+    if (activeTab === 'formwork') {
+      return buildFormworkReport(formworkInput, formworkCalc, formworkPricing, formworkCosts);
+    }
+    if (activeTab === 'rebar') {
+      return buildRebarReport(rebarInput, rebarCalc, rebarPricing, rebarCosts);
+    }
+    if (activeTab === 'plaster') {
+      return buildPlasterReport(plasterInput, plasterCalc, plasterPricing, plasterCosts);
+    }
     const concreteShapeLabel =
       concreteShape === 'slab' ? 'Lemezalap / Födém' : concreteShape === 'strip' ? 'Sávalap / Koszorú' : concreteShape === 'beam' ? 'Gerenda' : 'Pillér / Oszlop';
     const drywallTypeLabel =
@@ -2000,6 +2399,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
     return buildCalculatorReport({
       activeTab,
+      hasPricing: hasRequiredPrices,
       calcConfig,
       costEstimate,
       concrete: {
@@ -2093,12 +2493,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         area: ufArea,
         insulationLabel: ufInsLabel,
         spacing: ufSpacing,
-        maxCircuit: ufMaxCircuit,
-        ...underfloorCalc,
-      },
-    });
-  }, [
-    isCurrentCalcReady, activeTab, calcConfig, costEstimate,
+    maxCircuit: ufMaxCircuit,
+    ...underfloorCalc,
+  },
+});
+}, [
+  isCurrentCalcReady, activeTab, hasRequiredPrices, calcConfig, costEstimate,
+  formworkInput, formworkCalc, formworkPricing, formworkCosts,
+  rebarInput, rebarCalc, rebarPricing, rebarCosts,
+  plasterInput, plasterCalc, plasterPricing, plasterCosts,
     concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc,
     wLength, wHeight, wDeduction, wWaste, masonryCalc,
     insulationCm, insArea, insDeduction, insulationCalc,
@@ -2223,6 +2626,42 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Szükséges PE-RT csőhossz: ${underfloorCalc.totalPipeM} m (${ufSpacing} csőtávolsággal)\n`;
       text += `- Körök száma (max ${ufMaxCircuit}m/kör): ${underfloorCalc.circuits} kör (átlag ${underfloorCalc.avgCircuitM}m/kör)\n`;
       text += `- Szükséges Esztrich Beton: ${underfloorCalc.screedM3} m³\n`;
+    } else if (activeTab === 'formwork' && formworkCalc.isReady) {
+      text += `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[fwWorkType]}\n`;
+      text += `- Nettó zsaluzandó felület: ${formworkCalc.netAreaM2} m² | Bruttó zsaluhéj (+${formworkCalc.wastePercent}%): ${formworkCalc.grossSheathingAreaM2} m²\n`;
+      text += `- Zsalutáblák száma (1 ütem): ${formworkCalc.panelsPerCycle} db (${fwPanelLength} × ${fwPanelWidth} m)\n`;
+      text += `- Faanyag (${fwLumberSection} cm): ${formworkCalc.lumberGrossFm} fm (${formworkCalc.lumberVolumeM3} m³)\n`;
+      text += `- Merevítők: ${formworkCalc.bracingCount} db (${formworkCalc.bracingLengthFm} fm) | Támaszok: ${formworkCalc.propCount} db | Kötőelemek: ${formworkCalc.tieCount} db\n`;
+      if (formworkCosts.hasRequiredPrices) {
+        text += `- Anyagköltség: ${formworkCosts.materialNet.toLocaleString('hu-HU')} Ft | Munkadíj: ${formworkCosts.laborNet.toLocaleString('hu-HU')} Ft | Szállítás & Egyéb: ${formworkCosts.otherTotalNet.toLocaleString('hu-HU')} Ft\n`;
+        text += `- Várható bruttó végösszeg (${formworkCosts.vatRatePercent}% ÁFA): ${formworkCosts.totalGross.toLocaleString('hu-HU')} Ft\n`;
+      }
+    } else if (activeTab === 'rebar' && rebarCalc.isReady) {
+      text += `Betonacél- és Vasaláskalkulátor — ${REBAR_WORK_TYPE_LABELS[rbWorkType]}\n`;
+      text += `- Összes elem: ${rebarCalc.totalPieces} db | Összes acélhossz (ráhagyással): ${rebarCalc.grossLengthFm} fm\n`;
+      text += `- Összes tömeg: ${rebarCalc.totalWeightKg} kg (${rebarCalc.totalWeightTons} tonna)\n`;
+      text += `- Beszerzés: ${rebarCalc.totalProcurementText}\n`;
+      for (const row of rebarCalc.diameterBreakdown) {
+        text += `  • Ø${row.diameterMm} mm: ${row.pieces} db, ${row.grossFm} fm, ${row.totalKg} kg\n`;
+      }
+      if (rebarCosts.hasRequiredPrices) {
+        text += `- Anyagköltség: ${rebarCosts.materialNet.toLocaleString('hu-HU')} Ft | Munkadíj: ${rebarCosts.laborNet.toLocaleString('hu-HU')} Ft | Szállítás & Egyéb: ${rebarCosts.otherTotalNet.toLocaleString('hu-HU')} Ft\n`;
+        text += `- Várható bruttó végösszeg (${rebarCosts.vatRatePercent}% ÁFA): ${rebarCosts.totalGross.toLocaleString('hu-HU')} Ft\n`;
+      }
+    } else if (activeTab === 'plaster' && plasterCalc.isReady) {
+      text += `Vakolási Kalkulátor — ${PLASTER_WORK_TYPE_LABELS[plWorkType]}\n`;
+      text += `- Bruttó / Nettó felület: ${plasterCalc.grossAreaM2} m² / ${plasterCalc.netAreaM2} m² (nyílások: ${plasterCalc.openingsAreaM2} m²)\n`;
+      text += `- Vakolat térfogat: ${plasterCalc.plasterVolumeM3} m³ | Tömeg (+${plWaste}%): ${plasterCalc.grossPlasterKg} kg (${plasterCalc.packsCount} ${plasterCalc.packUnit})\n`;
+      if (plasterCalc.primerLiters > 0) text += `- Mélyalapozó: ${plasterCalc.primerLiters} liter\n`;
+      if (plasterCalc.bondingBridgeKg > 0) text += `- Tapadóhíd: ${plasterCalc.bondingBridgeKg} kg\n`;
+      if (plasterCalc.meshAreaM2 > 0) text += `- Üvegszövet háló: ${plasterCalc.meshAreaM2} m²\n`;
+      if (plasterCalc.cornerBeadFm > 0 || plasterCalc.guideRailFm > 0) {
+        text += `- Profilok: Élvédő ${plasterCalc.cornerBeadFm} fm | Vezetősín ${plasterCalc.guideRailFm} fm\n`;
+      }
+      if (plasterCosts.hasRequiredPrices) {
+        text += `- Anyagköltség: ${plasterCosts.materialNet.toLocaleString('hu-HU')} Ft | Munkadíj: ${plasterCosts.laborNet.toLocaleString('hu-HU')} Ft | Szállítás & Egyéb: ${plasterCosts.otherTotalNet.toLocaleString('hu-HU')} Ft\n`;
+        text += `- Várható bruttó végösszeg (${plasterCosts.vatRatePercent}% ÁFA): ${plasterCosts.totalGross.toLocaleString('hu-HU')} Ft\n`;
+      }
     }
 
     text += `\nGenerálva az ÉpítőTudás Építőipari Számítási Moduljával (${new Date().toLocaleDateString('hu-HU')})`;
@@ -2791,6 +3230,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 { id: 'paving', label: 'Térkő & Szegély', icon: <Layers size={16} /> },
                 { id: 'earthwork', label: 'Földmunka & Kavics', icon: <Truck size={16} /> },
                 { id: 'underfloor', label: 'Padlófűtés & Hőigény', icon: <Flame size={16} /> },
+                { id: 'formwork', label: 'Zsaluzás (Részletes)', icon: <Building size={16} /> },
+                { id: 'rebar', label: 'Betonacél & Vasalás', icon: <Layers size={16} /> },
+                { id: 'plaster', label: 'Vakolás (Részletes)', icon: <Paintbrush size={16} /> },
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
@@ -3734,6 +4176,944 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
                 )}
 
+                {/* ---------------------------------------------------------------- */}
+                {/* 13. ZSALUZÁSI KALKULÁTOR TAB (1. ÜTEM) */}
+                {/* ---------------------------------------------------------------- */}
+                {activeTab === 'formwork' && (
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                          <Building size={20} />
+                        </div>
+                        <div>
+                          <h2 className="text-lg font-bold text-gray-900">Zsaluzási Kalkulátor</h2>
+                          <p className="text-xs text-gray-500">Zsaluhéj, zsalutábla, faanyag, támasz és kötőelem mennyiségbecslés</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Zsaluzási Munkatípus</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {(Object.keys(FORMWORK_WORK_TYPE_LABELS) as FormworkWorkType[]).map((wt) => (
+                          <button
+                            key={wt}
+                            type="button"
+                            onClick={() => setFwWorkType(wt)}
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-left ${
+                              fwWorkType === wt
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                            }`}
+                          >
+                            {FORMWORK_WORK_TYPE_LABELS[wt]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Geometriai bemenetek */}
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Geometriai adatok</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <CalculatorInput
+                          label={fwWorkType === 'slab_edge' ? 'Kerület / Szélhossz (m)' : 'Zsaluzandó hossz (m)'}
+                          step="0.1"
+                          value={fwLength}
+                          onChange={(v) => setFwLength(v.toString())}
+                          placeholder="pl. 10"
+                        />
+                        {(fwWorkType === 'foundation_block' || fwWorkType === 'column' || fwWorkType === 'beam' || fwWorkType === 'slab') && (
+                          <CalculatorInput
+                            label="Szélesség (m)"
+                            step="0.05"
+                            value={fwWidth}
+                            onChange={(v) => setFwWidth(v.toString())}
+                            placeholder="pl. 0.4"
+                          />
+                        )}
+                        <CalculatorInput
+                          label={fwWorkType === 'slab_edge' ? 'Lemezvastagság (m)' : fwWorkType === 'slab' ? 'Belmagasság / Alátámasztási mag. (m)' : 'Magasság (m)'}
+                          step="0.05"
+                          value={fwHeight}
+                          onChange={(v) => setFwHeight(v.toString())}
+                          placeholder="pl. 3.0"
+                        />
+                        <CalculatorInput
+                          label="Darabszám (db)"
+                          step="1"
+                          min="1"
+                          value={fwCount}
+                          onChange={(v) => setFwCount(v.toString())}
+                          placeholder="1"
+                        />
+                        {(fwWorkType === 'foundation_block' || fwWorkType === 'strip_footing' || fwWorkType === 'wall' || fwWorkType === 'beam') && (
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Zsaluzandó oldalak száma</label>
+                            <select
+                              value={fwSides}
+                              onChange={(e) => setFwSides(e.target.value)}
+                              className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                            >
+                              {fwWorkType === 'foundation_block' && <option value="4">4 oldal (körbezsaluzás)</option>}
+                              {fwWorkType === 'foundation_block' && <option value="2">2 oldal</option>}
+                              {(fwWorkType === 'strip_footing' || fwWorkType === 'wall') && <option value="2">2 oldal (kétoldali zsaluzás)</option>}
+                              {(fwWorkType === 'strip_footing' || fwWorkType === 'wall') && <option value="1">1 oldal (egyoldali zsaluzás)</option>}
+                              {fwWorkType === 'beam' && <option value="3">3 oldal (2 oldal + alja)</option>}
+                              {fwWorkType === 'beam' && <option value="2">2 oldal (csak oldalfalak)</option>}
+                            </select>
+                          </div>
+                        )}
+                        {(fwWorkType === 'wall' || fwWorkType === 'slab') && (
+                          <CalculatorInput
+                            label="Nyílások / kihagyások (m²)"
+                            step="0.5"
+                            min="0"
+                            value={fwOpenings}
+                            onChange={(v) => setFwOpenings(v.toString())}
+                            placeholder="pl. 0"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Zsalurendszer és faanyag adatok */}
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Zsalurendszer &amp; Kiosztási adatok</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700 mb-1">Zsaluhéj típusa</label>
+                          <select
+                            value={fwSheathingType}
+                            onChange={(e) => setFwSheathingType(e.target.value as FormworkSheathingType)}
+                            className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            {(Object.keys(FORMWORK_SHEATHING_LABELS) as FormworkSheathingType[]).map((st) => (
+                              <option key={st} value={st}>{FORMWORK_SHEATHING_LABELS[st]}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <CalculatorInput
+                          label="Zsaluhéj vastagsága (mm)"
+                          step="1"
+                          value={fwSheathingThickness}
+                          onChange={(v) => setFwSheathingThickness(v.toString())}
+                          placeholder="pl. 21"
+                        />
+                        <CalculatorInput
+                          label="Zsalutábla hossza (m)"
+                          step="0.1"
+                          value={fwPanelLength}
+                          onChange={(v) => setFwPanelLength(v.toString())}
+                          placeholder="pl. 2.5"
+                        />
+                        <CalculatorInput
+                          label="Zsalutábla szélessége (m)"
+                          step="0.05"
+                          value={fwPanelWidth}
+                          onChange={(v) => setFwPanelWidth(v.toString())}
+                          placeholder="pl. 0.5"
+                        />
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700 mb-1">Faanyag keresztmetszete</label>
+                          <select
+                            value={fwLumberSection}
+                            onChange={(e) => setFwLumberSection(e.target.value as FormworkLumberSection)}
+                            className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            <option value="5x10">5 × 10 cm (palló / heveder)</option>
+                            <option value="8x8">8 × 8 cm (zárfák / merevítő)</option>
+                            <option value="10x10">10 × 10 cm (gerenda)</option>
+                            <option value="10x12">10 × 12 cm (erősített gerenda)</option>
+                          </select>
+                        </div>
+                        <CalculatorInput
+                          label="Merevítések kiosztása (m)"
+                          step="0.1"
+                          value={fwBracingSpacing}
+                          onChange={(v) => setFwBracingSpacing(v.toString())}
+                          placeholder="pl. 0.6"
+                          helpText="Gyártói / műszaki terv szerinti tengelytáv"
+                        />
+                        <CalculatorInput
+                          label="Támaszok kiosztása (m)"
+                          step="0.1"
+                          value={fwPropSpacing}
+                          onChange={(v) => setFwPropSpacing(v.toString())}
+                          placeholder="pl. 1.2"
+                          helpText="Gyártói / műszaki terv szerinti támaszköz"
+                        />
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700 mb-1">Kötőelem típusa</label>
+                          <select
+                            value={fwTieType}
+                            onChange={(e) => setFwTieType(e.target.value as FormworkTieType)}
+                            className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                          >
+                            {(Object.keys(FORMWORK_TIE_LABELS) as FormworkTieType[]).map((tt) => (
+                              <option key={tt} value={tt}>{FORMWORK_TIE_LABELS[tt]}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <CalculatorInput
+                          label="Kötőelem igény (db / m²)"
+                          step="0.5"
+                          min="0"
+                          value={fwTiesPerM2}
+                          onChange={(v) => setFwTiesPerM2(v.toString())}
+                          placeholder="pl. 2.5"
+                        />
+                        <CalculatorInput
+                          label="Vágási veszteség / ráhagyás (%)"
+                          step="1"
+                          min="0"
+                          max="50"
+                          value={fwWaste}
+                          onChange={(v) => setFwWaste(v.toString())}
+                          placeholder="pl. 5"
+                        />
+                        <CalculatorInput
+                          label="Újrafelhasználási ütemek (db)"
+                          step="1"
+                          min="1"
+                          value={fwReuseCycles}
+                          onChange={(v) => setFwReuseCycles(v.toString())}
+                          placeholder="1"
+                          helpText="Több ütem esetén az újrafelhasználható zsaluelemek szétoszthatók"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Felhasználói árbevitel a zsaluzáshoz */}
+                    <div className="pt-4 border-t border-gray-200 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-gray-900">Költség- és Árbevitel (Aktuális kalkulációhoz)</h4>
+                          <p className="text-[11px] text-gray-500">
+                            Add meg az anyagárakat, munkadíjat, szállítást és egyéb költségeket. Az árak nem kerülnek mentésre.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFwPrices({
+                              sheathingPricePerM2: '',
+                              lumberPricePerM3: '',
+                              propPricePerPiece: '',
+                              tiePricePerPiece: '',
+                              laborNet: '',
+                              shippingNet: '',
+                              otherNet: '',
+                              vatRatePercent: '27',
+                            })
+                          }
+                          className="text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Árak törlése
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput
+                          label="Zsaluhéj / zsalutábla ár (Ft/m²)"
+                          step="1"
+                          min="0"
+                          value={fwPrices.sheathingPricePerM2}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, sheathingPricePerM2: val.toString() }))}
+                          placeholder="pl. 4500"
+                        />
+                        <CalculatorInput
+                          label="Zsaluzó faanyag ár (Ft/m³)"
+                          step="1"
+                          min="0"
+                          value={fwPrices.lumberPricePerM3}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, lumberPricePerM3: val.toString() }))}
+                          placeholder="pl. 185000"
+                        />
+                        <CalculatorInput
+                          label="Támasz / dúc ár vagy bérlet (Ft/db)"
+                          step="1"
+                          min="0"
+                          value={fwPrices.propPricePerPiece}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, propPricePerPiece: val.toString() }))}
+                          placeholder="pl. 1200"
+                        />
+                        <CalculatorInput
+                          label="Kötőelem ár (Ft/db)"
+                          step="1"
+                          min="0"
+                          value={fwPrices.tiePricePerPiece}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, tiePricePerPiece: val.toString() }))}
+                          placeholder="pl. 350"
+                        />
+                        <CalculatorInput
+                          label="Munkadíj (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={fwPrices.laborNet}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, laborNet: val.toString() }))}
+                          placeholder="pl. 80000"
+                        />
+                        <CalculatorInput
+                          label="Szállítási költség (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={fwPrices.shippingNet}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, shippingNet: val.toString() }))}
+                          placeholder="pl. 25000"
+                        />
+                        <CalculatorInput
+                          label="Egyéb költségek (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={fwPrices.otherNet}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, otherNet: val.toString() }))}
+                          placeholder="pl. 10000"
+                        />
+                        <CalculatorInput
+                          label="ÁFA kulcs (%)"
+                          step="1"
+                          min="0"
+                          max="50"
+                          value={fwPrices.vatRatePercent}
+                          onChange={(val) => setFwPrices((p) => ({ ...p, vatRatePercent: val.toString() }))}
+                          placeholder="27"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ---------------------------------------------------------------- */}
+                {/* 14. BETONACÉL- ÉS VASALÁSKALKULÁTOR TAB (2. ÜTEM) */}
+                {/* ---------------------------------------------------------------- */}
+                {activeTab === 'rebar' && (
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                          <Layers size={20} />
+                        </div>
+                        <div>
+                          <h2 className="text-lg font-bold text-gray-900">Betonacél- és Vasaláskalkulátor</h2>
+                          <p className="text-xs text-gray-500">EN 10080 alapú mennyiségkimutatás, átlapolás, hajlítás és tömegbecslés</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Vasalási Munkatípus</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {(Object.keys(REBAR_WORK_TYPE_LABELS) as RebarWorkType[]).map((wt) => (
+                          <button
+                            key={wt}
+                            type="button"
+                            onClick={() => setRbWorkType(wt)}
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-left ${
+                              rbWorkType === wt
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                            }`}
+                          >
+                            {REBAR_WORK_TYPE_LABELS[wt]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Dinamikus geometriai és vasalási bemenetek */}
+                    {rbWorkType === 'additional' ? (
+                      <div className="space-y-3 pt-2 border-t border-gray-100">
+                        <div className="flex items-center justify-between">
+                          <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Kiegészítő vasalási tételek</h3>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setRbAdditionalItems((prev) => [
+                                ...prev,
+                                { id: String(Date.now()), label: `Tétel ${prev.length + 1}`, diameterMm: 10, count: 4, lengthM: 1.5, extraHookOrLapM: 0 },
+                              ])
+                            }
+                            className="text-xs font-bold bg-primary text-white px-3 py-1.5 rounded-lg hover:opacity-90 cursor-pointer"
+                          >
+                            + Új sor hozzáadása
+                          </button>
+                        </div>
+                        <div className="space-y-3">
+                          {rbAdditionalItems.map((item, idx) => (
+                            <div key={item.id} className="p-3 bg-gray-50 border border-gray-200 rounded-xl space-y-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <input
+                                  type="text"
+                                  value={item.label}
+                                  onChange={(e) =>
+                                    setRbAdditionalItems((prev) =>
+                                      prev.map((row) => (row.id === item.id ? { ...row, label: e.target.value } : row))
+                                    )
+                                  }
+                                  placeholder={`Tétel #${idx + 1} megnevezése`}
+                                  className="flex-1 bg-white border border-gray-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-gray-900"
+                                />
+                                {rbAdditionalItems.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setRbAdditionalItems((prev) => prev.filter((row) => row.id !== item.id))}
+                                    className="text-xs text-red-600 font-bold px-2 py-1 hover:bg-red-50 rounded"
+                                  >
+                                    Törlés
+                                  </button>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Átmérő (mm)</label>
+                                  <select
+                                    value={item.diameterMm}
+                                    onChange={(e) =>
+                                      setRbAdditionalItems((prev) =>
+                                        prev.map((row) => (row.id === item.id ? { ...row, diameterMm: Number(e.target.value) } : row))
+                                      )
+                                    }
+                                    className="w-full bg-white border border-gray-200 rounded-lg p-2 text-xs font-bold"
+                                  >
+                                    {REBAR_DIAMETERS_MM.map((d) => (
+                                      <option key={d} value={d}>Ø{d} mm</option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <CalculatorInput
+                                  label="Darabszám (db)"
+                                  step="1"
+                                  min="1"
+                                  value={item.count}
+                                  onChange={(v) =>
+                                    setRbAdditionalItems((prev) =>
+                                      prev.map((row) => (row.id === item.id ? { ...row, count: Number(v) || 0 } : row))
+                                    )
+                                  }
+                                />
+                                <CalculatorInput
+                                  label="Szálhossz (m)"
+                                  step="0.1"
+                                  min="0.1"
+                                  value={item.lengthM}
+                                  onChange={(v) =>
+                                    setRbAdditionalItems((prev) =>
+                                      prev.map((row) => (row.id === item.id ? { ...row, lengthM: Number(v) || 0 } : row))
+                                    )
+                                  }
+                                />
+                                <CalculatorInput
+                                  label="Kampó / toldás (m/db)"
+                                  step="0.05"
+                                  min="0"
+                                  value={item.extraHookOrLapM}
+                                  onChange={(v) =>
+                                    setRbAdditionalItems((prev) =>
+                                      prev.map((row) => (row.id === item.id ? { ...row, extraHookOrLapM: Number(v) || 0 } : row))
+                                    )
+                                  }
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="space-y-4 pt-2 border-t border-gray-100">
+                        <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Geometriai &amp; Vasalási adatok</h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          {(rbWorkType === 'longitudinal' || rbWorkType === 'stirrup' || rbWorkType === 'two_way_slab') && (
+                            <div>
+                              <label className="block text-xs font-bold text-gray-700 mb-1">Szerkezet típusa</label>
+                              <select
+                                value={rbStructureType}
+                                onChange={(e) => setRbStructureType(e.target.value as RebarStructureType)}
+                                className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                              >
+                                {(Object.keys(REBAR_STRUCTURE_LABELS) as RebarStructureType[]).map((st) => (
+                                  <option key={st} value={st}>{REBAR_STRUCTURE_LABELS[st]}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">
+                              {rbWorkType === 'mesh' ? 'Huzalátmérő (mm)' : rbWorkType === 'two_way_slab' ? 'X-irányú átmérő (mm)' : 'Betonacél átmérője (mm)'}
+                            </label>
+                            <select
+                              value={rbDiameter}
+                              onChange={(e) => setRbDiameter(Number(e.target.value))}
+                              className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                            >
+                              {REBAR_DIAMETERS_MM.map((d) => (
+                                <option key={d} value={d}>Ø{d} mm</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {rbWorkType === 'straight' && (
+                            <>
+                              <CalculatorInput label="Szálak száma (db)" step="1" min="1" value={rbBarCount} onChange={(v) => setRbBarCount(v.toString())} />
+                              <CalculatorInput label="Egy szál hossza (m)" step="0.1" min="0.1" value={rbSingleLen} onChange={(v) => setRbSingleLen(v.toString())} />
+                            </>
+                          )}
+
+                          {rbWorkType === 'longitudinal' && (
+                            <>
+                              <CalculatorInput label="Szerkezeti hossz (m)" step="0.1" min="0.1" value={rbLength} onChange={(v) => setRbLength(v.toString())} />
+                              <CalculatorInput label="Szálak száma (db)" step="1" min="1" value={rbBarCount} onChange={(v) => setRbBarCount(v.toString())} />
+                              <CalculatorInput label="Betonfedés (mm)" step="5" min="0" value={rbCover} onChange={(v) => setRbCover(v.toString())} helpText="Mindkét végen levonva" />
+                            </>
+                          )}
+
+                          {rbWorkType === 'stirrup' && (
+                            <>
+                              <CalculatorInput label="Szerkezeti hossz (m)" step="0.1" min="0.1" value={rbLength} onChange={(v) => setRbLength(v.toString())} />
+                              <CalculatorInput label="Kengyelkiosztás (cm)" step="1" min="1" value={rbSpacing} onChange={(v) => setRbSpacing(v.toString())} />
+                              <CalculatorInput label="Keresztmetszet szélessége (cm)" step="1" min="1" value={rbStirrupW} onChange={(v) => setRbStirrupW(v.toString())} />
+                              <CalculatorInput label="Keresztmetszet magassága (cm)" step="1" min="1" value={rbStirrupH} onChange={(v) => setRbStirrupH(v.toString())} />
+                              <CalculatorInput label="Betonfedés (mm)" step="5" min="0" value={rbCover} onChange={(v) => setRbCover(v.toString())} />
+                              <CalculatorInput label="Kampóhossz (cm / kampó, 2 db)" step="1" min="0" value={rbHookCm} onChange={(v) => setRbHookCm(v.toString())} helpText="Kengyelenként 2 db kampó adódik hozzá" />
+                            </>
+                          )}
+
+                          {rbWorkType === 'mesh' && (
+                            <>
+                              <CalculatorInput label="Terület hossza (m)" step="0.1" min="0.1" value={rbLength} onChange={(v) => setRbLength(v.toString())} />
+                              <CalculatorInput label="Terület szélessége (m)" step="0.1" min="0.1" value={rbWidth} onChange={(v) => setRbWidth(v.toString())} />
+                              <CalculatorInput label="Hálótábla hossza (m)" step="0.05" min="0.5" value={rbMeshLen} onChange={(v) => setRbMeshLen(v.toString())} />
+                              <CalculatorInput label="Hálótábla szélessége (m)" step="0.05" min="0.5" value={rbMeshWid} onChange={(v) => setRbMeshWid(v.toString())} />
+                              <CalculatorInput label="Hosszirányú kiosztás (cm)" step="5" min="5" value={rbSpacing} onChange={(v) => setRbSpacing(v.toString())} />
+                              <CalculatorInput label="Keresztirányú kiosztás (cm)" step="5" min="5" value={rbSecSpacing} onChange={(v) => setRbSecSpacing(v.toString())} />
+                              <CalculatorInput label="Háló átlapolás (cm)" step="5" min="0" value={rbMeshOverlap} onChange={(v) => setRbMeshOverlap(v.toString())} />
+                              <CalculatorInput label="Rétegek száma (db)" step="1" min="1" value={rbLayers} onChange={(v) => setRbLayers(v.toString())} />
+                            </>
+                          )}
+
+                          {rbWorkType === 'two_way_slab' && (
+                            <>
+                              <CalculatorInput label="Lemez hossza (m)" step="0.1" min="0.1" value={rbLength} onChange={(v) => setRbLength(v.toString())} />
+                              <CalculatorInput label="Lemez szélessége (m)" step="0.1" min="0.1" value={rbWidth} onChange={(v) => setRbWidth(v.toString())} />
+                              <div>
+                                <label className="block text-xs font-bold text-gray-700 mb-1">Y-irányú átmérő (mm)</label>
+                                <select
+                                  value={rbSecDiameter}
+                                  onChange={(e) => setRbSecDiameter(Number(e.target.value))}
+                                  className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-accent"
+                                >
+                                  {REBAR_DIAMETERS_MM.map((d) => (
+                                    <option key={d} value={d}>Ø{d} mm</option>
+                                  ))}
+                                </select>
+                              </div>
+                              <CalculatorInput label="X-irányú kiosztás (cm)" step="1" min="1" value={rbSpacing} onChange={(v) => setRbSpacing(v.toString())} />
+                              <CalculatorInput label="Y-irányú kiosztás (cm)" step="1" min="1" value={rbSecSpacing} onChange={(v) => setRbSecSpacing(v.toString())} />
+                              <CalculatorInput label="Rétegek száma (1=alsó, 2=alsó+felső)" step="1" min="1" max="2" value={rbLayers} onChange={(v) => setRbLayers(v.toString())} />
+                              <CalculatorInput label="Betonfedés (mm)" step="5" min="0" value={rbCover} onChange={(v) => setRbCover(v.toString())} />
+                            </>
+                          )}
+
+                          {(rbWorkType === 'straight' || rbWorkType === 'longitudinal' || rbWorkType === 'two_way_slab') && (
+                            <>
+                              <CalculatorInput label="Átlapolási hossz (m / toldás)" step="0.05" min="0" value={rbLapLen} onChange={(v) => setRbLapLen(v.toString())} />
+                              <CalculatorInput label="Toldások száma (db / szál)" step="1" min="0" value={rbLapsPerBar} onChange={(v) => setRbLapsPerBar(v.toString())} />
+                              <CalculatorInput label="Hajlítás / kampó többlet (cm / szál)" step="1" min="0" value={rbHookCm} onChange={(v) => setRbHookCm(v.toString())} />
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Közös veszteség és beszerzési szálhossz */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-gray-100">
+                      <CalculatorInput label="Vágási veszteség (%)" step="1" min="0" max="50" value={rbWaste} onChange={(v) => setRbWaste(v.toString())} />
+                      {rbWorkType !== 'mesh' && (
+                        <CalculatorInput label="Beszerzési szálhossz (m)" step="1" min="1" value={rbStockLen} onChange={(v) => setRbStockLen(v.toString())} placeholder="pl. 6 vagy 12" />
+                      )}
+                    </div>
+
+                    {/* Felhasználói árbevitel (memóriában) */}
+                    <div className="pt-4 border-t border-gray-200 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-gray-900">Költség- és Árbevitel (Aktuális kalkulációhoz)</h4>
+                          <p className="text-[11px] text-gray-500">
+                            Add meg a betonacél / háló egységárát és a kapcsolódó költségeket. Az árak nem kerülnek mentésre.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRbPrices({
+                              steelPricePerKg: '',
+                              laborNet: '',
+                              shippingNet: '',
+                              otherNet: '',
+                              vatRatePercent: '27',
+                            })
+                          }
+                          className="text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Árak törlése
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput
+                          label="Betonacél / háló egységár (Ft/kg)"
+                          step="1"
+                          min="0"
+                          value={rbPrices.steelPricePerKg}
+                          onChange={(val) => setRbPrices((p) => ({ ...p, steelPricePerKg: val.toString() }))}
+                          placeholder="pl. 480"
+                        />
+                        <CalculatorInput
+                          label="Munkadíj (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={rbPrices.laborNet}
+                          onChange={(val) => setRbPrices((p) => ({ ...p, laborNet: val.toString() }))}
+                          placeholder="pl. 60000"
+                        />
+                        <CalculatorInput
+                          label="Szállítási költség (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={rbPrices.shippingNet}
+                          onChange={(val) => setRbPrices((p) => ({ ...p, shippingNet: val.toString() }))}
+                          placeholder="pl. 20000"
+                        />
+                        <CalculatorInput
+                          label="Egyéb költségek (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={rbPrices.otherNet}
+                          onChange={(val) => setRbPrices((p) => ({ ...p, otherNet: val.toString() }))}
+                          placeholder="pl. 8000"
+                        />
+                        <CalculatorInput
+                          label="ÁFA kulcs (%)"
+                          step="1"
+                          min="0"
+                          max="50"
+                          value={rbPrices.vatRatePercent}
+                          onChange={(val) => setRbPrices((p) => ({ ...p, vatRatePercent: val.toString() }))}
+                          placeholder="27"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ---------------------------------------------------------------- */}
+                {/* 15. VAKOLÁSI KALKULÁTOR TAB (3. ÜTEM) */}
+                {/* ---------------------------------------------------------------- */}
+                {activeTab === 'plaster' && (
+                  <div className="space-y-6">
+                    <div className="flex items-center justify-between border-b border-gray-100 pb-4">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                          <Paintbrush size={20} />
+                        </div>
+                        <div>
+                          <h2 className="text-lg font-bold text-gray-900">Vakolási Kalkulátor</h2>
+                          <p className="text-xs text-gray-500">Gyártói fogyasztás alapú vakolat-, alapozó-, háló- és profilszükséglet</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-3">
+                      <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider">Vakolási Munkatípus</label>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        {(Object.keys(PLASTER_WORK_TYPE_LABELS) as PlasterWorkType[]).map((wt) => (
+                          <button
+                            key={wt}
+                            type="button"
+                            onClick={() => {
+                              setPlWorkType(wt);
+                              if (wt === 'thin_coat') setPlPackUnit('vödör');
+                              else setPlPackUnit('zsák');
+                            }}
+                            className={`py-2 px-2.5 rounded-xl text-xs font-bold transition-all border text-left ${
+                              plWorkType === wt
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                            }`}
+                          >
+                            {PLASTER_WORK_TYPE_LABELS[wt]}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Falgeometria és nyílások */}
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Falfelület &amp; Nyílások</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <CalculatorInput label="Falhossz (m)" step="0.1" min="0.1" value={plWallLength} onChange={(v) => setPlWallLength(v.toString())} />
+                        <CalculatorInput label="Fal magassága (m)" step="0.1" min="0.1" value={plWallHeight} onChange={(v) => setPlWallHeight(v.toString())} />
+                        <CalculatorInput label="Nyílások száma (db)" step="1" min="0" value={plOpeningsCount} onChange={(v) => setPlOpeningsCount(v.toString())} />
+                        {(parseNumberValue(plOpeningsCount) ?? 0) > 0 && (
+                          <>
+                            <CalculatorInput label="Nyílás szélessége (m)" step="0.1" min="0" value={plOpeningWidth} onChange={(v) => setPlOpeningWidth(v.toString())} />
+                            <CalculatorInput label="Nyílás magassága (m)" step="0.1" min="0" value={plOpeningHeight} onChange={(v) => setPlOpeningHeight(v.toString())} />
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Vakolat rétegrend és gyártói adatlap */}
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Termékadatok (Gyártói adatlap szerint)</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput label="Vakolat vastagsága (mm)" step="1" min="1" value={plThickness} onChange={(v) => setPlThickness(v.toString())} />
+                        <CalculatorInput label="Rétegek száma (db)" step="1" min="1" value={plLayers} onChange={(v) => setPlLayers(v.toString())} />
+                        <CalculatorInput
+                          label="Fajlagos fogyasztás (kg/m²/mm)"
+                          step="0.05"
+                          min="0"
+                          value={plConsumption}
+                          onChange={(v) => setPlConsumption(v.toString())}
+                          placeholder="pl. 1.4 (gyártói adatlap)"
+                          helpText="Kötelező gyártói adat — nincs előre beégetett érték"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <CalculatorInput label="Kiszerelés (kg)" step="1" min="1" value={plPackSize} onChange={(v) => setPlPackSize(v.toString())} />
+                          <div>
+                            <label className="block text-xs font-bold text-gray-700 mb-1">Egység</label>
+                            <select
+                              value={plPackUnit}
+                              onChange={(e) => setPlPackUnit(e.target.value as 'zsák' | 'vödör')}
+                              className="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-900"
+                            >
+                              <option value="zsák">zsák</option>
+                              <option value="vödör">vödör</option>
+                            </select>
+                          </div>
+                        </div>
+                        <CalculatorInput label="Anyagveszteség (%)" step="1" min="0" max="50" value={plWaste} onChange={(v) => setPlWaste(v.toString())} />
+                      </div>
+                    </div>
+
+                    {/* Kiegészítő rétegek és profilok */}
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Alapozó, Háló &amp; Profilok (opcionális)</h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput label="Alapozó fogyasztása (liter/m²)" step="0.05" min="0" value={plPrimer} onChange={(v) => setPlPrimer(v.toString())} placeholder="0 = nem kell" />
+                        <CalculatorInput label="Tapadóhíd fogyasztása (kg/m²)" step="0.05" min="0" value={plBonding} onChange={(v) => setPlBonding(v.toString())} placeholder="0 = nem kell" />
+                        <CalculatorInput label="Él- és sarokvédő (fm)" step="0.5" min="0" value={plCornerBead} onChange={(v) => setPlCornerBead(v.toString())} />
+                        <CalculatorInput label="Vezetősínek (fm)" step="0.5" min="0" value={plGuideRail} onChange={(v) => setPlGuideRail(v.toString())} />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-4 pt-1">
+                        <label className="inline-flex items-center gap-2 text-xs font-bold text-gray-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={plUseMesh}
+                            onChange={(e) => setPlUseMesh(e.target.checked)}
+                            className="rounded border-gray-300 text-primary focus:ring-accent"
+                          />
+                          <span>Üvegszövet háló szükséges</span>
+                        </label>
+                        {plUseMesh && (
+                          <div className="w-44">
+                            <CalculatorInput label="Háló átlapolás (%)" step="1" min="0" value={plMeshOverlap} onChange={(v) => setPlMeshOverlap(v.toString())} />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Felhasználói árbevitel */}
+                    <div className="pt-4 border-t border-gray-200 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-sm font-bold text-gray-900">Költség- és Árbevitel (Aktuális kalkulációhoz)</h4>
+                          <p className="text-[11px] text-gray-500">
+                            Add meg az anyagárakat és munkadíjat. Az árak nem kerülnek mentésre.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlPrices({
+                              plasterPackPrice: '',
+                              primerPricePerUnit: '',
+                              bondingBridgePricePerKg: '',
+                              meshPricePerM2: '',
+                              cornerBeadPricePerFm: '',
+                              guideRailPricePerFm: '',
+                              laborNet: '',
+                              shippingNet: '',
+                              otherNet: '',
+                              vatRatePercent: '27',
+                            })
+                          }
+                          className="text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                        >
+                          Árak törlése
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput
+                          label={`Vakolat egységár (Ft/${plPackUnit})`}
+                          step="1"
+                          min="0"
+                          value={plPrices.plasterPackPrice}
+                          onChange={(val) => setPlPrices((p) => ({ ...p, plasterPackPrice: val.toString() }))}
+                          placeholder="pl. 2400"
+                        />
+                        {(parseNumberValue(plPrimer) ?? 0) > 0 && (
+                          <CalculatorInput
+                            label="Alapozó egységár (Ft/liter)"
+                            step="1"
+                            min="0"
+                            value={plPrices.primerPricePerUnit}
+                            onChange={(val) => setPlPrices((p) => ({ ...p, primerPricePerUnit: val.toString() }))}
+                            placeholder="pl. 1800"
+                          />
+                        )}
+                        {(parseNumberValue(plBonding) ?? 0) > 0 && (
+                          <CalculatorInput
+                            label="Tapadóhíd egységár (Ft/kg)"
+                            step="1"
+                            min="0"
+                            value={plPrices.bondingBridgePricePerKg}
+                            onChange={(val) => setPlPrices((p) => ({ ...p, bondingBridgePricePerKg: val.toString() }))}
+                            placeholder="pl. 900"
+                          />
+                        )}
+                        {plUseMesh && (
+                          <CalculatorInput
+                            label="Üvegszövet háló ár (Ft/m²)"
+                            step="1"
+                            min="0"
+                            value={plPrices.meshPricePerM2}
+                            onChange={(val) => setPlPrices((p) => ({ ...p, meshPricePerM2: val.toString() }))}
+                            placeholder="pl. 450"
+                          />
+                        )}
+                        {(parseNumberValue(plCornerBead) ?? 0) > 0 && (
+                          <CalculatorInput
+                            label="Él- és sarokvédő ár (Ft/fm)"
+                            step="1"
+                            min="0"
+                            value={plPrices.cornerBeadPricePerFm}
+                            onChange={(val) => setPlPrices((p) => ({ ...p, cornerBeadPricePerFm: val.toString() }))}
+                            placeholder="pl. 300"
+                          />
+                        )}
+                        {(parseNumberValue(plGuideRail) ?? 0) > 0 && (
+                          <CalculatorInput
+                            label="Vezetősín ár (Ft/fm)"
+                            step="1"
+                            min="0"
+                            value={plPrices.guideRailPricePerFm}
+                            onChange={(val) => setPlPrices((p) => ({ ...p, guideRailPricePerFm: val.toString() }))}
+                            placeholder="pl. 350"
+                          />
+                        )}
+                        <CalculatorInput
+                          label="Munkadíj (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={plPrices.laborNet}
+                          onChange={(val) => setPlPrices((p) => ({ ...p, laborNet: val.toString() }))}
+                          placeholder="pl. 90000"
+                        />
+                        <CalculatorInput
+                          label="Szállítási költség (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={plPrices.shippingNet}
+                          onChange={(val) => setPlPrices((p) => ({ ...p, shippingNet: val.toString() }))}
+                          placeholder="pl. 15000"
+                        />
+                        <CalculatorInput
+                          label="Egyéb költségek (Ft, nettó, opcionális)"
+                          step="100"
+                          min="0"
+                          value={plPrices.otherNet}
+                          onChange={(val) => setPlPrices((p) => ({ ...p, otherNet: val.toString() }))}
+                          placeholder="pl. 5000"
+                        />
+                        <CalculatorInput
+                          label="ÁFA kulcs (%)"
+                          step="1"
+                          min="0"
+                          max="50"
+                          value={plPrices.vatRatePercent}
+                          onChange={(val) => setPlPrices((p) => ({ ...p, vatRatePercent: val.toString() }))}
+                          placeholder="27"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* 💰 USER IN-MEMORY PRICE INPUTS (CURRENT CALCULATION ONLY) */}
+                {activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && (
+                <div className="mt-6 pt-6 border-t border-gray-200 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-gray-900">Költség- és Árbevitel (Aktuális kalkulációhoz)</h4>
+                      <p className="text-[11px] text-gray-500">
+                        Add meg az aktuális anyagárakat és költségeket. Az árak nem kerülnek mentésre.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setUserPrices({ vatRatePercent: '27' })}
+                      className="text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                    >
+                      Árak törlése
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {(TAB_PRICE_FIELDS[activeTab] || []).map((pf) => (
+                      <CalculatorInput
+                        key={pf.key}
+                        label={`${pf.label} (${pf.unit})`}
+                        step="1"
+                        min="0"
+                        value={userPrices[pf.key] ?? ''}
+                        onChange={(val) =>
+                          setUserPrices((prev) => ({ ...prev, [pf.key]: val.toString() }))
+                        }
+                        placeholder={pf.placeholder}
+                      />
+                    ))}
+
+                    <CalculatorInput
+                      label="Munkadíj szorzó (opcionális)"
+                      step="0.05"
+                      min="1"
+                      value={userPrices.laborCostMultiplier ?? ''}
+                      onChange={(val) =>
+                        setUserPrices((prev) => ({ ...prev, laborCostMultiplier: val.toString() }))
+                      }
+                      placeholder="1.00 = csak anyag, pl. 1.25"
+                      helpText="Üresen hagyva 0 Ft munkadíjjal számol"
+                    />
+
+                    <CalculatorInput
+                      label="ÁFA kulcs (%)"
+                      step="1"
+                      min="0"
+                      max="50"
+                      value={userPrices.vatRatePercent ?? '27'}
+                      onChange={(val) =>
+                        setUserPrices((prev) => ({ ...prev, vatRatePercent: val.toString() }))
+                      }
+                      placeholder="27"
+                    />
+                  </div>
+                </div>
+                )}
+
               </div>
 
               {/* RIGHT COLUMN: REAL-TIME CALCULATION RESULTS (5 Cols) */}
@@ -4280,44 +5660,394 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
                 ))}
 
+                {/* 13. FORMWORK RESULTS */}
+                {activeTab === 'formwork' && (!formworkCalc.isReady ? (
+                  <div className="flex flex-col items-center justify-center text-center py-10 px-4 space-y-3 bg-white/5 border border-white/10 rounded-2xl">
+                    <Info size={32} className="text-accent opacity-80" />
+                    <h4 className="text-sm font-bold text-white">Add meg a zsaluzási adatokat</h4>
+                    <p className="text-xs text-gray-300 max-w-xs">
+                      {formworkCalc.validationError || 'Töltsd ki a geometriai és kiosztási mezőket a zsaluzási anyagkimutatáshoz.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-1">
+                      <span className="text-xs text-gray-400 font-medium">Nettó Zsaluzandó Felület ({FORMWORK_WORK_TYPE_LABELS[fwWorkType]})</span>
+                      <div className="text-3xl font-black text-accent">{formworkCalc.netAreaM2} m²</div>
+                      <p className="text-[11px] text-gray-300">
+                        Zsaluhéj vágási veszteséggel (+{formworkCalc.wastePercent}%): {formworkCalc.grossSheathingAreaM2} m² | 1 ütem: {formworkCalc.panelsPerCycle} db tábla
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Faanyag ({fwLumberSection} cm)</span>
+                        <div className="text-base font-bold text-white">{formworkCalc.lumberVolumeM3} m³</div>
+                        <span className="text-[10px] text-gray-400">({formworkCalc.lumberGrossFm} fm, +{formworkCalc.lumberWasteFm} fm ráhagyás)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Merevítők</span>
+                        <div className="text-base font-bold text-accent">{formworkCalc.bracingCount} db</div>
+                        <span className="text-[10px] text-gray-400">({formworkCalc.bracingLengthFm} fm)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Támaszok / Dúcok</span>
+                        <div className="text-base font-bold text-white">{formworkCalc.propCount} db</div>
+                        <span className="text-[10px] text-gray-400">({fwPropSpacing} m kiosztás)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Kötőelemek</span>
+                        <div className="text-base font-bold text-accent">{formworkCalc.tieCount} db</div>
+                        <span className="text-[10px] text-gray-400">({fwTiesPerM2} db/m²)</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                      <strong>Szakmai megjegyzés:</strong> Mennyiségi becslés a megadott adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet.
+                    </div>
+                  </div>
+                ))}
+
                 {/* 💰 DYNAMIC COST ESTIMATION BOX */}
-                {isCurrentCalcReady && (
+                {isCurrentCalcReady && activeTab === 'formwork' && (
+                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                        💰 Becsült Zsaluzási Költségösszesítő
+                      </span>
+                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                        {formworkCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
+                      </span>
+                    </div>
+
+                    {!formworkCosts.hasRequiredPrices ? (
+                      <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div className="font-bold text-amber-300">
+                          A végösszeg számításához add meg a szükséges egységárakat:
+                        </div>
+                        <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
+                          {formworkCosts.missingPriceLabels.map((lbl) => (
+                            <li key={lbl}>{lbl}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Anyagköltség:</div>
+                            <div className="text-sm font-extrabold text-white">{formworkCosts.materialNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Munkadíj:</div>
+                            <div className="text-sm font-extrabold text-gray-200">{formworkCosts.laborNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
+                            <div className="text-sm font-extrabold text-amber-300">{formworkCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                        </div>
+
+                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
+                            <div className="text-xs text-gray-400 font-mono">({formworkCosts.vatRatePercent}% ÁFA-val)</div>
+                          </div>
+                          <div className="text-xl font-black text-amber-300">
+                            {formworkCosts.totalGross.toLocaleString('hu-HU')} Ft
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 14. REBAR RESULTS */}
+                {activeTab === 'rebar' && (!rebarCalc.isReady ? (
+                  <div className="flex flex-col items-center justify-center text-center py-10 px-4 space-y-3 bg-white/5 border border-white/10 rounded-2xl">
+                    <Info size={32} className="text-accent opacity-80" />
+                    <h4 className="text-sm font-bold text-white">Add meg a vasalási adatokat</h4>
+                    <p className="text-xs text-gray-300 max-w-xs">
+                      {rebarCalc.validationError || 'Töltsd ki a geometriai és vasalási mezőket a betonacél-mennyiséghez.'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-1">
+                      <span className="text-xs text-gray-400 font-medium">Összes Betonacél Tömeg ({REBAR_WORK_TYPE_LABELS[rbWorkType]})</span>
+                      <div className="text-3xl font-black text-accent">{rebarCalc.totalWeightKg} kg</div>
+                      <p className="text-[11px] text-gray-300">
+                        {rebarCalc.totalWeightTons} tonna | Összes hossz: {rebarCalc.grossLengthFm} fm ({rebarCalc.totalPieces} db)
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Nettó hossz</span>
+                        <div className="text-base font-bold text-white">{rebarCalc.netLengthFm} fm</div>
+                        <span className="text-[10px] text-gray-400">({rebarCalc.netWeightKg} kg)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Átlapolás + Kampó</span>
+                        <div className="text-base font-bold text-accent">+{Math.round((rebarCalc.overlapSurplusFm + rebarCalc.bendSurplusFm) * 100) / 100} fm</div>
+                        <span className="text-[10px] text-gray-400">(+{rebarCalc.overlapWeightKg} kg)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Vágási veszteség ({rbWaste}%)</span>
+                        <div className="text-base font-bold text-white">+{rebarCalc.wasteLengthFm} fm</div>
+                        <span className="text-[10px] text-gray-400">(+{rebarCalc.wasteWeightKg} kg)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Beszerzés</span>
+                        <div className="text-sm font-bold text-accent">{rebarCalc.stockBarsToOrder} db</div>
+                        <span className="text-[10px] text-gray-400">{rbWorkType === 'mesh' ? 'hálótábla' : `${rbStockLen} m szál`}</span>
+                      </div>
+                    </div>
+
+                    {rebarCalc.diameterBreakdown.length > 0 && (
+                      <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold text-gray-300 uppercase tracking-wider">Átmérőnkénti kimutatás (EN 10080)</div>
+                        {rebarCalc.diameterBreakdown.map((row) => (
+                          <div key={row.diameterMm} className="flex justify-between text-[11px] text-gray-200 border-t border-white/5 pt-1">
+                            <span>Ø{row.diameterMm} mm ({row.pieces} db)</span>
+                            <span className="font-mono">{row.grossFm} fm — <strong>{row.totalKg} kg</strong></span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                      <strong>Szakmai megjegyzés:</strong> A kalkuláció mennyiségi becslés. Nem helyettesíti a statikai tervet, a vasalási tervet vagy a felelős tervező által meghatározott szerkezeti kialakítást.
+                    </div>
+                  </div>
+                ))}
+
+                {/* 💰 DYNAMIC COST ESTIMATION BOX — REBAR */}
+                {isCurrentCalcReady && activeTab === 'rebar' && (
+                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                        💰 Becsült Vasalási Költségösszesítő
+                      </span>
+                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                        {rebarCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
+                      </span>
+                    </div>
+
+                    {!rebarCosts.hasRequiredPrices ? (
+                      <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div className="font-bold text-amber-300">
+                          A végösszeg számításához add meg a szükséges egységárat:
+                        </div>
+                        <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
+                          {rebarCosts.missingPriceLabels.map((lbl) => (
+                            <li key={lbl}>{lbl}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Anyagköltség:</div>
+                            <div className="text-sm font-extrabold text-white">{rebarCosts.materialNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Munkadíj:</div>
+                            <div className="text-sm font-extrabold text-gray-200">{rebarCosts.laborNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
+                            <div className="text-sm font-extrabold text-amber-300">{rebarCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                        </div>
+
+                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
+                            <div className="text-xs text-gray-400 font-mono">({rebarCosts.vatRatePercent}% ÁFA-val)</div>
+                          </div>
+                          <div className="text-xl font-black text-amber-300">
+                            {rebarCosts.totalGross.toLocaleString('hu-HU')} Ft
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 15. PLASTER RESULTS */}
+                {activeTab === 'plaster' && (!plasterCalc.isReady ? (
+                  <div className="flex flex-col items-center justify-center text-center py-10 px-4 space-y-3 bg-white/5 border border-white/10 rounded-2xl">
+                    <Info size={32} className="text-accent opacity-80" />
+                    <h4 className="text-sm font-bold text-white">Gyártói termékadat vagy bemenet szükséges</h4>
+                    <p className="text-xs text-gray-300 max-w-xs">
+                      {plasterCalc.validationError || 'Add meg a falgeometriát és a termék fajlagos fogyasztását (kg/m²/mm).'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-4 text-xs">
+                    <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-1">
+                      <span className="text-xs text-gray-400 font-medium">Szükséges Vakolóanyag ({PLASTER_WORK_TYPE_LABELS[plWorkType]})</span>
+                      <div className="text-3xl font-black text-accent">{plasterCalc.packsCount} {plasterCalc.packUnit}</div>
+                      <p className="text-[11px] text-gray-300">
+                        Összes tömeg (+{plWaste}%): {plasterCalc.grossPlasterKg} kg | Nettó felület: {plasterCalc.netAreaM2} m² (bruttó {plasterCalc.grossAreaM2} m²)
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Vakolat térfogata</span>
+                        <div className="text-base font-bold text-white">{plasterCalc.plasterVolumeM3} m³</div>
+                        <span className="text-[10px] text-gray-400">(nettó {plasterCalc.netPlasterKg} kg + {plasterCalc.wastePlasterKg} kg veszteség)</span>
+                      </div>
+                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                        <span className="text-gray-400">Nyílások levonása</span>
+                        <div className="text-base font-bold text-accent">-{plasterCalc.openingsAreaM2} m²</div>
+                        <span className="text-[10px] text-gray-400">({plOpeningsCount} db nyílás)</span>
+                      </div>
+                      {plasterCalc.primerLiters > 0 && (
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Mélyalapozó</span>
+                          <div className="text-base font-bold text-white">{plasterCalc.primerLiters} liter</div>
+                        </div>
+                      )}
+                      {plasterCalc.bondingBridgeKg > 0 && (
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Tapadóhíd</span>
+                          <div className="text-base font-bold text-white">{plasterCalc.bondingBridgeKg} kg</div>
+                        </div>
+                      )}
+                      {plasterCalc.meshAreaM2 > 0 && (
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Üvegszövet háló</span>
+                          <div className="text-base font-bold text-accent">{plasterCalc.meshAreaM2} m²</div>
+                        </div>
+                      )}
+                      {(plasterCalc.cornerBeadFm > 0 || plasterCalc.guideRailFm > 0) && (
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Profilok</span>
+                          <div className="text-sm font-bold text-white">Élvédő: {plasterCalc.cornerBeadFm} fm | Sín: {plasterCalc.guideRailFm} fm</div>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                      <strong>Szakmai megjegyzés:</strong> A kalkulátor mennyiségi és költségbecslést ad. Nem helyettesíti a gyártói technológiai előírásokat, a műszaki specifikációt vagy a szakember által meghatározott rétegrendet.
+                    </div>
+                  </div>
+                ))}
+
+                {/* 💰 DYNAMIC COST ESTIMATION BOX — PLASTER */}
+                {isCurrentCalcReady && activeTab === 'plaster' && (
+                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                    <div className="flex items-center justify-between border-b border-white/10 pb-2">
+                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                        💰 Becsült Vakolási Költségösszesítő
+                      </span>
+                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                        {plasterCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
+                      </span>
+                    </div>
+
+                    {!plasterCosts.hasRequiredPrices ? (
+                      <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div className="font-bold text-amber-300">
+                          A végösszeg számításához add meg a szükséges egységárakat:
+                        </div>
+                        <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
+                          {plasterCosts.missingPriceLabels.map((lbl) => (
+                            <li key={lbl}>{lbl}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Anyagköltség:</div>
+                            <div className="text-sm font-extrabold text-white">{plasterCosts.materialNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Munkadíj:</div>
+                            <div className="text-sm font-extrabold text-gray-200">{plasterCosts.laborNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
+                            <div className="text-sm font-extrabold text-amber-300">{plasterCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                        </div>
+
+                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
+                            <div className="text-xs text-gray-400 font-mono">({plasterCosts.vatRatePercent}% ÁFA-val)</div>
+                          </div>
+                          <div className="text-xl font-black text-amber-300">
+                            {plasterCosts.totalGross.toLocaleString('hu-HU')} Ft
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* 💰 DYNAMIC COST ESTIMATION BOX */}
+                {isCurrentCalcReady && activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && (
                   <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                         💰 Becsült Anyag- és Munkadíj Összesítő
                       </span>
                       <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
-                        Admin Árak
+                        {hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
                       </span>
                     </div>
 
-                    <div className={`grid gap-2 text-[11px] ${costEstimate.machineryNet > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
-                      <div className="bg-white/5 p-2.5 rounded-xl">
-                        <div className="text-gray-400">Nettó Anyagköltség:</div>
-                        <div className="text-sm font-extrabold text-white">{costEstimate.materialNet.toLocaleString('hu-HU')} Ft</div>
-                      </div>
-                      {costEstimate.machineryNet > 0 && (
-                        <div className="bg-white/5 p-2.5 rounded-xl">
-                          <div className="text-gray-400">Gépi földmunka:</div>
-                          <div className="text-sm font-extrabold text-amber-300">{costEstimate.machineryNet.toLocaleString('hu-HU')} Ft</div>
+                    {!hasRequiredPrices ? (
+                      <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
+                        <div className="font-bold text-amber-300">
+                          A végösszeg számításához add meg a szükséges egységárakat:
                         </div>
-                      )}
-                      <div className="bg-white/5 p-2.5 rounded-xl">
-                        <div className="text-gray-400">Nettó Munkadíj:</div>
-                        <div className="text-sm font-extrabold text-gray-200">{costEstimate.laborNet.toLocaleString('hu-HU')} Ft</div>
+                        <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
+                          {missingPriceLabels.map((lbl) => (
+                            <li key={lbl}>{lbl}</li>
+                          ))}
+                        </ul>
+                        <p className="text-[11px] text-gray-400">
+                          A mennyiségi számítás és az anyagkiírás árak nélkül is használható.
+                        </p>
                       </div>
-                    </div>
+                    ) : (
+                      <>
+                        <div className={`grid gap-2 text-[11px] ${costEstimate.machineryNet > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Nettó Anyagköltség:</div>
+                            <div className="text-sm font-extrabold text-white">{costEstimate.materialNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                          {costEstimate.machineryNet > 0 && (
+                            <div className="bg-white/5 p-2.5 rounded-xl">
+                              <div className="text-gray-400">Gépi földmunka:</div>
+                              <div className="text-sm font-extrabold text-amber-300">{costEstimate.machineryNet.toLocaleString('hu-HU')} Ft</div>
+                            </div>
+                          )}
+                          <div className="bg-white/5 p-2.5 rounded-xl">
+                            <div className="text-gray-400">Nettó Munkadíj:</div>
+                            <div className="text-sm font-extrabold text-gray-200">{costEstimate.laborNet.toLocaleString('hu-HU')} Ft</div>
+                          </div>
+                        </div>
 
-                    <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
-                      <div>
-                        <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
-                        <div className="text-xs text-gray-400 font-mono">({calcConfig.vatRatePercent}% ÁFA-val)</div>
-                      </div>
-                      <div className="text-xl font-black text-amber-300">
-                        {costEstimate.totalGross.toLocaleString('hu-HU')} Ft
-                      </div>
-                    </div>
+                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                          <div>
+                            <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
+                            <div className="text-xs text-gray-400 font-mono">({calcConfig.vatRatePercent}% ÁFA-val)</div>
+                          </div>
+                          <div className="text-xl font-black text-amber-300">
+                            {costEstimate.totalGross.toLocaleString('hu-HU')} Ft
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -4581,18 +6311,33 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
             </table>
           </div>
 
-          <div className="border border-gray-800 rounded-lg p-4 space-y-1.5">
-            <div className="flex justify-between"><span>Nettó anyagköltség:</span><strong>{activeReport.costBreakdown.materialNet.toLocaleString('hu-HU')} Ft</strong></div>
-            {activeReport.costBreakdown.machineryNet > 0 && (
-              <div className="flex justify-between"><span>Gépi földmunka (nettó):</span><strong>{activeReport.costBreakdown.machineryNet.toLocaleString('hu-HU')} Ft</strong></div>
-            )}
-            <div className="flex justify-between"><span>Nettó munkadíj:</span><strong>{activeReport.costBreakdown.laborNet.toLocaleString('hu-HU')} Ft</strong></div>
-            <div className="flex justify-between"><span>ÁFA ({activeReport.costBreakdown.vatRatePercent}%):</span><strong>{activeReport.costBreakdown.vatAmount.toLocaleString('hu-HU')} Ft</strong></div>
-            <div className="flex justify-between border-t border-gray-400 pt-2 text-sm font-black">
-              <span>VÁRHATÓ BRUTTÓ VÉGÖSSZEG:</span>
-              <span>{activeReport.costBreakdown.totalGross.toLocaleString('hu-HU')} Ft</span>
+          {activeReport.costBreakdown.hasPricing === false ? (
+            <div className="border border-gray-400 rounded-lg p-3 text-gray-700">
+              Egységárak nem lettek megadva ehhez a kalkulációhoz — a kimutatás csak a mennyiségi és beszerzési adatokat tartalmazza.
             </div>
-          </div>
+          ) : (
+            <div className="border border-gray-800 rounded-lg p-4 space-y-1.5">
+              <div className="flex justify-between"><span>Nettó anyagköltség:</span><strong>{activeReport.costBreakdown.materialNet.toLocaleString('hu-HU')} Ft</strong></div>
+              {activeReport.costBreakdown.machineryNet > 0 && (
+                <div className="flex justify-between">
+                  <span>{activeTab === 'formwork' || activeTab === 'rebar' || activeTab === 'plaster' ? 'Szállítás & Egyéb költségek (nettó):' : 'Gépi földmunka (nettó):'}</span>
+                  <strong>{activeReport.costBreakdown.machineryNet.toLocaleString('hu-HU')} Ft</strong>
+                </div>
+              )}
+              <div className="flex justify-between"><span>Nettó munkadíj:</span><strong>{activeReport.costBreakdown.laborNet.toLocaleString('hu-HU')} Ft</strong></div>
+              <div className="flex justify-between"><span>ÁFA ({activeReport.costBreakdown.vatRatePercent}%):</span><strong>{activeReport.costBreakdown.vatAmount.toLocaleString('hu-HU')} Ft</strong></div>
+              <div className="flex justify-between border-t border-gray-400 pt-2 text-sm font-black">
+                <span>VÁRHATÓ BRUTTÓ VÉGÖSSZEG:</span>
+                <span>{activeReport.costBreakdown.totalGross.toLocaleString('hu-HU')} Ft</span>
+              </div>
+            </div>
+          )}
+
+          {activeReport.explanation.note && (
+            <div className="border-t border-gray-300 pt-2 text-[10px] text-gray-600">
+              <strong>Szakmai megjegyzés:</strong> {activeReport.explanation.note}
+            </div>
+          )}
         </div>
       )}
 

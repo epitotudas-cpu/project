@@ -238,4 +238,16 @@ describe('calculatorBreakdown', () => {
       expect(report.explanation.steps.length).toBeGreaterThan(0);
     }
   });
+
+  it('omits unitPrice and subtotal when hasPricing is false without affecting quantities', () => {
+    const report = buildCalculatorReport({
+      ...createBaseInput('concrete'),
+      hasPricing: false,
+    });
+
+    expect(report.costBreakdown.hasPricing).toBe(false);
+    expect(report.materialItems.length).toBeGreaterThan(0);
+    expect(report.materialItems.every((r) => r.unitPrice === undefined && r.subtotal === undefined)).toBe(true);
+    expect(report.procurementItems.every((r) => r.unitPrice === undefined && r.subtotal === undefined)).toBe(true);
+  });
 });

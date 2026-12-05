@@ -1,4 +1,28 @@
 import type { CalculatorConfig } from '../services/calculatorConfigService';
+import {
+  FORMWORK_SHEATHING_LABELS,
+  FORMWORK_TIE_LABELS,
+  FORMWORK_WORK_TYPE_LABELS,
+  type FormworkCostResult,
+  type FormworkInput,
+  type FormworkPricingInput,
+  type FormworkResult,
+} from './formworkCalculator';
+import {
+  REBAR_STRUCTURE_LABELS,
+  REBAR_WORK_TYPE_LABELS,
+  type RebarCostResult,
+  type RebarInput,
+  type RebarPricingInput,
+  type RebarResult,
+} from './rebarCalculator';
+import {
+  PLASTER_WORK_TYPE_LABELS,
+  type PlasterCostResult,
+  type PlasterInput,
+  type PlasterPricingInput,
+  type PlasterResult,
+} from './plasterCalculator';
 
 export type CalculatorTabId =
   | 'concrete'
@@ -40,6 +64,7 @@ export interface WasteSummary {
 }
 
 export interface CostBreakdown {
+  hasPricing?: boolean;
   materialNet: number;
   machineryNet: number;
   laborNet: number;
@@ -67,6 +92,7 @@ export interface CalculatorReportData {
 
 export interface BuildCalculatorReportInput {
   activeTab: CalculatorTabId;
+  hasPricing?: boolean;
   calcConfig: CalculatorConfig;
   costEstimate: {
     materialNet: number;
@@ -240,8 +266,34 @@ export interface BuildCalculatorReportInput {
 }
 
 export function buildCalculatorReport(input: BuildCalculatorReportInput): CalculatorReportData {
-  const { activeTab, calcConfig, costEstimate } = input;
+  const hasPricing = input.hasPricing ?? true;
+  const report = buildCalculatorReportInner(input);
+  if (hasPricing) {
+    return report;
+  }
+  return {
+    ...report,
+    materialItems: report.materialItems.map((row) => ({
+      ...row,
+      unitPrice: undefined,
+      subtotal: undefined,
+    })),
+    procurementItems: report.procurementItems.map((row) => ({
+      ...row,
+      unitPrice: undefined,
+      subtotal: undefined,
+    })),
+    costBreakdown: {
+      ...report.costBreakdown,
+      hasPricing: false,
+    },
+  };
+}
+
+function buildCalculatorReportInner(input: BuildCalculatorReportInput): CalculatorReportData {
+  const { activeTab, calcConfig, costEstimate, hasPricing = true } = input;
   const costBreakdown: CostBreakdown = {
+    hasPricing,
     materialNet: costEstimate.materialNet,
     machineryNet: costEstimate.machineryNet ?? 0,
     laborNet: costEstimate.laborNet,
@@ -778,4 +830,361 @@ export function buildCalculatorReport(input: BuildCalculatorReportInput): Calcul
       };
     }
   }
+}
+
+export function buildFormworkReport(
+  input: FormworkInput,
+  result: FormworkResult,
+  pricing: FormworkPricingInput,
+  costs: FormworkCostResult
+): CalculatorReportData {
+  const hasPricing = costs.hasRequiredPrices;
+  const effectiveSheathing = Math.round((result.grossSheathingAreaM2 / result.reuseCycles) * 100) / 100;
+  const effectiveProps = Math.ceil(result.propCount / result.reuseCycles);
+
+  return {
+    title: `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[input.workType]}`,
+    inputsSummary: [
+      { label: 'Munkatípus', value: FORMWORK_WORK_TYPE_LABELS[input.workType] },
+      { label: 'Hossz × Magasság', value: `${input.lengthM} m × ${input.heightM} m (${input.count} db)` },
+      ...(input.openingsAreaM2 > 0 ? [{ label: 'Nyílások / kihagyások', value: `${input.openingsAreaM2} m²` }] : []),
+      { label: 'Zsaluhéj', value: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)` },
+      { label: 'Zsalutábla méret', value: `${input.panelLengthM} × ${input.panelWidthM} m` },
+      { label: 'Faanyag / kiosztás', value: `${input.lumberSection} cm, merevítés: ${input.bracingSpacingM} m, támasz: ${input.propSpacingM} m` },
+      { label: 'Újrafelhasználás', value: `${result.reuseCycles} ütem` },
+    ],
+    wasteSummary: {
+      netQuantity: result.netAreaM2,
+      wastePercent: result.wastePercent,
+      grossQuantity: result.grossSheathingAreaM2,
+      unit: 'm²',
+    },
+    materialItems: [
+      {
+        name: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)`,
+        quantity: String(result.grossSheathingAreaM2),
+        unit: 'm²',
+        unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.sheathingCostNet : undefined,
+        note: `nettó ${result.netAreaM2} m² + ${result.wasteAreaM2} m² vágási veszteség${result.reuseCycles > 1 ? `, ${result.reuseCycles} ütemre osztva: ${effectiveSheathing} m²` : ''}`,
+      },
+      {
+        name: `Zsaluzó faanyag (${input.lumberSection} cm, merevítés + heveder)`,
+        quantity: String(result.lumberVolumeM3),
+        unit: 'm³',
+        unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.lumberCostNet : undefined,
+        note: `${result.lumberGrossFm} fm (ebből ${result.lumberWasteFm} fm vágási ráhagyás)`,
+      },
+      {
+        name: 'Támaszok / dúcok (kiosztás alapján)',
+        quantity: String(result.propCount),
+        unit: 'db',
+        unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.propCostNet : undefined,
+        note: result.reuseCycles > 1 ? `${result.reuseCycles} ütemre osztva: ${effectiveProps} db` : undefined,
+      },
+      {
+        name: FORMWORK_TIE_LABELS[input.tieType],
+        quantity: String(result.tieCount),
+        unit: 'db',
+        unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.tieCostNet : undefined,
+        note: `${input.tiesPerM2} db/m² alapján`,
+      },
+    ],
+    procurementItems: [
+      {
+        name: 'Zsalutábla / zsaluhéj (1 ütem)',
+        neededText: `${result.netAreaM2} m²`,
+        packSizeText: `${result.panelAreaM2} m²/tábla`,
+        orderCountText: `${result.panelsPerCycle} db tábla`,
+        unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.sheathingCostNet : undefined,
+      },
+      {
+        name: `Faanyag (${input.lumberSection} cm)`,
+        neededText: `${result.lumberNetFm} fm`,
+        packSizeText: `${result.lumberGrossFm} fm (+${result.wastePercent}%)`,
+        orderCountText: `${result.lumberVolumeM3} m³`,
+        unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.lumberCostNet : undefined,
+      },
+      {
+        name: 'Támasz / dúc',
+        neededText: `${result.propCount} db`,
+        packSizeText: '1 db / ütem',
+        orderCountText: `${effectiveProps} db`,
+        unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.propCostNet : undefined,
+      },
+      {
+        name: FORMWORK_TIE_LABELS[input.tieType],
+        neededText: `${result.tieCount} db`,
+        packSizeText: '1 db',
+        orderCountText: `${result.tieCount} db`,
+        unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
+        subtotal: hasPricing ? costs.tieCostNet : undefined,
+      },
+    ],
+    costBreakdown: {
+      hasPricing,
+      materialNet: costs.materialNet,
+      machineryNet: costs.otherTotalNet,
+      laborNet: costs.laborNet,
+      subtotalNet: costs.subtotalNet,
+      vatRatePercent: costs.vatRatePercent,
+      vatAmount: costs.vatAmount,
+      totalGross: costs.totalGross,
+    },
+    explanation: {
+      formula: 'A_nettó × (1 + ráhagyás%), Tábla = ceil(A_nettó / A_tábla), Faanyag V = L_bruttó × A_keresztmetszet',
+      steps: [
+        `Nettó zsaluzandó felület: ${result.netAreaM2} m², vágási veszteség (+${result.wastePercent}%): ${result.wasteAreaM2} m² → ${result.grossSheathingAreaM2} m².`,
+        `Zsalutáblák száma (1 ütemre): ${result.panelsPerCycle} db (${input.panelLengthM} × ${input.panelWidthM} m); merevítők: ${result.bracingCount} db (${result.bracingLengthFm} fm).`,
+        `Összes faanyag: ${result.lumberGrossFm} fm (${result.lumberVolumeM3} m³); támaszok: ${result.propCount} db; kötőelemek: ${result.tieCount} db.`,
+      ],
+      note: 'Mennyiségi becslés a megadott geometriai és kiosztási adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet; a támasz- és merevítés-kiosztást gyártói rendszeradat vagy felelős tervező határozza meg.',
+    },
+  };
+}
+
+export function buildRebarReport(
+  input: RebarInput,
+  result: RebarResult,
+  pricing: RebarPricingInput,
+  costs: RebarCostResult
+): CalculatorReportData {
+  const hasPricing = costs.hasRequiredPrices;
+  const pricePerKg = pricing.steelPricePerKg ?? 0;
+
+  return {
+    title: `Betonacél- és Vasaláskalkulátor — ${REBAR_WORK_TYPE_LABELS[input.workType]}`,
+    inputsSummary: [
+      { label: 'Számítás típusa', value: REBAR_WORK_TYPE_LABELS[input.workType] },
+      ...(input.workType === 'longitudinal' || input.workType === 'stirrup' || input.workType === 'two_way_slab'
+        ? [{ label: 'Szerkezet', value: REBAR_STRUCTURE_LABELS[input.structureType] }]
+        : []),
+      ...(input.workType !== 'straight' && input.workType !== 'additional'
+        ? [{ label: 'Betonfedés', value: `${input.concreteCoverMm} mm` }]
+        : []),
+      { label: 'Vágási veszteség', value: `${input.wastePercent}%` },
+      ...(input.workType !== 'mesh'
+        ? [{ label: 'Beszerzési szálhossz', value: `${input.stockBarLengthM} m` }]
+        : [{ label: 'Hálótábla méret', value: `${input.meshSheetLengthM} × ${input.meshSheetWidthM} m (${input.layers} réteg)` }]),
+    ],
+    wasteSummary: {
+      netQuantity: result.netLengthFm,
+      wastePercent: input.wastePercent,
+      grossQuantity: result.grossLengthFm,
+      unit: 'fm',
+    },
+    materialItems: result.diameterBreakdown.map((row) => ({
+      name: `Betonacél / huzal Ø${row.diameterMm} mm (${row.unitWeightKgPerM} kg/fm)`,
+      quantity: String(row.totalKg),
+      unit: 'kg',
+      unitPrice: hasPricing ? pricePerKg : undefined,
+      subtotal: hasPricing ? Math.round(row.totalKg * pricePerKg) : undefined,
+      note: `${row.pieces} db, ${row.grossFm} fm (nettó ${row.netFm} fm)`,
+    })),
+    procurementItems: [
+      ...(input.workType === 'mesh'
+        ? [
+            {
+              name: `Hegesztett síkháló Ø${input.diameterMm} mm (${input.meshSheetLengthM}×${input.meshSheetWidthM} m)`,
+              neededText: `${result.netLengthFm} fm`,
+              packSizeText: `${input.layers} réteg`,
+              orderCountText: `${result.stockBarsToOrder} db hálótábla`,
+              unitPrice: hasPricing ? pricePerKg : undefined,
+              subtotal: hasPricing ? costs.materialNet : undefined,
+            },
+          ]
+        : result.diameterBreakdown.map((row) => ({
+            name: `Betonacél Ø${row.diameterMm} mm (${input.stockBarLengthM} m szál)`,
+            neededText: `${row.grossFm} fm (${row.totalKg} kg)`,
+            packSizeText: `${input.stockBarLengthM} m / szál`,
+            orderCountText: `${Math.ceil(row.grossFm / input.stockBarLengthM)} db szál`,
+            unitPrice: hasPricing ? pricePerKg : undefined,
+            subtotal: hasPricing ? Math.round(row.totalKg * pricePerKg) : undefined,
+          }))),
+    ],
+    costBreakdown: {
+      hasPricing,
+      materialNet: costs.materialNet,
+      machineryNet: costs.otherTotalNet,
+      laborNet: costs.laborNet,
+      subtotalNet: costs.subtotalNet,
+      vatRatePercent: costs.vatRatePercent,
+      vatAmount: costs.vatAmount,
+      totalGross: costs.totalGross,
+    },
+    explanation: {
+      formula: 'm_össz = Σ (L_nettó + L_átlapolás + L_kampó) × (1 + ráhagyás%) × m_fm(Ø) [EN 10080]',
+      steps: [
+        `Nettó acélhossz: ${result.netLengthFm} fm (${result.netWeightKg} kg).`,
+        `Átlapolás (+${result.overlapSurplusFm} fm) és kampó/hajlítás (+${result.bendSurplusFm} fm): ${result.overlapWeightKg} kg.`,
+        `Vágási veszteség (+${input.wastePercent}%): +${result.wasteLengthFm} fm (${result.wasteWeightKg} kg) → Összesen: ${result.grossLengthFm} fm = ${result.totalWeightKg} kg (${result.totalWeightTons} t).`,
+      ],
+      note: 'A kalkuláció mennyiségi becslés. Nem helyettesíti a statikai tervet, a vasalási tervet vagy a felelős tervező által meghatározott szerkezeti kialakítást.',
+    },
+  };
+}
+
+export function buildPlasterReport(
+  input: PlasterInput,
+  result: PlasterResult,
+  pricing: PlasterPricingInput,
+  costs: PlasterCostResult
+): CalculatorReportData {
+  const hasPricing = costs.hasRequiredPrices;
+
+  const materialItems: MaterialBreakdownRow[] = [
+    {
+      name: `${PLASTER_WORK_TYPE_LABELS[input.workType]} (${input.thicknessMm} mm, ${input.layers} réteg)`,
+      quantity: String(result.grossPlasterKg),
+      unit: 'kg',
+      unitPrice: hasPricing && pricing.plasterPackPrice ? Math.round(pricing.plasterPackPrice / input.packSizeKg) : undefined,
+      subtotal: hasPricing ? costs.plasterCostNet : undefined,
+      note: `nettó ${result.netPlasterKg} kg + ${result.wastePlasterKg} kg veszteség → ${result.packsCount} ${result.packUnit} (${input.packSizeKg} kg/${result.packUnit})`,
+    },
+  ];
+
+  const procurementItems: ProcurementRow[] = [
+    {
+      name: PLASTER_WORK_TYPE_LABELS[input.workType],
+      neededText: `${result.grossPlasterKg} kg`,
+      packSizeText: `${input.packSizeKg} kg / ${result.packUnit}`,
+      orderCountText: `${result.packsCount} ${result.packUnit}`,
+      unitPrice: hasPricing ? (pricing.plasterPackPrice ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.plasterCostNet : undefined,
+    },
+  ];
+
+  if (result.primerLiters > 0) {
+    materialItems.push({
+      name: 'Mélyalapozó',
+      quantity: String(result.primerLiters),
+      unit: 'liter',
+      unitPrice: hasPricing ? (pricing.primerPricePerUnit ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.primerCostNet : undefined,
+    });
+    procurementItems.push({
+      name: 'Mélyalapozó',
+      neededText: `${result.primerLiters} l`,
+      packSizeText: 'liter',
+      orderCountText: `${Math.ceil(result.primerLiters)} liter`,
+      unitPrice: hasPricing ? (pricing.primerPricePerUnit ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.primerCostNet : undefined,
+    });
+  }
+
+  if (result.bondingBridgeKg > 0) {
+    materialItems.push({
+      name: 'Tapadóhíd',
+      quantity: String(result.bondingBridgeKg),
+      unit: 'kg',
+      unitPrice: hasPricing ? (pricing.bondingBridgePricePerKg ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.bondingBridgeCostNet : undefined,
+    });
+    procurementItems.push({
+      name: 'Tapadóhíd',
+      neededText: `${result.bondingBridgeKg} kg`,
+      packSizeText: 'kg',
+      orderCountText: `${Math.ceil(result.bondingBridgeKg)} kg`,
+      unitPrice: hasPricing ? (pricing.bondingBridgePricePerKg ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.bondingBridgeCostNet : undefined,
+    });
+  }
+
+  if (result.meshAreaM2 > 0) {
+    materialItems.push({
+      name: `Üvegszövet háló (+${input.meshOverlapPercent}% átlapolás)`,
+      quantity: String(result.meshAreaM2),
+      unit: 'm²',
+      unitPrice: hasPricing ? (pricing.meshPricePerM2 ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.meshCostNet : undefined,
+    });
+    procurementItems.push({
+      name: 'Üvegszövet háló',
+      neededText: `${result.meshAreaM2} m²`,
+      packSizeText: 'm²',
+      orderCountText: `${Math.ceil(result.meshAreaM2)} m²`,
+      unitPrice: hasPricing ? (pricing.meshPricePerM2 ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.meshCostNet : undefined,
+    });
+  }
+
+  if (result.cornerBeadFm > 0) {
+    materialItems.push({
+      name: 'Él- és sarokvédő profil',
+      quantity: String(result.cornerBeadFm),
+      unit: 'fm',
+      unitPrice: hasPricing ? (pricing.cornerBeadPricePerFm ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.cornerBeadCostNet : undefined,
+    });
+    procurementItems.push({
+      name: 'Él- és sarokvédő',
+      neededText: `${result.cornerBeadFm} fm`,
+      packSizeText: 'fm',
+      orderCountText: `${Math.ceil(result.cornerBeadFm)} fm`,
+      unitPrice: hasPricing ? (pricing.cornerBeadPricePerFm ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.cornerBeadCostNet : undefined,
+    });
+  }
+
+  if (result.guideRailFm > 0) {
+    materialItems.push({
+      name: 'Vakoló vezetősín',
+      quantity: String(result.guideRailFm),
+      unit: 'fm',
+      unitPrice: hasPricing ? (pricing.guideRailPricePerFm ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.guideRailCostNet : undefined,
+    });
+    procurementItems.push({
+      name: 'Vakoló vezetősín',
+      neededText: `${result.guideRailFm} fm`,
+      packSizeText: 'fm',
+      orderCountText: `${Math.ceil(result.guideRailFm)} fm`,
+      unitPrice: hasPricing ? (pricing.guideRailPricePerFm ?? undefined) : undefined,
+      subtotal: hasPricing ? costs.guideRailCostNet : undefined,
+    });
+  }
+
+  return {
+    title: `Vakolási Kalkulátor — ${PLASTER_WORK_TYPE_LABELS[input.workType]}`,
+    inputsSummary: [
+      { label: 'Munkatípus', value: PLASTER_WORK_TYPE_LABELS[input.workType] },
+      { label: 'Falfelület (bruttó / nettó)', value: `${result.grossAreaM2} m² / ${result.netAreaM2} m²` },
+      ...(result.openingsAreaM2 > 0 ? [{ label: 'Nyílások levonása', value: `${result.openingsAreaM2} m² (${input.openingsCount} db)` }] : []),
+      { label: 'Rétegvastagság / rétegek', value: `${input.thicknessMm} mm × ${input.layers} réteg` },
+      { label: 'Gyártói fajlagos fogyasztás', value: `${input.consumptionKgPerM2PerMm} kg/m²/mm` },
+      { label: 'Kiszerelés / veszteség', value: `${input.packSizeKg} kg/${input.packUnit}, +${input.wastePercent}%` },
+    ],
+    wasteSummary: {
+      netQuantity: result.netPlasterKg,
+      wastePercent: input.wastePercent,
+      grossQuantity: result.grossPlasterKg,
+      unit: 'kg',
+    },
+    materialItems,
+    procurementItems,
+    costBreakdown: {
+      hasPricing,
+      materialNet: costs.materialNet,
+      machineryNet: costs.otherTotalNet,
+      laborNet: costs.laborNet,
+      subtotalNet: costs.subtotalNet,
+      vatRatePercent: costs.vatRatePercent,
+      vatAmount: costs.vatAmount,
+      totalGross: costs.totalGross,
+    },
+    explanation: {
+      formula: 'M_vakolat = A_nettó × d_mm × rétegszám × fajlagos_fogyasztás × (1 + ráhagyás%)',
+      steps: [
+        `Bruttó falfelület: ${result.grossAreaM2} m² − nyílások (${result.openingsAreaM2} m²) = ${result.netAreaM2} m² nettó.`,
+        `Vakolat térfogata: ${result.plasterVolumeM3} m³; nettó anyagigény: ${result.netPlasterKg} kg + ${result.wastePlasterKg} kg veszteség = ${result.grossPlasterKg} kg → ${result.packsCount} ${result.packUnit}.`,
+      ],
+      note: 'A kalkulátor mennyiségi és költségbecslést ad. Nem helyettesíti a gyártói technológiai előírásokat, a műszaki specifikációt vagy a szakember által meghatározott rétegrendet.',
+    },
+  };
 }
