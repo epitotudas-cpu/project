@@ -1331,7 +1331,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numW = parseNumberValue(cWidth);
     const numH = parseNumberValue(cHeight);
     const numCnt = parseNumberValue(cCount) ?? 1;
-    const numWaste = parseNumberValue(cWaste) ?? 0;
+    const numWaste = parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent;
 
     const isReady = numL !== null && numW !== null && numH !== null;
     if (!isReady || numL <= 0 || numW <= 0 || numH <= 0) {
@@ -1378,7 +1378,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       waterLiters,
       rebarKg,
     };
-  }, [concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste]);
+  }, [concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, calcConfig.concreteDefaultWastePercent]);
 
   // --------------------------------------------------------------------------
   // 2. FALAZÓANYAG & HABARCS STATE
@@ -1393,7 +1393,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numL = parseNumberValue(wLength);
     const numH = parseNumberValue(wHeight);
     const numDed = parseNumberValue(wDeduction) ?? 0;
-    const numWaste = parseNumberValue(wWaste) ?? 0;
+    const numWaste = parseNumberValue(wWaste) ?? calcConfig.masonryDefaultWastePercent;
 
     const isReady = numL !== null && numH !== null;
     const specs = {
@@ -1438,7 +1438,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       isZsaluko: specs.isZsaluko,
       mortarName: specs.mortarName,
     };
-  }, [brickType, wLength, wHeight, wDeduction, wWaste]);
+  }, [brickType, wLength, wHeight, wDeduction, wWaste, calcConfig.masonryDefaultWastePercent]);
 
   // --------------------------------------------------------------------------
   // 3. HŐSZIGETELÉS & U-ÉRTÉK STATE
@@ -1508,7 +1508,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
   const tilingCalc = useMemo(() => {
     const numArea = parseNumberValue(tArea);
-    const numWaste = parseNumberValue(tWaste) ?? 0;
+    const numWaste = parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent;
     const numThick = parseNumberValue(tThicknessMm) ?? 0;
 
     const isReady = numArea !== null && (tilingType === 'tile' || numThick > 0);
@@ -1545,7 +1545,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       primerLiters,
       waterproofingKg,
     };
-  }, [tilingType, tArea, tTileSize, tThicknessMm, tWaste]);
+  }, [tilingType, tArea, tTileSize, tThicknessMm, tWaste, calcConfig.tilingDefaultWastePercent]);
 
   // --------------------------------------------------------------------------
   // 5. GIPSZKARTON & SZÁRAZÉPÍTÉSZET STATE
@@ -1803,7 +1803,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 
     if (area <= 0) return { isReady: false, grossArea: 0, pallets: 0, borderStones: 0, borderConcreteM3: 0, beddingM3: 0, jointSandKg: 0 };
 
-    const wastePct = pavingPattern === 'diagonal' ? 10 : 5;
+    const wastePct = pavingPattern === 'diagonal'
+      ? calcConfig.pavingDiagonalWastePercent
+      : calcConfig.pavingStandardWastePercent;
     const grossArea = area * (1 + wastePct / 100);
     const pallets = Math.ceil(grossArea / 10);
     const borderStones = Math.ceil(peri * 1.05);
@@ -1820,7 +1822,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       beddingM3,
       jointSandKg,
     };
-  }, [pavingArea, pavingPerimeter, pavingPattern, beddingThickness]);
+  }, [pavingArea, pavingPerimeter, pavingPattern, beddingThickness, calcConfig.pavingDiagonalWastePercent, calcConfig.pavingStandardWastePercent]);
 
   // 11. FÖLDMUNKA & TÖMÖRÍTÉS STATE & MEMO
   const [earthType, setEarthType] = useState<'pit' | 'trench'>('pit');
@@ -1912,27 +1914,43 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     if (activeTab === 'concrete' && concreteCalc.isReady) {
       materialNet = concreteCalc.grossVol * calcConfig.concretePricePerM3;
     } else if (activeTab === 'masonry' && masonryCalc.isReady) {
-      materialNet = masonryCalc.netArea * calcConfig.masonryMortarPricePerM2 + masonryCalc.grossPcs * 950;
+      materialNet =
+        masonryCalc.netArea * calcConfig.masonryMortarPricePerM2 +
+        masonryCalc.grossPcs * calcConfig.masonryBrickPricePerPiece;
     } else if (activeTab === 'insulation' && insulationCalc.isReady) {
       materialNet = insulationCalc.meshM2 * calcConfig.insulationPricePerM2;
     } else if (activeTab === 'tiling' && tilingCalc.isReady) {
-      materialNet = tilingCalc.tilesM2 * 3800 + (tilingCalc.adhesiveBags * 25) * calcConfig.tilingAdhesivePricePerKg;
+      materialNet =
+        tilingCalc.tilesM2 * calcConfig.tilingTilePricePerM2 +
+        tilingCalc.adhesiveBags * 25 * calcConfig.tilingAdhesivePricePerKg;
     } else if (activeTab === 'drywall' && drywallCalc.isReady) {
       materialNet = (drywallCalc.boardCount * 2.4) * calcConfig.drywallBoardPricePerM2;
     } else if (activeTab === 'roofing' && roofingCalc.isReady) {
       materialNet = roofingCalc.actualRoofArea * calcConfig.roofingTilePricePerM2;
     } else if (activeTab === 'rafter' && rafterCalc.isReady) {
-      materialNet = rafterCalc.totalLumberVolumeM3 * 185000;
+      materialNet = rafterCalc.totalLumberVolumeM3 * calcConfig.rafterLumberPricePerM3;
     } else if (activeTab === 'cable' && cableCalc.isReady) {
-      materialNet = safeNum(cableLength) * 450 + (cableCalc.recommendedGauge * 300);
+      materialNet =
+        safeNum(cableLength) * calcConfig.cableBasePricePerM +
+        cableCalc.recommendedGauge * calcConfig.cableGaugePricePerMm2;
     } else if (activeTab === 'paint' && paintCalc.isReady) {
-      materialNet = (paintCalc.paintLiters * 2200) + (paintCalc.glettBags * 4500);
+      materialNet =
+        paintCalc.paintLiters * calcConfig.paintPricePerLiter +
+        paintCalc.glettBags * calcConfig.puttyBagPrice;
     } else if (activeTab === 'paving' && pavingCalc.isReady) {
-      materialNet = (pavingCalc.grossArea * 4500) + (pavingCalc.borderStones * 1800) + (pavingCalc.beddingM3 * 8500);
+      materialNet =
+        pavingCalc.grossArea * calcConfig.pavingStonePricePerM2 +
+        pavingCalc.borderStones * calcConfig.pavingBorderPricePerPiece +
+        pavingCalc.beddingM3 * calcConfig.pavingBeddingPricePerM3;
     } else if (activeTab === 'earthwork' && earthCalc.isReady) {
-      materialNet = (earthCalc.bankM3 * 3500) + (earthCalc.gravelTonnes * 7500);
+      materialNet =
+        earthCalc.bankM3 * calcConfig.earthworkPricePerM3 +
+        earthCalc.gravelTonnes * calcConfig.gravelPricePerTonne;
     } else if (activeTab === 'underfloor' && underfloorCalc.isReady) {
-      materialNet = (underfloorCalc.totalPipeM * 480) + (underfloorCalc.screedM3 * 35000) + (underfloorCalc.circuits * 25000);
+      materialNet =
+        underfloorCalc.totalPipeM * calcConfig.underfloorPipePricePerM +
+        underfloorCalc.screedM3 * calcConfig.underfloorScreedPricePerM3 +
+        underfloorCalc.circuits * calcConfig.underfloorCircuitPrice;
     }
 
     const laborNet = materialNet * (calcConfig.laborCostMultiplier - 1);
@@ -1958,7 +1976,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `Beton & Zsaluzat Kalkulátor\n`;
       text += `- Típus / Alak: ${concreteShape}\n`;
       text += `- Nettó térfogat: ${concreteCalc.netVol} m³\n`;
-      text += `- Bruttó betonigény (${cWaste}% ráhagyással): ${concreteCalc.grossVol} m³\n`;
+      text += `- Bruttó betonigény (${parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent}% ráhagyással): ${concreteCalc.grossVol} m³\n`;
       text += `- Beton minőség: ${cGrade}\n`;
       text += `- Cement szükséglet: ${concreteCalc.cementBags25kg} zsák (25 kg/zsák - össz: ${concreteCalc.totalCementKg} kg)\n`;
       text += `- Sóder szükséglet: ${concreteCalc.soderTons} tonna (~${concreteCalc.soderM3} m³)\n`;
@@ -1969,7 +1987,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `Falazóanyag & Habarcs Kalkulátor\n`;
       text += `- Téglatípus: ${masonryCalc.brickName}\n`;
       text += `- Nettó falfelület: ${masonryCalc.netArea} m²\n`;
-      text += `- Szükséges téglaszám (${wWaste}% vágási veszteséggel): ${masonryCalc.grossPcs} db\n`;
+      text += `- Szükséges téglaszám (${parseNumberValue(wWaste) ?? calcConfig.masonryDefaultWastePercent}% vágási veszteséggel): ${masonryCalc.grossPcs} db\n`;
       text += `- Kerekített raklapszám: ${masonryCalc.pallets} raklap\n`;
       if (masonryCalc.isZsaluko) {
         text += `- Kiöntőbeton szükséglet: ${masonryCalc.zsalukoConcreteM3} m³\n`;
@@ -1990,12 +2008,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'tiling') {
       text += `Vakolat, Esztrich & Burkolat Kalkulátor\n`;
       if (tilingType === 'tile') {
-        text += `- Burkolólap igény (${tWaste}% vágási veszteséggel): ${tilingCalc.tilesM2} m²\n`;
+        text += `- Burkolólap igény (${parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent}% vágási veszteséggel): ${tilingCalc.tilesM2} m²\n`;
         text += `- Csemperagasztó: ${tilingCalc.adhesiveBags} zsák (25 kg/zsák)\n`;
         text += `- Kenhető vízszigetelés / Folyékony fólia: ${tilingCalc.waterproofingKg} kg\n`;
         text += `- Fugázó anyag: ${tilingCalc.groutKg} kg\n`;
       } else {
-        text += `- Szárazesztrich / Vakolat habarcs (${tWaste}% veszteséggel): ${tilingCalc.screedBags} zsák (25 kg/zsák)\n`;
+        text += `- Szárazesztrich / Vakolat habarcs (${parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent}% veszteséggel): ${tilingCalc.screedBags} zsák (25 kg/zsák)\n`;
       }
       text += `- Mélyalapozó: ${tilingCalc.primerLiters} liter\n`;
     } else if (activeTab === 'drywall') {
@@ -2748,7 +2766,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         step="1"
                         value={cWaste}
                         onChange={setCWaste}
-                        placeholder="pl. 5"
+                        placeholder={`Alapértelmezett: ${calcConfig.concreteDefaultWastePercent}%`}
                       />
                     </div>
                   </div>
@@ -2816,7 +2834,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         step="1"
                         value={wWaste}
                         onChange={setWWaste}
-                        placeholder="pl. 5"
+                        placeholder={`Alapértelmezett: ${calcConfig.masonryDefaultWastePercent}%`}
                       />
                     </div>
                   </div>
@@ -2947,7 +2965,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           step="1"
                           value={tWaste}
                           onChange={setTWaste}
-                          placeholder="pl. 10"
+                          placeholder={`Alapértelmezett: ${calcConfig.tilingDefaultWastePercent}%`}
                         />
                       </div>
                     ) : (

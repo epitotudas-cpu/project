@@ -71,6 +71,7 @@ const AdminGlossaryPage = lazy(() => import('./pages/AdminGlossaryPage'));
 const AdminBooksPage = lazy(() => import('./pages/AdminBooksPage'));
 const AdminToolsPage = lazy(() => import('./pages/AdminToolsPage'));
 const AdminSoftwarePage = lazy(() => import('./pages/AdminSoftwarePage'));
+const AdminCalculatorsPage = lazy(() => import('./pages/AdminCalculatorsPage'));
 const AdminTradesPage = lazy(() => import('./pages/AdminTradesPage'));
 const AdminJobsPage = lazy(() => import('./pages/AdminJobsPage'));
 const AdminCoursesPage = lazy(() => import('./pages/AdminCoursesPage'));
@@ -1604,6 +1605,7 @@ function AppContent() {
               if (view === 'books') return <AdminBooksPage initialSearchQuery={searchQuery} />;
               if (view === 'tools') return <AdminToolsPage initialSearchQuery={searchQuery} />;
               if (view === 'software') return <AdminSoftwarePage initialSearchQuery={searchQuery} />;
+              if (view === 'calculators') return <AdminCalculatorsPage initialSearchQuery={searchQuery} onNavigate={navigate} />;
               if (view === 'jobs') return <AdminJobsPage initialSearchQuery={searchQuery} />;
               if (view === 'courses') return <AdminCoursesPage initialSearchQuery={searchQuery} />;
               if (view === 'users') return <AdminUsersPage initialSearchQuery={searchQuery} />;

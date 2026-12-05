@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react';
+import { useState, useEffect, type CSSProperties } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   Palette,
@@ -371,6 +371,14 @@ export default function AdminSettingsPage({ onNavigate }: AdminSettingsPageProps
     const c = getCalculatorConfig();
     return { ...DEFAULT_CALCULATOR_CONFIG, ...c };
   });
+
+  useEffect(() => {
+    const syncCalcConfig = () => {
+      setCalcConfig({ ...DEFAULT_CALCULATOR_CONFIG, ...getCalculatorConfig() });
+    };
+    window.addEventListener('calc-config-changed', syncCalcConfig);
+    return () => window.removeEventListener('calc-config-changed', syncCalcConfig);
+  }, []);
   const [legalDocs, setLegalDocs] = useState<LegalDocsData>(() => {
     const l = getLegalDocs();
     return {
