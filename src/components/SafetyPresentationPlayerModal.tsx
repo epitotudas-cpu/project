@@ -669,7 +669,7 @@ export default function SafetyPresentationPlayerModal({
 
     return (
       <div
-        className={`w-full flex-1 lg:flex-none lg:max-w-6xl lg:aspect-video bg-transparent lg:bg-gradient-to-br lg:from-[#0b1220] lg:via-[#101827] lg:to-[#171226] border-0 lg:border ${meta.accentBorder} rounded-none lg:rounded-3xl px-4 py-4 sm:px-6 sm:py-5 lg:p-10 flex flex-col justify-between gap-4 shadow-none lg:shadow-2xl lg:overflow-y-auto`}
+        className="w-full flex-1 lg:flex-none lg:max-w-6xl lg:aspect-video bg-transparent lg:bg-gradient-to-br lg:from-[#0b1220] lg:via-[#101827] lg:to-[#171226] border-0 rounded-none px-4 py-4 sm:px-6 sm:py-5 lg:p-10 flex flex-col justify-between gap-4 shadow-none lg:overflow-y-auto"
       >
         {/* Slide Header */}
         <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-b border-white/10 pb-2 sm:pb-3 shrink-0">
@@ -781,10 +781,10 @@ export default function SafetyPresentationPlayerModal({
 
       {/* BODY */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col lg:items-center lg:p-6 ${
+        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col lg:items-center ${
           started && currentSlide && !loading && !loadError
             ? 'bg-gradient-to-b from-[#0b1220] via-[#101827] to-[#171226] lg:bg-none p-0'
-            : 'items-center p-3 sm:p-4'
+            : 'items-center p-3 sm:p-4 lg:p-6'
         }`}
       >
         {loading && (
