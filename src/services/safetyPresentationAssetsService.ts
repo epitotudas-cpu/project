@@ -12,10 +12,13 @@ import {
   SafetyPresentationPermissionError,
 } from './safetyPresentationsService';
 
-export const SAFETY_PRESENTATION_ASSETS_BUCKET = 'safety-presentation-assets';
+export const SAFETY_PRESENTATION_ASSETS_BUCKET = 'epitotudas-media';
+export const SAFETY_PRESENTATION_IMAGES_FUNCTION = 'safety-presentation-images';
 export const SIGNED_URL_EXPIRES_IN_SECONDS = 300;
 export const PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS = 60;
 export const MAX_RAW_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
+
+export type PartnerImageReadPurpose = 'view' | 'download';
 
 const ALLOWED_INPUT_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9_-]+$/;
@@ -60,7 +63,7 @@ export class SafetyAssetValidationError extends Error {
 
 export class SafetyAssetBucketNotConfiguredError extends Error {
   constructor(
-    message = `A privát "${SAFETY_PRESENTATION_ASSETS_BUCKET}" tárhely-bucket még nincs létrehozva vagy konfigurálva.`
+    message = `A privát "${SAFETY_PRESENTATION_ASSETS_BUCKET}" R2 tárhely-bucket még nincs konfigurálva.`
   ) {
     super(message);
     this.name = 'SafetyAssetBucketNotConfiguredError';
@@ -74,58 +77,7 @@ export class SafetyAssetStorageError extends Error {
   }
 }
 
-function isBucketMissingError(err: unknown): boolean {
-  const msg =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'object' && err !== null && 'message' in err
-      ? String((err as { message?: unknown }).message ?? '')
-      : '';
-  const status =
-    typeof err === 'object' && err !== null && 'statusCode' in err
-      ? String((err as { statusCode?: unknown }).statusCode ?? '')
-      : typeof err === 'object' && err !== null && 'status' in err
-      ? String((err as { status?: unknown }).status ?? '')
-      : '';
-
-  return (
-    status === '404' ||
-    /bucket not found|not found.*bucket|bucket.*does not exist|no such bucket/i.test(msg)
-  );
-}
-
-function isStoragePermissionError(err: unknown): boolean {
-  const msg =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'object' && err !== null && 'message' in err
-      ? String((err as { message?: unknown }).message ?? '')
-      : '';
-  const status =
-    typeof err === 'object' && err !== null && 'statusCode' in err
-      ? String((err as { statusCode?: unknown }).statusCode ?? '')
-      : typeof err === 'object' && err !== null && 'status' in err
-      ? String((err as { status?: unknown }).status ?? '')
-      : '';
-
-  return (
-    status === '401' ||
-    status === '403' ||
-    /row-level security|permission|not authorized|unauthorized|forbidden|access denied/i.test(msg)
-  );
-}
-
-function isObjectMissingError(err: unknown): boolean {
-  const msg =
-    err instanceof Error
-      ? err.message
-      : typeof err === 'object' && err !== null && 'message' in err
-      ? String((err as { message?: unknown }).message ?? '')
-      : '';
-  return /object not found|file not found|no such object/i.test(msg) && !/bucket/i.test(msg);
-}
-
-function toStorageError(err: unknown, fallbackMessage: string): Error {
+function toStorageError(err: unknown, fallbackMessage: string, statusHint?: number): Error {
   if (
     err instanceof SafetyAssetPermissionError ||
     err instanceof SafetyAssetValidationError ||
@@ -144,26 +96,93 @@ function toStorageError(err: unknown, fallbackMessage: string): Error {
     );
   }
 
-  if (isObjectMissingError(err)) {
-    return new SafetyAssetStorageError('A kért képfájl nem található a privát tárhelyen.');
-  }
-
-  if (isBucketMissingError(err)) {
-    return new SafetyAssetBucketNotConfiguredError();
-  }
-
-  if (isStoragePermissionError(err)) {
-    return new SafetyAssetPermissionError('Nincs jogosultság a privát képfájl eléréséhez.');
-  }
-
   const msg =
     err instanceof Error
       ? err.message
       : typeof err === 'object' && err !== null && 'message' in err
       ? String((err as { message?: unknown }).message ?? '')
+      : typeof err === 'string'
+      ? err
       : '';
 
+  const status =
+    statusHint ??
+    (typeof err === 'object' && err !== null && 'status' in err
+      ? Number((err as { status?: unknown }).status)
+      : undefined);
+
+  if (status === 503 || /konfigurációja hiányos|bucket not found|no such bucket/i.test(msg)) {
+    return new SafetyAssetBucketNotConfiguredError(msg || undefined);
+  }
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    /jogosultság|nem aktív|lejárt|nem érhető el|nincs engedélyezve|nem engedélyezi|munkamenet|unauthorized|forbidden|permission/i.test(
+      msg
+    )
+  ) {
+    return new SafetyAssetPermissionError(msg || 'Nincs jogosultság a privát képfájl eléréséhez.');
+  }
+
+  if (status === 400 || /érvénytelen|kötelező|méret|formátum|nem egyezik/i.test(msg)) {
+    return new SafetyAssetValidationError(msg || fallbackMessage);
+  }
+
   return new SafetyAssetStorageError(msg || fallbackMessage);
+}
+
+async function extractInvokeErrorDetails(
+  error: unknown
+): Promise<{ message: string; status?: number }> {
+  let message =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+      ? String((error as { message?: unknown }).message ?? '')
+      : '';
+  let status: number | undefined;
+
+  if (typeof error === 'object' && error !== null && 'context' in error) {
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx && typeof ctx === 'object' && 'status' in ctx) {
+      const ctxStatus = Number((ctx as { status?: unknown }).status);
+      if (Number.isFinite(ctxStatus)) status = ctxStatus;
+    }
+    if (ctx && typeof (ctx as Response).json === 'function') {
+      try {
+        const body = (await (ctx as Response).clone().json()) as { error?: unknown };
+        if (typeof body?.error === 'string' && body.error.trim()) {
+          message = body.error.trim();
+        }
+      } catch {
+        // Ignore non-JSON error responses
+      }
+    }
+  }
+
+  return { message, status };
+}
+
+async function invokePresentationImagesFunction<T extends Record<string, unknown>>(
+  payload: Record<string, unknown>,
+  fallbackError: string
+): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+    body: payload,
+  });
+
+  if (error) {
+    const details = await extractInvokeErrorDetails(error);
+    throw toStorageError(details.message || error, fallbackError, details.status);
+  }
+
+  const parsed = data as (T & { success?: boolean; error?: string }) | null;
+  if (!parsed || parsed.success === false) {
+    throw toStorageError(parsed?.error || fallbackError, fallbackError);
+  }
+
+  return parsed;
 }
 
 async function requireAuthenticatedUserId(): Promise<string> {
@@ -192,13 +211,6 @@ async function requireActiveExpertUserId(): Promise<string> {
   }
 
   return userId;
-}
-
-function generateUniqueFileBase(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 /**
@@ -305,8 +317,10 @@ export function assertOwnedStoragePath(
 }
 
 /**
- * Compresses and uploads a presentation image to the private
- * `safety-presentation-assets` bucket under `owner_user_id/presentation_id/unique.webp`.
+ * Compresses a presentation image via central `compressImageToWebP`, requests a
+ * short-lived R2 presigned PUT URL from `safety-presentation-images`, uploads
+ * directly from browser to private R2 (`epitotudas-media`), and verifies the
+ * uploaded object server-side before returning metadata.
  */
 export async function uploadSafetyPresentationImage(
   presentationId: string,
@@ -359,32 +373,97 @@ export async function uploadSafetyPresentationImage(
     throw new SafetyAssetValidationError(msg);
   }
 
+  if (
+    !compressed?.file ||
+    compressed.compressedSize <= 0 ||
+    compressed.compressedSize > MAX_COMPRESSED_IMAGE_BYTES
+  ) {
+    throw new SafetyAssetValidationError(
+      `A tömörített képfájl mérete meghaladja az engedélyezett ${formatFileSize(
+        MAX_COMPRESSED_IMAGE_BYTES
+      )} korlátot.`
+    );
+  }
+
   const outputFormat = resolveCompressedOutputFormat(compressed.file.type);
-  const storagePath = `${userId}/${cleanPresentationId}/${generateUniqueFileBase()}.${outputFormat.ext}`;
 
-  const { error: uploadError } = await supabase.storage
-    .from(SAFETY_PRESENTATION_ASSETS_BUCKET)
-    .upload(storagePath, compressed.file, {
-      contentType: outputFormat.mime,
-      upsert: false,
+  const presign = await invokePresentationImagesFunction<{
+    upload_url?: string;
+    object_key?: string;
+  }>(
+    {
+      action: 'create-upload-url',
+      presentation_id: cleanPresentationId,
+      mime_type: outputFormat.mime,
+      size_bytes: compressed.compressedSize,
+    },
+    'Nem sikerült feltöltési URL-t igényelni a privát R2 tárhelyhez.'
+  );
+
+  const uploadUrl = typeof presign.upload_url === 'string' ? presign.upload_url.trim() : '';
+  const objectKey = typeof presign.object_key === 'string' ? presign.object_key.trim() : '';
+  if (!uploadUrl || !objectKey) {
+    throw new SafetyAssetStorageError('Hiányos R2 feltöltési válasz érkezett a szervertől.');
+  }
+
+  let putResponse: Response;
+  try {
+    putResponse = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': outputFormat.mime,
+      },
+      body: compressed.file,
     });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Hálózati hiba az R2 feltöltés során.';
+    throw new SafetyAssetStorageError(`Közvetlen R2 feltöltési hiba: ${msg}`);
+  }
 
-  if (uploadError) {
-    throw toStorageError(uploadError, 'A képfájl feltöltése a privát tárhelyre sikertelen.');
+  if (!putResponse.ok) {
+    throw new SafetyAssetStorageError(
+      `A közvetlen R2 képfeltöltés sikertelen (HTTP ${putResponse.status}).`
+    );
+  }
+
+  const verification = await invokePresentationImagesFunction<{
+    verified?: boolean;
+    object_key?: string;
+    mime_type?: string;
+    size_bytes?: number;
+  }>(
+    {
+      action: 'verify-upload',
+      object_key: objectKey,
+    },
+    'A feltöltött képfájl szerveroldali ellenőrzése sikertelen.'
+  );
+
+  if (!verification.verified) {
+    throw new SafetyAssetValidationError('A feltöltött képfájl szerveroldali ellenőrzése elutasítva.');
   }
 
   return {
     bucket: SAFETY_PRESENTATION_ASSETS_BUCKET,
-    storage_path: storagePath,
-    mime_type: outputFormat.mime,
-    size_bytes: compressed.compressedSize,
+    storage_path:
+      typeof verification.object_key === 'string' && verification.object_key.trim()
+        ? verification.object_key.trim()
+        : objectKey,
+    mime_type:
+      typeof verification.mime_type === 'string' && verification.mime_type.trim()
+        ? verification.mime_type.trim()
+        : outputFormat.mime,
+    size_bytes:
+      typeof verification.size_bytes === 'number' && verification.size_bytes > 0
+        ? verification.size_bytes
+        : compressed.compressedSize,
     width: compressed.width,
     height: compressed.height,
   };
 }
 
 /**
- * Generates a short-lived signed URL (<= 300s) for displaying a private
+ * Generates a short-lived R2 presigned GET URL (<= 300s) for displaying a private
  * presentation image owned by the authenticated active safety expert.
  */
 export async function getSafetyPresentationImageUrl(
@@ -393,26 +472,38 @@ export async function getSafetyPresentationImageUrl(
   const userId = await requireActiveExpertUserId();
   const { cleanPath } = assertOwnedStoragePath(storagePath, userId);
 
-  const { data, error } = await supabase.storage
-    .from(SAFETY_PRESENTATION_ASSETS_BUCKET)
-    .createSignedUrl(cleanPath, SIGNED_URL_EXPIRES_IN_SECONDS);
+  const res = await invokePresentationImagesFunction<{
+    signed_url?: string;
+    expires_in?: number;
+  }>(
+    {
+      action: 'create-read-url',
+      mode: 'expert',
+      object_key: cleanPath,
+    },
+    'Nem sikerült ideiglenes R2 megjelenítési URL-t generálni.'
+  );
 
-  if (error) {
-    throw toStorageError(error, 'Nem sikerült ideiglenes megjelenítési URL-t generálni.');
+  const signedUrl = typeof res.signed_url === 'string' ? res.signed_url.trim() : '';
+  if (!signedUrl) {
+    throw new SafetyAssetStorageError('A szerver nem adott vissza aláírt R2 URL-t.');
   }
-  if (!data?.signedUrl) {
-    throw new SafetyAssetStorageError('A tárhely nem adott vissza aláírt URL-t.');
-  }
+
+  const expiresIn =
+    typeof res.expires_in === 'number' && res.expires_in > 0
+      ? res.expires_in
+      : SIGNED_URL_EXPIRES_IN_SECONDS;
 
   return {
-    signedUrl: data.signedUrl,
-    expiresIn: SIGNED_URL_EXPIRES_IN_SECONDS,
+    signedUrl,
+    expiresIn,
   };
 }
 
 /**
- * Deletes a presentation image from the private `safety-presentation-assets`
- * bucket after verifying active expert status, path ownership, and presentation ownership.
+ * Deletes a presentation image from private R2 (`epitotudas-media`) via the
+ * `safety-presentation-images` Edge Function, which enforces ownership, active
+ * share protection, and fail-closed version history protection.
  */
 export async function deleteSafetyPresentationImage(storagePath: string): Promise<void> {
   const userId = await requireActiveExpertUserId();
@@ -427,64 +518,103 @@ export async function deleteSafetyPresentationImage(storagePath: string): Promis
     throw toStorageError(err, 'Nem sikerült ellenőrizni a prezentáció tulajdonjogát törlés előtt.');
   }
 
-  const { error } = await supabase.storage
-    .from(SAFETY_PRESENTATION_ASSETS_BUCKET)
-    .remove([cleanPath]);
-
-  if (error) {
-    throw toStorageError(error, 'A képfájl törlése a privát tárhelyről sikertelen.');
-  }
+  await invokePresentationImagesFunction<{ deleted?: boolean }>(
+    {
+      action: 'delete-object',
+      object_key: cleanPath,
+    },
+    'A képfájl törlése a privát R2 tárhelyről sikertelen.'
+  );
 }
 
 /**
- * Generates a short-lived (60s) signed URL for an authenticated partner user.
- * Access authorization is enforced by Storage RLS (`can_partner_access_presentation_asset`).
- * Note: Once issued, a signed URL remains valid until `expiresAt` even if the share is revoked.
+ * Generates a short-lived (<= 60s) R2 presigned GET URL for an authenticated partner user.
+ * Requires valid `shareId` and `purpose` ('view' | 'download') at runtime.
  */
 export async function getPartnerSharedPresentationImageUrl(
-  storagePath: string
+  storagePath: string,
+  shareId?: string,
+  purpose?: PartnerImageReadPurpose
 ): Promise<PartnerSignedPresentationImageUrl> {
   await requireAuthenticatedUserId();
   const { cleanPath } = validateSafePresentationStoragePath(storagePath);
 
-  const { data, error } = await supabase.storage
-    .from(SAFETY_PRESENTATION_ASSETS_BUCKET)
-    .createSignedUrl(cleanPath, PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS);
+  const cleanShareId = typeof shareId === 'string' ? shareId.trim() : '';
+  if (!cleanShareId || !UUID_SEGMENT_RE.test(cleanShareId)) {
+    throw new SafetyAssetValidationError(
+      'Partneri képeléréshez érvényes megosztás-azonosító (share_id) kötelező.'
+    );
+  }
 
-  if (error) {
-    throw toStorageError(error, 'Nem sikerült partneri ideiglenes megjelenítési URL-t generálni.');
+  if (purpose !== 'view' && purpose !== 'download') {
+    throw new SafetyAssetValidationError(
+      'Partneri képeléréshez a hozzáférési cél (purpose: "view" vagy "download") kötelező.'
+    );
   }
-  if (!data?.signedUrl) {
-    throw new SafetyAssetStorageError('A tárhely nem adott vissza aláírt URL-t.');
+
+  const res = await invokePresentationImagesFunction<{
+    signed_url?: string;
+    expires_in?: number;
+  }>(
+    {
+      action: 'create-read-url',
+      mode: 'partner',
+      object_key: cleanPath,
+      share_id: cleanShareId,
+      purpose,
+    },
+    'Nem sikerült partneri ideiglenes R2 megjelenítési URL-t generálni.'
+  );
+
+  const signedUrl = typeof res.signed_url === 'string' ? res.signed_url.trim() : '';
+  if (!signedUrl) {
+    throw new SafetyAssetStorageError('A szerver nem adott vissza aláírt R2 URL-t.');
   }
+
+  const expiresIn =
+    typeof res.expires_in === 'number' && res.expires_in > 0
+      ? res.expires_in
+      : PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS;
 
   return {
-    signedUrl: data.signedUrl,
-    expiresIn: PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS,
-    expiresAt: Date.now() + PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS * 1000,
+    signedUrl,
+    expiresIn,
+    expiresAt: Date.now() + expiresIn * 1000,
   };
 }
 
 /**
- * Downloads private presentation image bytes as a Blob via authenticated
- * Storage `download()`, enforcing Storage RLS on every request.
+ * Downloads private presentation image bytes directly from R2 as a Blob
+ * using a short-lived presigned GET URL (`purpose: "download"`).
  */
 export async function downloadPartnerSharedPresentationImageBytes(
-  storagePath: string
+  storagePath: string,
+  shareId?: string
 ): Promise<Blob> {
-  await requireAuthenticatedUserId();
-  const { cleanPath } = validateSafePresentationStoragePath(storagePath);
+  const { signedUrl } = await getPartnerSharedPresentationImageUrl(
+    storagePath,
+    shareId,
+    'download'
+  );
 
-  const { data, error } = await supabase.storage
-    .from(SAFETY_PRESENTATION_ASSETS_BUCKET)
-    .download(cleanPath);
-
-  if (error) {
-    throw toStorageError(error, 'A privát képfájl letöltése sikertelen.');
+  let resp: Response;
+  try {
+    resp = await fetch(signedUrl, { method: 'GET' });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Hálózati hiba az R2 képletöltés során.';
+    throw new SafetyAssetStorageError(`Közvetlen R2 képletöltési hiba: ${msg}`);
   }
-  if (!data || data.size <= 0) {
+
+  if (!resp.ok) {
+    throw new SafetyAssetStorageError(
+      `A privát R2 képfájl letöltése sikertelen (HTTP ${resp.status}).`
+    );
+  }
+
+  const blob = await resp.blob();
+  if (!blob || blob.size <= 0) {
     throw new SafetyAssetStorageError('A letöltött képfájl üres vagy hiányzik.');
   }
 
-  return data;
+  return blob;
 }

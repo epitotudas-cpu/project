@@ -435,8 +435,14 @@ describe('safetyPresentationExportService', () => {
       const prepared = await preparePartnerSharedPresentationExport(shareId);
 
       expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledTimes(2);
-      expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledWith(imgPath1);
-      expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledWith(imgPath2);
+      expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledWith(
+        imgPath1,
+        shareId
+      );
+      expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledWith(
+        imgPath2,
+        shareId
+      );
       expect(getSafetyPresentationImageUrlMock).not.toHaveBeenCalled();
       expect(fetchMock).not.toHaveBeenCalled();
       expect(prepared.imagesByPath[imgPath1].dataUri.startsWith('data:image/webp;base64,')).toBe(true);
@@ -519,6 +525,48 @@ describe('safetyPresentationExportService', () => {
       await expect(preparePartnerSharedPresentationExport(shareId)).rejects.toThrow(
         SafetyPresentationExportAssetError
       );
+    });
+
+    it('enforces max 3 concurrent partner image downloads and passes the same shareId to every call', async () => {
+      const paths = Array.from({ length: 5 }, (_, idx) =>
+        `11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/img-${idx + 1}.webp`
+      );
+      const slides: SafetyPresentationSlide[] = [
+        {
+          id: 'sl-1',
+          presentation_id: 'pres-1',
+          position: 1,
+          layout_type: 'text_image',
+          title: 'Többképes dia',
+          blocks: paths.map((p) => ({ type: 'image', storage_path: p })),
+          speaker_notes: '',
+          created_at: '',
+          updated_at: '',
+        },
+      ];
+      rpcMock.mockResolvedValueOnce({ data: makeRpcPayload(slides, 5), error: null });
+
+      let activeCount = 0;
+      let peakActive = 0;
+      downloadPartnerSharedPresentationImageBytesMock.mockImplementation(
+        async (_path: string, receivedShareId?: string) => {
+          expect(receivedShareId).toBe(shareId);
+          activeCount += 1;
+          peakActive = Math.max(peakActive, activeCount);
+          await new Promise((r) => setTimeout(r, 10));
+          activeCount -= 1;
+          return new Blob([createWebPBytes(24)], { type: 'image/webp' });
+        }
+      );
+
+      const prepared = await preparePartnerSharedPresentationExport(shareId);
+      expect(peakActive).toBeLessThanOrEqual(3);
+      expect(peakActive).toBeGreaterThanOrEqual(2);
+      expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledTimes(5);
+      for (const p of paths) {
+        expect(downloadPartnerSharedPresentationImageBytesMock).toHaveBeenCalledWith(p, shareId);
+        expect(prepared.imagesByPath[p].dataUri.startsWith('data:image/webp;base64,')).toBe(true);
+      }
     });
   });
 });

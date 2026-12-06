@@ -149,8 +149,11 @@ async function fetchAndEncodePrivateImage(storagePath: string): Promise<Prepared
   );
 }
 
-async function downloadAndEncodePartnerImage(storagePath: string): Promise<PreparedExportImage> {
-  const blob = await downloadPartnerSharedPresentationImageBytes(storagePath);
+async function downloadAndEncodePartnerImage(
+  storagePath: string,
+  shareId: string
+): Promise<PreparedExportImage> {
+  const blob = await downloadPartnerSharedPresentationImageBytes(storagePath, shareId);
   const buffer = await blob.arrayBuffer();
   return validateAndEncodeImageBytes(storagePath, new Uint8Array(buffer), blob.type || undefined);
 }
@@ -396,9 +399,8 @@ export async function preparePartnerSharedPresentationExport(
     }
   }
 
-  const imagesByPath = await resolveImagesWithBoundedConcurrency(
-    uniquePaths,
-    downloadAndEncodePartnerImage
+  const imagesByPath = await resolveImagesWithBoundedConcurrency(uniquePaths, (path) =>
+    downloadAndEncodePartnerImage(path, cleanShareId)
   );
 
   const preparedSlides: PreparedSafetyPresentationSlide[] = sortedSlides.map((slide) => ({

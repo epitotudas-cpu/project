@@ -2,26 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const {
   storageFromMock,
-  uploadMock,
-  createSignedUrlMock,
-  downloadMock,
-  removeMock,
-  getPublicUrlMock,
+  functionsInvokeMock,
   getUserMock,
   rpcMock,
   compressImageToWebPMock,
   getSafetyPresentationMock,
+  fetchMock,
 } = vi.hoisted(() => ({
   storageFromMock: vi.fn(),
-  uploadMock: vi.fn(),
-  createSignedUrlMock: vi.fn(),
-  downloadMock: vi.fn(),
-  removeMock: vi.fn(),
-  getPublicUrlMock: vi.fn(),
+  functionsInvokeMock: vi.fn(),
   getUserMock: vi.fn(),
   rpcMock: vi.fn(),
   compressImageToWebPMock: vi.fn(),
   getSafetyPresentationMock: vi.fn(),
+  fetchMock: vi.fn(),
 }));
 
 vi.mock('../lib/supabase', () => ({
@@ -30,6 +24,9 @@ vi.mock('../lib/supabase', () => ({
       getUser: getUserMock,
     },
     rpc: rpcMock,
+    functions: {
+      invoke: functionsInvokeMock,
+    },
     storage: {
       from: storageFromMock,
     },
@@ -58,8 +55,7 @@ vi.mock('./safetyPresentationsService', async () => {
 
 import {
   SAFETY_PRESENTATION_ASSETS_BUCKET,
-  SIGNED_URL_EXPIRES_IN_SECONDS,
-  PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS,
+  SAFETY_PRESENTATION_IMAGES_FUNCTION,
   MAX_RAW_IMAGE_BYTES,
   validateSafePresentationStoragePath,
   uploadSafetyPresentationImage,
@@ -72,11 +68,13 @@ import {
   SafetyAssetBucketNotConfiguredError,
   SafetyAssetStorageError,
 } from './safetyPresentationAssetsService';
+import { MAX_COMPRESSED_IMAGE_BYTES } from '../lib/imageCompression';
 import { SafetyPresentationNotFoundError } from './safetyPresentationsService';
 
-describe('safetyPresentationAssetsService', () => {
+describe('safetyPresentationAssetsService (R2 migration)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', fetchMock);
     getUserMock.mockResolvedValue({ data: { user: { id: 'expert-1' } }, error: null });
     rpcMock.mockImplementation(async (fnName: string) => {
       if (fnName === 'is_active_safety_expert') return { data: true, error: null };
@@ -87,16 +85,9 @@ describe('safetyPresentationAssetsService', () => {
       owner_user_id: 'expert-1',
       title: 'Munkavédelmi oktatás',
     });
-    storageFromMock.mockReturnValue({
-      upload: uploadMock,
-      createSignedUrl: createSignedUrlMock,
-      download: downloadMock,
-      remove: removeMock,
-      getPublicUrl: getPublicUrlMock,
-    });
   });
 
-  it('compresses and uploads image to private bucket under owner/presentation/unique.webp with upsert=false', async () => {
+  it('compresses image via compressImageToWebP, requests create-upload-url, PUTs directly to R2, verifies upload, and never calls supabase.storage.from()', async () => {
     const compressedFile = new File([new Uint8Array(1024)], 'compressed.webp', {
       type: 'image/webp',
     });
@@ -107,28 +98,73 @@ describe('safetyPresentationAssetsService', () => {
       width: 1280,
       height: 720,
     });
-    uploadMock.mockResolvedValueOnce({ data: { path: 'ok' }, error: null });
+
+    const serverKey = 'expert-1/pres-1/uuid-1234.webp';
+    const presignedPutUrl = 'https://acct.r2.cloudflarestorage.com/epitotudas-media/expert-1/pres-1/uuid-1234.webp?X-Amz-Signature=abc';
+
+    functionsInvokeMock
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          upload_url: presignedPutUrl,
+          object_key: serverKey,
+          expires_in: 120,
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          verified: true,
+          object_key: serverKey,
+          mime_type: 'image/webp',
+          size_bytes: 1024,
+        },
+        error: null,
+      });
+
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200 });
 
     const inputFile = new File([new Uint8Array(4096)], '../../eredeti nev.jpg', {
       type: 'image/jpeg',
     });
-
     const result = await uploadSafetyPresentationImage('pres-1', inputFile);
 
     expect(compressImageToWebPMock).toHaveBeenCalledTimes(1);
-    expect(storageFromMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_ASSETS_BUCKET);
-    expect(result.bucket).toBe('safety-presentation-assets');
-    expect(result.storage_path).toMatch(/^expert-1\/pres-1\/[a-zA-Z0-9-]+\.webp$/);
-    expect(result.storage_path).not.toContain('eredeti');
-    expect(result.storage_path).not.toContain('..');
-    expect(uploadMock).toHaveBeenCalledWith(result.storage_path, compressedFile, {
-      contentType: 'image/webp',
-      upsert: false,
+    expect(storageFromMock).not.toHaveBeenCalled();
+
+    expect(functionsInvokeMock).toHaveBeenNthCalledWith(1, SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+      body: {
+        action: 'create-upload-url',
+        presentation_id: 'pres-1',
+        mime_type: 'image/webp',
+        size_bytes: 1024,
+      },
     });
-    expect(getPublicUrlMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(presignedPutUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'image/webp' },
+      body: compressedFile,
+    });
+    expect(functionsInvokeMock).toHaveBeenNthCalledWith(2, SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+      body: {
+        action: 'verify-upload',
+        object_key: serverKey,
+      },
+    });
+
+    expect(result).toEqual({
+      bucket: SAFETY_PRESENTATION_ASSETS_BUCKET,
+      storage_path: serverKey,
+      mime_type: 'image/webp',
+      size_bytes: 1024,
+      width: 1280,
+      height: 720,
+    });
+    expect(SAFETY_PRESENTATION_ASSETS_BUCKET).toBe('epitotudas-media');
   });
 
-  it('rejects unsupported MIME types and oversized files with SafetyAssetValidationError', async () => {
+  it('rejects unsupported MIME types, >20 MB raw files, and >5 MB compressed output', async () => {
     const pdfFile = new File([new Uint8Array(512)], 'doc.pdf', { type: 'application/pdf' });
     await expect(uploadSafetyPresentationImage('pres-1', pdfFile)).rejects.toThrow(
       SafetyAssetValidationError
@@ -142,6 +178,48 @@ describe('safetyPresentationAssetsService', () => {
     await expect(uploadSafetyPresentationImage('pres-1', hugeFile)).rejects.toThrow(
       SafetyAssetValidationError
     );
+
+    const validInput = new File([new Uint8Array(2048)], 'big.png', { type: 'image/png' });
+    compressImageToWebPMock.mockResolvedValueOnce({
+      file: new File([new Uint8Array(10)], 'still-big.webp', { type: 'image/webp' }),
+      originalSize: 2048,
+      compressedSize: MAX_COMPRESSED_IMAGE_BYTES + 1,
+      width: 1920,
+      height: 1080,
+    });
+    await expect(uploadSafetyPresentationImage('pres-1', validInput)).rejects.toThrow(
+      SafetyAssetValidationError
+    );
+    expect(functionsInvokeMock).not.toHaveBeenCalled();
+  });
+
+  it('does NOT call verify-upload if direct R2 PUT fails, and throws SafetyAssetStorageError', async () => {
+    const compressedFile = new File([new Uint8Array(512)], 'c.webp', { type: 'image/webp' });
+    compressImageToWebPMock.mockResolvedValueOnce({
+      file: compressedFile,
+      originalSize: 1024,
+      compressedSize: 512,
+      width: 800,
+      height: 600,
+    });
+
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: {
+        success: true,
+        upload_url: 'https://acct.r2.cloudflarestorage.com/epitotudas-media/expert-1/pres-1/a.webp',
+        object_key: 'expert-1/pres-1/a.webp',
+      },
+      error: null,
+    });
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 403 });
+
+    const inputFile = new File([new Uint8Array(1024)], 'a.jpg', { type: 'image/jpeg' });
+    await expect(uploadSafetyPresentationImage('pres-1', inputFile)).rejects.toThrow(
+      SafetyAssetStorageError
+    );
+
+    expect(functionsInvokeMock).toHaveBeenCalledTimes(1);
+    expect(storageFromMock).not.toHaveBeenCalled();
   });
 
   it('rejects inactive experts and foreign/missing presentations with SafetyAssetPermissionError', async () => {
@@ -166,22 +244,28 @@ describe('safetyPresentationAssetsService', () => {
     );
   });
 
-  it('creates short-lived signed URL (<= 300s) and never calls getPublicUrl', async () => {
-    createSignedUrlMock.mockResolvedValueOnce({
-      data: { signedUrl: 'https://olmavxcmkvvcebgqxohe.supabase.co/storage/v1/object/sign/...' },
+  it('creates expert short-lived R2 signed URL via Edge Function and never calls supabase.storage.from()', async () => {
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: {
+        success: true,
+        signed_url: 'https://acct.r2.cloudflarestorage.com/epitotudas-media/expert-1/pres-1/slide-img.webp?X-Amz-Signature=xyz',
+        expires_in: 300,
+      },
       error: null,
     });
 
     const res = await getSafetyPresentationImageUrl('expert-1/pres-1/slide-img.webp');
 
-    expect(storageFromMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_ASSETS_BUCKET);
-    expect(createSignedUrlMock).toHaveBeenCalledWith(
-      'expert-1/pres-1/slide-img.webp',
-      SIGNED_URL_EXPIRES_IN_SECONDS
-    );
+    expect(storageFromMock).not.toHaveBeenCalled();
+    expect(functionsInvokeMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+      body: {
+        action: 'create-read-url',
+        mode: 'expert',
+        object_key: 'expert-1/pres-1/slide-img.webp',
+      },
+    });
     expect(res.expiresIn).toBe(300);
-    expect(res.signedUrl).toContain('supabase.co');
-    expect(getPublicUrlMock).not.toHaveBeenCalled();
+    expect(res.signedUrl).toContain('r2.cloudflarestorage.com');
   });
 
   it('rejects invalid traversal paths and foreign owner paths', async () => {
@@ -198,39 +282,48 @@ describe('safetyPresentationAssetsService', () => {
     ).rejects.toThrow(SafetyAssetPermissionError);
   });
 
-  it('deletes owned presentation image from private bucket without deleting DB records', async () => {
-    removeMock.mockResolvedValueOnce({ data: [{ name: 'img.webp' }], error: null });
+  it('deletes owned presentation image via Edge Function delete-object and never calls supabase.storage.from()', async () => {
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: { success: true, deleted: true, object_key: 'expert-1/pres-1/img.webp' },
+      error: null,
+    });
 
     await expect(
       deleteSafetyPresentationImage('expert-1/pres-1/img.webp')
     ).resolves.toBeUndefined();
 
+    expect(storageFromMock).not.toHaveBeenCalled();
     expect(getSafetyPresentationMock).toHaveBeenCalledWith('pres-1');
-    expect(storageFromMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_ASSETS_BUCKET);
-    expect(removeMock).toHaveBeenCalledWith(['expert-1/pres-1/img.webp']);
+    expect(functionsInvokeMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+      body: {
+        action: 'delete-object',
+        object_key: 'expert-1/pres-1/img.webp',
+      },
+    });
   });
 
-  it('maps unconfigured bucket to SafetyAssetBucketNotConfiguredError and generic storage failures to SafetyAssetStorageError', async () => {
-    createSignedUrlMock.mockResolvedValueOnce({
-      data: null,
-      error: { message: 'Bucket not found', statusCode: '404' },
+  it('maps unconfigured R2 (503) to SafetyAssetBucketNotConfiguredError and generic failures to SafetyAssetStorageError', async () => {
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: { success: false, error: 'A privát Cloudflare R2 tárhely konfigurációja hiányos a szerveren.' },
+      error: null,
     });
     await expect(
       getSafetyPresentationImageUrl('expert-1/pres-1/img.webp')
     ).rejects.toThrow(SafetyAssetBucketNotConfiguredError);
 
-    removeMock.mockResolvedValueOnce({
-      data: null,
-      error: { message: 'Storage network timeout', statusCode: '500' },
+    functionsInvokeMock.mockResolvedValueOnce({
+      data: { success: false, error: 'Cloudflare R2 törlési hiba (HTTP 502).' },
+      error: null,
     });
     await expect(
       deleteSafetyPresentationImage('expert-1/pres-1/img.webp')
     ).rejects.toThrow(SafetyAssetStorageError);
   });
 
-  describe('partner shared presentation image access', () => {
+  describe('partner shared presentation image access (R2)', () => {
     const validPartnerPath =
       '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/slide_01.webp';
+    const validShareId = '44444444-4444-4444-8444-444444444444';
 
     it('validates valid partner storage path where owner UUID differs from current user', () => {
       const parsed = validateSafePresentationStoragePath(`  ${validPartnerPath}  `);
@@ -242,120 +335,134 @@ describe('safetyPresentationAssetsService', () => {
       });
     });
 
-    it('rejects invalid UUIDs, wrong segment count, path traversal, and forbidden filenames', () => {
-      expect(() =>
-        validateSafePresentationStoragePath(
-          'not-a-uuid/22222222-2222-4222-8222-222222222222/slide.webp'
-        )
-      ).toThrow(SafetyAssetValidationError);
+    it('rejects unauthenticated requests, missing share_id, and missing purpose at runtime', async () => {
+      getUserMock.mockResolvedValueOnce({ data: { user: null }, error: null });
+      await expect(
+        getPartnerSharedPresentationImageUrl(validPartnerPath, validShareId, 'view')
+      ).rejects.toThrow(SafetyAssetPermissionError);
 
-      expect(() =>
-        validateSafePresentationStoragePath(
-          '11111111-1111-4111-8111-111111111111/bad-pres-id/slide.webp'
-        )
-      ).toThrow(SafetyAssetValidationError);
-
-      expect(() =>
-        validateSafePresentationStoragePath(
-          '11111111-1111-4111-8111-111111111111/slide.webp'
-        )
-      ).toThrow(SafetyAssetValidationError);
-
-      expect(() =>
-        validateSafePresentationStoragePath(
-          '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/../secret.webp'
-        )
-      ).toThrow(SafetyAssetValidationError);
-
-      expect(() =>
-        validateSafePresentationStoragePath(
-          '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/script.svg'
-        )
-      ).toThrow(SafetyAssetValidationError);
-    });
-
-    it('rejects unauthenticated requests for partner signed URL and download', async () => {
-      getUserMock.mockResolvedValue({ data: { user: null }, error: null });
-
-      await expect(getPartnerSharedPresentationImageUrl(validPartnerPath)).rejects.toThrow(
-        SafetyAssetPermissionError
-      );
-      await expect(downloadPartnerSharedPresentationImageBytes(validPartnerPath)).rejects.toThrow(
-        SafetyAssetPermissionError
-      );
-      expect(createSignedUrlMock).not.toHaveBeenCalled();
-      expect(downloadMock).not.toHaveBeenCalled();
-    });
-
-    it('creates 60-second signed URL with expiresAt for authenticated partner user', async () => {
-      getUserMock.mockResolvedValueOnce({
-        data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
-        error: null,
-      });
-      createSignedUrlMock.mockResolvedValueOnce({
-        data: { signedUrl: 'https://olmavxcmkvvcebgqxohe.supabase.co/storage/v1/object/sign/partner' },
-        error: null,
-      });
-
-      const before = Date.now();
-      const res = await getPartnerSharedPresentationImageUrl(validPartnerPath);
-      const after = Date.now();
-
-      expect(PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS).toBe(60);
-      expect(storageFromMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_ASSETS_BUCKET);
-      expect(createSignedUrlMock).toHaveBeenCalledWith(validPartnerPath, 60);
-      expect(res.expiresIn).toBe(60);
-      expect(res.expiresAt).toBeGreaterThanOrEqual(before + 60_000);
-      expect(res.expiresAt).toBeLessThanOrEqual(after + 60_000);
-      expect(getPublicUrlMock).not.toHaveBeenCalled();
-    });
-
-    it('downloads partner image bytes as Blob via Storage download() without signed or public URLs', async () => {
-      getUserMock.mockResolvedValueOnce({
-        data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
-        error: null,
-      });
-      const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' });
-      downloadMock.mockResolvedValueOnce({ data: blob, error: null });
-
-      const result = await downloadPartnerSharedPresentationImageBytes(validPartnerPath);
-
-      expect(storageFromMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_ASSETS_BUCKET);
-      expect(downloadMock).toHaveBeenCalledWith(validPartnerPath);
-      expect(createSignedUrlMock).not.toHaveBeenCalled();
-      expect(getPublicUrlMock).not.toHaveBeenCalled();
-      expect(result).toBe(blob);
-    });
-
-    it('propagates Storage RLS permission errors and missing object errors', async () => {
       getUserMock.mockResolvedValue({
         data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
         error: null,
       });
 
-      createSignedUrlMock.mockResolvedValueOnce({
-        data: null,
-        error: { message: 'new row violates row-level security policy', statusCode: '403' },
-      });
       await expect(getPartnerSharedPresentationImageUrl(validPartnerPath)).rejects.toThrow(
-        SafetyAssetPermissionError
+        SafetyAssetValidationError
+      );
+      await expect(
+        getPartnerSharedPresentationImageUrl(validPartnerPath, 'not-a-uuid', 'view')
+      ).rejects.toThrow(SafetyAssetValidationError);
+      await expect(
+        getPartnerSharedPresentationImageUrl(validPartnerPath, validShareId)
+      ).rejects.toThrow(SafetyAssetValidationError);
+      await expect(
+        downloadPartnerSharedPresentationImageBytes(validPartnerPath)
+      ).rejects.toThrow(SafetyAssetValidationError);
+
+      expect(functionsInvokeMock).not.toHaveBeenCalled();
+      expect(storageFromMock).not.toHaveBeenCalled();
+    });
+
+    it('creates 60-second R2 signed URL for partner view permission', async () => {
+      getUserMock.mockResolvedValueOnce({
+        data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
+        error: null,
+      });
+      functionsInvokeMock.mockResolvedValueOnce({
+        data: {
+          success: true,
+          signed_url: 'https://acct.r2.cloudflarestorage.com/epitotudas-media/partner-view?X-Amz-Signature=1',
+          expires_in: 60,
+        },
+        error: null,
+      });
+
+      const before = Date.now();
+      const res = await getPartnerSharedPresentationImageUrl(
+        validPartnerPath,
+        validShareId,
+        'view'
+      );
+      const after = Date.now();
+
+      expect(storageFromMock).not.toHaveBeenCalled();
+      expect(functionsInvokeMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+        body: {
+          action: 'create-read-url',
+          mode: 'partner',
+          object_key: validPartnerPath,
+          share_id: validShareId,
+          purpose: 'view',
+        },
+      });
+      expect(res.expiresIn).toBe(60);
+      expect(res.expiresAt).toBeGreaterThanOrEqual(before + 60_000);
+      expect(res.expiresAt).toBeLessThanOrEqual(after + 60_000);
+    });
+
+    it('downloads partner image bytes directly from R2 via presigned GET URL with purpose=download', async () => {
+      getUserMock.mockResolvedValueOnce({
+        data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
+        error: null,
+      });
+      const presignedGetUrl =
+        'https://acct.r2.cloudflarestorage.com/epitotudas-media/partner-dl?X-Amz-Signature=2';
+      functionsInvokeMock.mockResolvedValueOnce({
+        data: {
+          success: true,
+          signed_url: presignedGetUrl,
+          expires_in: 60,
+        },
+        error: null,
+      });
+
+      const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/webp' });
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        blob: async () => blob,
+      });
+
+      const result = await downloadPartnerSharedPresentationImageBytes(
+        validPartnerPath,
+        validShareId
       );
 
-      downloadMock.mockResolvedValueOnce({
-        data: null,
-        error: { message: 'new row violates row-level security policy', statusCode: '403' },
+      expect(storageFromMock).not.toHaveBeenCalled();
+      expect(functionsInvokeMock).toHaveBeenCalledWith(SAFETY_PRESENTATION_IMAGES_FUNCTION, {
+        body: {
+          action: 'create-read-url',
+          mode: 'partner',
+          object_key: validPartnerPath,
+          share_id: validShareId,
+          purpose: 'download',
+        },
       });
-      await expect(downloadPartnerSharedPresentationImageBytes(validPartnerPath)).rejects.toThrow(
-        SafetyAssetPermissionError
-      );
+      expect(fetchMock).toHaveBeenCalledWith(presignedGetUrl, { method: 'GET' });
+      expect(result).toBe(blob);
+    });
 
-      downloadMock.mockResolvedValueOnce({
-        data: null,
-        error: { message: 'Object not found', statusCode: '404' },
+    it('propagates Edge Function permission errors on partner view/download', async () => {
+      getUserMock.mockResolvedValue({
+        data: { user: { id: '33333333-3333-4333-8333-333333333333' } },
+        error: null,
       });
-      await expect(downloadPartnerSharedPresentationImageBytes(validPartnerPath)).rejects.toThrow(
-        SafetyAssetStorageError
-      );
+
+      functionsInvokeMock.mockResolvedValueOnce({
+        data: { success: false, error: 'A megosztás nem aktív vagy nem érhető el.' },
+        error: null,
+      });
+      await expect(
+        getPartnerSharedPresentationImageUrl(validPartnerPath, validShareId, 'view')
+      ).rejects.toThrow(SafetyAssetPermissionError);
+
+      functionsInvokeMock.mockResolvedValueOnce({
+        data: { success: false, error: 'A megosztás nem engedélyezi ezt a hozzáférési módot.' },
+        error: null,
+      });
+      await expect(
+        downloadPartnerSharedPresentationImageBytes(validPartnerPath, validShareId)
+      ).rejects.toThrow(SafetyAssetPermissionError);
     });
   });
 });

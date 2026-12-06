@@ -262,6 +262,12 @@ export default function SafetyPresentationPlayerModal({
   }, [open, presentationId, partnerShare, loadData, loadPartnerSnapshot]);
 
   useEffect(() => {
+    inFlightPathsRef.current.clear();
+    setSignedUrlCache({});
+    setSignedUrlErrors({});
+  }, [partnerShare?.shareId]);
+
+  useEffect(() => {
     const handleFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
@@ -302,7 +308,7 @@ export default function SafetyPresentationPlayerModal({
     for (const path of pathsToFetch) {
       inFlightPaths.add(path);
       const request = isPartnerMode
-        ? getPartnerSharedPresentationImageUrl(path).then((res) => ({
+        ? getPartnerSharedPresentationImageUrl(path, partnerShare?.shareId, 'view').then((res) => ({
             signedUrl: res.signedUrl,
             expiresAt: res.expiresAt,
           }))
@@ -375,7 +381,16 @@ export default function SafetyPresentationPlayerModal({
         window.clearTimeout(expiryTimerId);
       }
     };
-  }, [open, started, currentSlide, loadError, isPartnerMode, signedUrlCache, signedUrlErrors]);
+  }, [
+    open,
+    started,
+    currentSlide,
+    loadError,
+    isPartnerMode,
+    partnerShare?.shareId,
+    signedUrlCache,
+    signedUrlErrors,
+  ]);
 
   const exitFullscreenIfActive = useCallback(async () => {
     if (document.fullscreenElement) {
