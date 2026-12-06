@@ -105,9 +105,9 @@ const LAYOUT_META: Record<
 };
 
 const IMAGE_SIZE_PLAYER_CLASSES: Record<SafetySlideImageSize, string> = {
-  medium: 'w-auto max-w-full sm:max-w-sm max-h-[34vh] sm:max-h-[40vh] lg:max-h-[42vh] object-contain',
-  large: 'w-auto max-w-full sm:max-w-xl max-h-[48vh] sm:max-h-[55vh] lg:max-h-[60vh] object-contain',
-  full: 'w-full max-w-full max-h-[52vh] sm:max-h-[60vh] lg:max-h-[66vh] object-contain',
+  medium: 'w-auto max-w-full sm:max-w-md max-h-[26vh] sm:max-h-[30vh] lg:max-h-[38vh] object-contain',
+  large: 'w-auto max-w-full sm:max-w-2xl max-h-[30vh] sm:max-h-[34vh] lg:max-h-[48vh] object-contain',
+  full: 'w-full max-w-full max-h-[34vh] sm:max-h-[38vh] lg:max-h-[52vh] object-contain',
 };
 
 const IMAGE_ALIGN_PLAYER_CLASSES: Record<SafetySlideImageAlign, string> = {
@@ -669,10 +669,10 @@ export default function SafetyPresentationPlayerModal({
 
     return (
       <div
-        className="w-full flex-1 lg:flex-none lg:max-w-6xl lg:aspect-video bg-transparent lg:bg-gradient-to-br lg:from-[#0b1220] lg:via-[#101827] lg:to-[#171226] border-0 rounded-none px-4 py-4 sm:px-6 sm:py-5 lg:p-10 flex flex-col justify-between gap-4 shadow-none lg:overflow-y-auto"
+        className="w-full flex-1 min-h-0 bg-transparent border-0 rounded-none px-3 py-2 sm:px-6 sm:py-3 lg:px-12 lg:py-6 flex flex-col justify-between gap-2 sm:gap-3 shadow-none"
       >
         {/* Slide Header */}
-        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-b border-white/10 pb-2 sm:pb-3 shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-b border-white/10 pb-1.5 sm:pb-2 shrink-0">
           <span className={`px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border ${meta.badgeCls}`}>
             {meta.label}
           </span>
@@ -683,7 +683,7 @@ export default function SafetyPresentationPlayerModal({
 
         {/* Slide Body */}
         {slide.layout_type === 'title' ? (
-          <div className="lg:my-auto py-2 sm:py-4 lg:py-6 text-center space-y-3 sm:space-y-5 max-w-3xl w-full mx-auto">
+          <div className="my-auto py-1 sm:py-2 text-center space-y-2.5 sm:space-y-4 max-w-5xl w-full mx-auto">
             <h1 className="text-xl sm:text-3xl lg:text-5xl font-black text-[#f8fafc] leading-tight break-words">
               {slide.title}
             </h1>
@@ -692,20 +692,20 @@ export default function SafetyPresentationPlayerModal({
                 <Briefcase size={13} /> {presentation.target_role_label}
               </div>
             )}
-            <div className="space-y-2.5 sm:space-y-3 text-left">{blocks.map(renderBlock)}</div>
+            <div className="space-y-2 sm:space-y-3 text-left">{blocks.map(renderBlock)}</div>
           </div>
         ) : slide.layout_type === 'text_image' && imageBlocks.length > 0 ? (
-          <div className="lg:my-auto py-2 sm:py-4 space-y-3 sm:space-y-5">
+          <div className="my-auto py-1 sm:py-2 space-y-2 sm:space-y-4 w-full">
             <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-[#f8fafc] leading-snug break-words">
               {slide.title}
             </h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5 items-start">
-              <div className="space-y-2.5 sm:space-y-3">{nonImageBlocks.map(renderBlock)}</div>
-              <div className="space-y-2.5 sm:space-y-3">{imageBlocks.map(renderBlock)}</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-6 items-start">
+              <div className="space-y-2 sm:space-y-3">{nonImageBlocks.map(renderBlock)}</div>
+              <div className="space-y-2 sm:space-y-3">{imageBlocks.map(renderBlock)}</div>
             </div>
           </div>
         ) : (
-          <div className="lg:my-auto py-2 sm:py-4 space-y-3 sm:space-y-5">
+          <div className="my-auto py-1 sm:py-2 space-y-2 sm:space-y-4 w-full">
             <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-[#f8fafc] leading-snug break-words">
               {slide.title}
             </h2>
@@ -730,12 +730,12 @@ export default function SafetyPresentationPlayerModal({
       className="fixed inset-0 z-50 h-dvh bg-[#07090d] text-white flex flex-col overflow-hidden"
     >
       {/* TOP BAR */}
-      <header className="px-2.5 sm:px-6 py-2 sm:py-3 bg-[#0f131b] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
-        <div className="min-w-0 flex-1 basis-48 flex items-center gap-2 sm:gap-3">
-          <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md sm:rounded-lg text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-[#162738] text-[#5ce1e6] border border-[#284b63] shrink-0">
+      <header className="px-2 sm:px-6 py-1.5 sm:py-2.5 bg-[#0f131b] border-b border-white/10 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="min-w-0 flex-1 flex items-center gap-2 sm:gap-3">
+          <span className="hidden sm:inline-flex px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-[#162738] text-[#5ce1e6] border border-[#284b63] shrink-0">
             Online előadás
           </span>
-          <h3 className="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2 sm:truncate">
+          <h3 className="min-w-0 text-xs sm:text-sm font-bold text-white leading-snug truncate">
             {presentation?.title || 'Betöltés...'}
           </h3>
         </div>
@@ -750,8 +750,10 @@ export default function SafetyPresentationPlayerModal({
                   ? 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]'
                   : 'bg-[#171c26] text-gray-300 border-white/10 hover:text-white'
               }`}
+              title="Előadói jegyzetek"
             >
-              <StickyNote size={13} /> Jegyzetek
+              <StickyNote size={13} />
+              <span className="hidden sm:inline">Jegyzetek</span>
             </button>
           )}
 
@@ -781,9 +783,9 @@ export default function SafetyPresentationPlayerModal({
 
       {/* BODY */}
       <div
-        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col lg:items-center ${
+        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col ${
           started && currentSlide && !loading && !loadError
-            ? 'bg-gradient-to-b from-[#0b1220] via-[#101827] to-[#171226] lg:bg-none p-0'
+            ? 'bg-gradient-to-br from-[#0b1220] via-[#101827] to-[#171226] p-0'
             : 'items-center p-3 sm:p-4 lg:p-6'
         }`}
       >
@@ -861,8 +863,8 @@ export default function SafetyPresentationPlayerModal({
 
         {/* ACTIVE SLIDE STAGE + OPTIONAL NOTES */}
         {!loading && !loadError && presentation && started && currentSlide && (
-          <div className="w-full flex-1 flex flex-col lg:flex-none lg:my-auto lg:max-w-7xl lg:flex-row lg:items-stretch lg:justify-center lg:gap-4">
-            <div className="flex-1 w-full flex flex-col lg:items-center lg:justify-center">
+          <div className="w-full flex-1 min-h-0 flex flex-col lg:flex-row lg:items-stretch lg:gap-4">
+            <div className="flex-1 min-w-0 min-h-0 w-full flex flex-col">
               {renderSlideCanvas(currentSlide)}
             </div>
 
