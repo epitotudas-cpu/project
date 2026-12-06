@@ -626,48 +626,52 @@ export default function SafetyPresentationPlayerModal({
 
     return (
       <div
-        className={`w-full max-w-6xl aspect-video bg-gradient-to-br from-[#0b1220] via-[#101827] to-[#171226] border ${meta.accentBorder} rounded-3xl p-5 sm:p-8 lg:p-10 flex flex-col justify-between shadow-2xl overflow-y-auto`}
+        className={`w-full flex-1 lg:flex-none lg:max-w-6xl lg:aspect-video bg-transparent lg:bg-gradient-to-br lg:from-[#0b1220] lg:via-[#101827] lg:to-[#171226] border-0 lg:border ${meta.accentBorder} rounded-none lg:rounded-3xl px-4 py-4 sm:px-6 sm:py-5 lg:p-10 flex flex-col justify-between gap-4 shadow-none lg:shadow-2xl lg:overflow-y-auto`}
       >
         {/* Slide Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3 shrink-0">
-          <span className={`px-3 py-1 rounded-full text-[11px] font-bold border ${meta.badgeCls}`}>
+        <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 border-b border-white/10 pb-2 sm:pb-3 shrink-0">
+          <span className={`px-2.5 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-bold border ${meta.badgeCls}`}>
             {meta.label}
           </span>
-          <span className="text-xs text-gray-400 font-medium truncate max-w-xs sm:max-w-md">
+          <span className="text-[11px] sm:text-xs text-gray-400 font-medium break-words sm:truncate sm:max-w-md">
             {presentation?.title}
           </span>
         </div>
 
         {/* Slide Body */}
         {slide.layout_type === 'title' ? (
-          <div className="my-auto py-6 text-center space-y-5 max-w-3xl mx-auto">
-            <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black text-[#f8fafc] leading-tight">
+          <div className="lg:my-auto py-2 sm:py-4 lg:py-6 text-center space-y-3 sm:space-y-5 max-w-3xl w-full mx-auto">
+            <h1 className="text-xl sm:text-3xl lg:text-5xl font-black text-[#f8fafc] leading-tight break-words">
               {slide.title}
             </h1>
             {presentation?.target_role_label && (
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#221933] text-[#c4b5fd] border border-[#3b2c59] text-xs font-bold">
+              <div className="inline-flex items-center gap-2 px-3 py-1 sm:px-4 sm:py-1.5 rounded-full bg-[#221933] text-[#c4b5fd] border border-[#3b2c59] text-xs font-bold">
                 <Briefcase size={13} /> {presentation.target_role_label}
               </div>
             )}
-            <div className="space-y-3 text-left">{blocks.map(renderBlock)}</div>
+            <div className="space-y-2.5 sm:space-y-3 text-left">{blocks.map(renderBlock)}</div>
           </div>
         ) : slide.layout_type === 'text_image' && imageBlocks.length > 0 ? (
-          <div className="my-auto py-4 space-y-5">
-            <h2 className="text-xl sm:text-3xl font-black text-[#f8fafc]">{slide.title}</h2>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-              <div className="space-y-3">{nonImageBlocks.map(renderBlock)}</div>
-              <div className="space-y-3">{imageBlocks.map(renderBlock)}</div>
+          <div className="lg:my-auto py-2 sm:py-4 space-y-3 sm:space-y-5">
+            <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-[#f8fafc] leading-snug break-words">
+              {slide.title}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5 items-start">
+              <div className="space-y-2.5 sm:space-y-3">{nonImageBlocks.map(renderBlock)}</div>
+              <div className="space-y-2.5 sm:space-y-3">{imageBlocks.map(renderBlock)}</div>
             </div>
           </div>
         ) : (
-          <div className="my-auto py-4 space-y-5">
-            <h2 className="text-xl sm:text-3xl font-black text-[#f8fafc]">{slide.title}</h2>
-            <div className="space-y-3">{blocks.map(renderBlock)}</div>
+          <div className="lg:my-auto py-2 sm:py-4 space-y-3 sm:space-y-5">
+            <h2 className="text-lg sm:text-2xl lg:text-3xl font-black text-[#f8fafc] leading-snug break-words">
+              {slide.title}
+            </h2>
+            <div className="space-y-2.5 sm:space-y-3">{blocks.map(renderBlock)}</div>
           </div>
         )}
 
         {/* Slide Footer */}
-        <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3 text-[11px] text-gray-400 font-mono shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 sm:pt-3 text-[10px] sm:text-[11px] text-gray-400 font-mono shrink-0">
           <span>ÉpítőTudás • Munkavédelmi Stúdió</span>
           <span>
             Dia {currentIndex + 1} / {slides.length}
@@ -680,25 +684,25 @@ export default function SafetyPresentationPlayerModal({
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 z-50 bg-[#07090d] text-white flex flex-col overflow-hidden"
+      className="fixed inset-0 z-50 h-dvh bg-[#07090d] text-white flex flex-col overflow-hidden"
     >
       {/* TOP BAR */}
-      <header className="px-4 sm:px-6 py-3 bg-[#0f131b] border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="min-w-0 flex items-center gap-3">
-          <span className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-[#162738] text-[#5ce1e6] border border-[#284b63]">
+      <header className="px-2.5 sm:px-6 py-2 sm:py-3 bg-[#0f131b] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="min-w-0 flex-1 basis-48 flex items-center gap-2 sm:gap-3">
+          <span className="px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md sm:rounded-lg text-[9px] sm:text-[10px] font-black uppercase tracking-wider bg-[#162738] text-[#5ce1e6] border border-[#284b63] shrink-0">
             Online előadás
           </span>
-          <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+          <h3 className="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2 sm:truncate">
             {presentation?.title || 'Betöltés...'}
           </h3>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           {started && currentSlide && (
             <button
               type="button"
               onClick={() => setShowNotes((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer ${
+              className={`px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold border flex items-center gap-1 sm:gap-1.5 cursor-pointer ${
                 showNotes
                   ? 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]'
                   : 'bg-[#171c26] text-gray-300 border-white/10 hover:text-white'
@@ -712,7 +716,7 @@ export default function SafetyPresentationPlayerModal({
             <button
               type="button"
               onClick={() => void handleToggleFullscreen()}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#171c26] text-gray-300 border border-white/10 hover:text-white flex items-center gap-1.5 cursor-pointer"
+              className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold bg-[#171c26] text-gray-300 border border-white/10 hover:text-white flex items-center gap-1.5 cursor-pointer"
               title={isFullscreen ? 'Kilépés teljes képernyőből' : 'Teljes képernyő'}
             >
               {isFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
@@ -725,21 +729,27 @@ export default function SafetyPresentationPlayerModal({
           <button
             type="button"
             onClick={() => void handleClosePlayer()}
-            className="px-3 py-1.5 rounded-xl text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 flex items-center gap-1.5 cursor-pointer"
+            className="px-2 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/30 flex items-center gap-1 sm:gap-1.5 cursor-pointer"
           >
-            <X size={14} /> Kilépés
+            <X size={13} /> Kilépés
           </button>
         </div>
       </header>
 
       {/* BODY */}
-      <div className="flex-1 overflow-y-auto flex flex-col items-center justify-center p-4 sm:p-6">
+      <div
+        className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col lg:items-center lg:p-6 ${
+          started && currentSlide && !loading && !loadError
+            ? 'bg-gradient-to-b from-[#0b1220] via-[#101827] to-[#171226] lg:bg-none p-0'
+            : 'items-center p-3 sm:p-4'
+        }`}
+      >
         {loading && (
-          <div className="text-xs text-gray-400">Prezentáció és diák betöltése...</div>
+          <div className="my-auto text-xs text-gray-400">Prezentáció és diák betöltése...</div>
         )}
 
         {!loading && loadError && (
-          <div className="max-w-md w-full bg-[#12161f] border border-red-500/30 rounded-2xl p-6 text-center space-y-3">
+          <div className="my-auto max-w-md w-full bg-[#12161f] border border-red-500/30 rounded-2xl p-5 sm:p-6 text-center space-y-3">
             <AlertCircle size={28} className="mx-auto text-red-400" />
             <p className="text-xs text-red-200">{loadError}</p>
             <button
@@ -760,7 +770,7 @@ export default function SafetyPresentationPlayerModal({
 
         {/* START SCREEN */}
         {!loading && !loadError && presentation && !started && (
-          <div className="max-w-2xl w-full bg-gradient-to-br from-[#0f172a] via-[#121826] to-[#1a1625] border border-[#2b3f6b] rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
+          <div className="my-auto max-w-2xl w-full bg-gradient-to-br from-[#0f172a] via-[#121826] to-[#1a1625] border border-[#2b3f6b] rounded-2xl sm:rounded-3xl p-4 sm:p-8 space-y-4 sm:space-y-6 shadow-2xl">
             <div className="flex flex-wrap items-center gap-2">
               <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#5ce1e6]/15 text-[#5ce1e6] border border-[#5ce1e6]/30 inline-flex items-center gap-1.5">
                 <Layers size={13} /> {slides.length} dia
@@ -808,13 +818,13 @@ export default function SafetyPresentationPlayerModal({
 
         {/* ACTIVE SLIDE STAGE + OPTIONAL NOTES */}
         {!loading && !loadError && presentation && started && currentSlide && (
-          <div className="w-full max-w-7xl flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-4">
-            <div className="flex-1 w-full flex justify-center">
+          <div className="w-full flex-1 flex flex-col lg:flex-none lg:my-auto lg:max-w-7xl lg:flex-row lg:items-stretch lg:justify-center lg:gap-4">
+            <div className="flex-1 w-full flex flex-col lg:items-center lg:justify-center">
               {renderSlideCanvas(currentSlide)}
             </div>
 
             {showNotes && (
-              <aside className="w-full lg:w-80 bg-[#12161f] border border-[#3b2c59] rounded-2xl p-4 space-y-2 shrink-0">
+              <aside className="mx-4 mb-4 lg:mx-0 lg:mb-0 lg:w-80 bg-[#12161f] border border-[#3b2c59] rounded-2xl p-4 space-y-2 shrink-0">
                 <h4 className="text-xs font-black text-[#c4b5fd] uppercase flex items-center gap-1.5">
                   <StickyNote size={13} /> Előadói jegyzetek
                 </h4>
@@ -831,7 +841,7 @@ export default function SafetyPresentationPlayerModal({
 
       {/* BOTTOM NAVIGATION & PROGRESS */}
       {!loading && !loadError && started && slides.length > 0 && (
-        <footer className="px-4 sm:px-6 py-3 bg-[#0f131b] border-t border-white/10 space-y-2 shrink-0">
+        <footer className="px-2.5 sm:px-6 pt-2 sm:pt-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:pb-3 bg-[#0f131b] border-t border-white/10 space-y-1.5 sm:space-y-2 shrink-0">
           <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden">
             <div
               className="h-full bg-[#5ce1e6] transition-all duration-200"
@@ -839,48 +849,48 @@ export default function SafetyPresentationPlayerModal({
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={goToFirst}
                 disabled={currentIndex === 0}
-                className="p-2 rounded-xl bg-[#171c26] text-gray-200 border border-white/10 cursor-pointer disabled:opacity-30"
+                className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-[#171c26] text-gray-200 border border-white/10 cursor-pointer disabled:opacity-30"
                 title="Első dia (Home)"
               >
-                <SkipBack size={15} />
+                <SkipBack size={14} />
               </button>
               <button
                 type="button"
                 onClick={goPrev}
                 disabled={currentIndex === 0}
-                className="px-3 py-2 rounded-xl bg-[#171c26] text-gray-200 border border-white/10 text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-30"
+                className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl bg-[#171c26] text-gray-200 border border-white/10 text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-30"
               >
-                <ChevronLeft size={15} /> Előző
+                <ChevronLeft size={14} /> Előző
               </button>
             </div>
 
-            <span className="text-xs font-mono font-bold text-[#5ce1e6]">
+            <span className="text-[11px] sm:text-xs font-mono font-bold text-[#5ce1e6] whitespace-nowrap">
               {currentIndex + 1} / {slides.length}
             </span>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 onClick={goNext}
                 disabled={currentIndex >= slides.length - 1}
-                className="px-3 py-2 rounded-xl bg-[#4165b4] hover:bg-[#365496] text-white text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-30"
+                className="px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl bg-[#4165b4] hover:bg-[#365496] text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 cursor-pointer disabled:opacity-30"
               >
-                Következő <ChevronRight size={15} />
+                Következő <ChevronRight size={14} />
               </button>
               <button
                 type="button"
                 onClick={goToLast}
                 disabled={currentIndex >= slides.length - 1}
-                className="p-2 rounded-xl bg-[#171c26] text-gray-200 border border-white/10 cursor-pointer disabled:opacity-30"
+                className="p-1.5 sm:p-2 rounded-lg sm:rounded-xl bg-[#171c26] text-gray-200 border border-white/10 cursor-pointer disabled:opacity-30"
                 title="Utolsó dia (End)"
               >
-                <SkipForward size={15} />
+                <SkipForward size={14} />
               </button>
             </div>
           </div>
