@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { supabase } from '../lib/supabase';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import { canAccessPartnerPanel } from '../lib/permissions';
 import { canRoleAccessModule } from '../services/permissionService';
@@ -80,8 +81,47 @@ export default function PartnerLayout({
 }: PartnerLayoutProps) {
   const { user, profile, loading, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [checkingMembership, setCheckingMembership] = useState(false);
+  const [hasPartnerMembership, setHasPartnerMembership] = useState(false);
 
-  if (loading) {
+  const isSimpleMemberRole = memberRole === 'member';
+
+  useEffect(() => {
+    if (!isSimpleMemberRole || !user?.id) {
+      setCheckingMembership(false);
+      setHasPartnerMembership(false);
+      return;
+    }
+
+    let active = true;
+    setCheckingMembership(true);
+
+    void supabase
+      .from('partner_users')
+      .select('partner_id')
+      .eq('user_id', user.id)
+      .limit(1)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        setHasPartnerMembership(Boolean(!error && data?.partner_id));
+        setCheckingMembership(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [isSimpleMemberRole, user?.id]);
+
+  const isRestrictedPartnerMember = isSimpleMemberRole && hasPartnerMembership;
+
+  useEffect(() => {
+    if (isRestrictedPartnerMember && activeView === 'dashboard') {
+      onNavigateView('partner_learning');
+    }
+  }, [isRestrictedPartnerMember, activeView, onNavigateView]);
+
+  if (loading || (isSimpleMemberRole && checkingMembership)) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
         <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-500 border-r-transparent" />
@@ -120,7 +160,20 @@ export default function PartnerLayout({
     );
   }
 
-  if (!canAccessPartnerPanel(profile, memberRole, user?.user_metadata)) {
+  const hasStandardPanelAccess = canAccessPartnerPanel(profile, memberRole, user?.user_metadata);
+
+  if (isRestrictedPartnerMember && activeView === 'dashboard') {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-blue-500 border-r-transparent" />
+      </div>
+    );
+  }
+
+  const isRestrictedMemberLearningView =
+    isRestrictedPartnerMember && activeView === 'partner_learning';
+
+  if (!hasStandardPanelAccess && !isRestrictedMemberLearningView) {
     return (
       <AccessDeniedPage
         userEmail={profile?.email || user?.email || null}
@@ -160,6 +213,7 @@ export default function PartnerLayout({
     { id: 'package_builder', moduleId: 'learning', label: 'Tananyag összeállítása', icon: Layers },
     { id: 'assigned_materials', moduleId: 'learning', label: 'Kiosztott tananyagok', icon: CheckSquare },
     { id: 'tests', moduleId: 'learning', label: 'Tesztek', icon: FileCheck },
+    { id: 'partner_learning', moduleId: 'learning', label: 'Oktatási Anyagok & Tesztek', icon: GraduationCap },
     { id: 'progress', moduleId: 'partner_stats', label: 'Előrehaladás', icon: TrendingUp },
     { id: 'settings', moduleId: 'partner_profile', label: 'Saját beállítások', icon: User },
   ];
@@ -168,9 +222,13 @@ export default function PartnerLayout({
   const schoolPermissionRole = profile?.role === 'admin' ? 'admin' : 'school';
 
   // Filter nav items based on role
-  const availableNavItems = isTeacher
+  const availableNavItems = isRestrictedPartnerMember
+    ? PARTNER_NAV_ITEMS.filter((item) => item.id === 'partner_learning')
+    : isTeacher
     ? teacherNavItems.filter((item) =>
-        item.id === 'dashboard' ? true : canRoleAccessModule(teacherPermissionRole, item.moduleId)
+        item.id === 'dashboard' || item.id === 'partner_learning'
+          ? true
+          : canRoleAccessModule(teacherPermissionRole, item.moduleId)
       )
     : PARTNER_NAV_ITEMS.map((item) => {
         if (item.id === 'dashboard') {
@@ -192,10 +250,11 @@ export default function PartnerLayout({
           return (
             item.id === 'dashboard' ||
             item.id === 'partner_profile' ||
+            item.id === 'partner_learning' ||
             (item.id === 'categories' && canRoleAccessModule(schoolPermissionRole, item.moduleId))
           );
         }
-        if (item.id === 'dashboard') return true;
+        if (item.id === 'dashboard' || item.id === 'partner_learning') return true;
         return canRoleAccessModule(role, item.moduleId);
       });
 

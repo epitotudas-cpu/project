@@ -250,6 +250,8 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
   });
 
   const isPartner = Boolean(user) && isPartnerMember && !isAdmin;
+  const hasVerifiedSimpleMemberAccess =
+    Boolean(user) && isSimpleMember && !isAdmin && !isPartner;
 
   const currentArticleSlug = useMemo(() => {
     if (currentPage !== 'article') return null;
@@ -686,6 +688,15 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
               </button>
             )}
 
+            {hasVerifiedSimpleMemberAccess && (
+              <button
+                onClick={() => onNavigate('partner')}
+                className="hidden lg:flex items-center px-3 py-1.5 bg-blue-500 hover:bg-blue-400 text-white text-xs lg:text-sm font-extrabold rounded-xl transition-colors whitespace-nowrap shadow-sm"
+              >
+                Oktatási Anyagok & Tesztek
+              </button>
+            )}
+
             {user ? (
               /* Logged-in: user dropdown */
               <div className="relative hidden md:block" ref={userMenuRef}>
@@ -810,6 +821,17 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                             Tanári Vezérlőpult
                           </button>
                         )}
+                      </div>
+                    )}
+
+                    {hasVerifiedSimpleMemberAccess && (
+                      <div className="py-1">
+                        <button
+                          onClick={() => { setUserMenuOpen(false); onNavigate('partner'); }}
+                          className="w-full px-4 py-2 text-left text-blue-400 hover:bg-white/10 transition-colors font-bold"
+                        >
+                          Oktatási Anyagok & Tesztek
+                        </button>
                       </div>
                     )}
 
@@ -1398,6 +1420,15 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                       className="flex-1 min-w-[120px] py-2.5 px-3 bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-blue-200 font-bold text-xs rounded-xl min-h-[42px] active:bg-blue-500/35 flex items-center justify-center transition-colors cursor-pointer"
                     >
                       {isTeacher ? 'Tanár panel' : 'Partner panel'}
+                    </button>
+                  )}
+                  {hasVerifiedSimpleMemberAccess && (
+                    <button
+                      tabIndex={mobileOpen ? 0 : -1}
+                      onClick={() => { onNavigate('partner'); setMobileOpen(false); }}
+                      className="flex-1 min-w-[120px] py-2.5 px-3 bg-blue-500/20 hover:bg-blue-500/30 border border-blue-400/30 text-blue-200 font-bold text-xs rounded-xl min-h-[42px] active:bg-blue-500/35 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      Oktatási Anyagok & Tesztek
                     </button>
                   )}
                   <button

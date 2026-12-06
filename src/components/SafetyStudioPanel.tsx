@@ -17,6 +17,9 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
+  Briefcase,
+  Package,
+  Presentation,
 } from 'lucide-react';
 import {
   listOwnSafetyRules,
@@ -42,8 +45,11 @@ import { useAuth } from '../contexts/AuthContext';
 import { useToast } from './ToastProvider';
 import ConfirmDialog from './ConfirmDialog';
 import RichTextEditor from './RichTextEditor';
+import SafetyRolesTab from './SafetyRolesTab';
+import SafetyPackagesTab from './SafetyPackagesTab';
+import SafetyPresentationsTab from './SafetyPresentationsTab';
 
-type StudioTab = 'rules' | 'clone' | 'history';
+type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'clone' | 'history';
 type StatusFilter = 'all' | SafetyRuleStatus;
 
 const CARD_TYPE_OPTIONS = [
@@ -471,6 +477,42 @@ export default function SafetyStudioPanel() {
 
         <button
           type="button"
+          onClick={() => setActiveTab('roles')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+            activeTab === 'roles'
+              ? 'bg-[#4165b4] text-white shadow-md'
+              : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+          }`}
+        >
+          <Briefcase size={14} /> Feladatkörök
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('packages')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+            activeTab === 'packages'
+              ? 'bg-[#4165b4] text-white shadow-md'
+              : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+          }`}
+        >
+          <Package size={14} /> Oktatási csomagok
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('presentations')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+            activeTab === 'presentations'
+              ? 'bg-[#4165b4] text-white shadow-md'
+              : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+          }`}
+        >
+          <Presentation size={14} /> Prezentációk
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('clone')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'clone'
@@ -668,6 +710,15 @@ export default function SafetyStudioPanel() {
           )}
         </div>
       )}
+
+      {/* TAB: SAFETY ROLES */}
+      {activeTab === 'roles' && <SafetyRolesTab />}
+
+      {/* TAB: TRAINING PACKAGES */}
+      {activeTab === 'packages' && <SafetyPackagesTab />}
+
+      {/* TAB: PRESENTATIONS */}
+      {activeTab === 'presentations' && <SafetyPresentationsTab />}
 
       {/* TAB 2: CENTRAL OFFICIAL CARDS CLONE */}
       {activeTab === 'clone' && (

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin } from '../lib/permissions';
 import { supabase, type LearningCourse, type Quiz, type LearningStatus } from '../lib/supabase';
@@ -14,6 +14,7 @@ import {
 import EditCourseModal from '../components/EditCourseModal';
 import EditQuizModal from '../components/EditQuizModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import PartnerSharedPresentationsTab from '../components/PartnerSharedPresentationsTab';
 import { useToast } from '../components/ToastProvider';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { useAdminTheme } from '../components/admin/adminTheme';
@@ -74,7 +75,7 @@ export default function PartnerLearningPage({
     };
   }, [propPartnerId, profilePartnerId, profile?.id]);
 
-  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes'>('courses');
+  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations'>('courses');
   const [courses, setCourses] = useState<LearningCourse[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [confirmState, setConfirmState] = useState<{
@@ -286,6 +287,18 @@ export default function PartnerLearningPage({
             >
               <HelpCircle size={14} /> Saját Tesztek ({quizzes.length})
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('presentations')}
+              style={
+                activeTab === 'presentations'
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { backgroundColor: inputBg, borderColor: cardBorder, color: textColor }
+              }
+              className={`${activeTab === 'presentations' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
+            >
+              <Presentation size={14} /> Munkavédelmi prezentációk
+            </button>
           </div>
 
           {/* COURSES CARDS (ADMIN THEME) */}
@@ -481,6 +494,8 @@ export default function PartnerLearningPage({
               )}
             </div>
           )}
+
+          {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
         </>
       ) : (
         <>
@@ -541,6 +556,16 @@ export default function PartnerLearningPage({
               }`}
             >
               <HelpCircle size={14} /> Saját Tesztek ({quizzes.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('presentations')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeTab === 'presentations'
+                  ? 'bg-blue-500 text-slate-950 shadow-md'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+              }`}
+            >
+              <Presentation size={14} /> Munkavédelmi prezentációk
             </button>
           </div>
 
@@ -714,6 +739,8 @@ export default function PartnerLearningPage({
               )}
             </div>
           )}
+
+          {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
         </>
       )}
 
