@@ -702,7 +702,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
         const { data: partnerMember, error: memberErr } = await adminClient
           .from('partner_users')
-          .select('id')
+          .select('user_id')
           .eq('partner_id', share.partner_id)
           .eq('user_id', callingUserId)
           .maybeSingle();
