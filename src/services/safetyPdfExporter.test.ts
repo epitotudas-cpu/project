@@ -338,4 +338,161 @@ describe('safetyPdfExporter', () => {
     });
     await expect(generateSafetyPresentationPdf(prepared)).rejects.toThrow(SafetyPdfExportError);
   });
+
+  it('defaults legacy image blocks without size/align to large and center and preserves aspect ratio', async () => {
+    const base = makeAllLayoutsPrepared();
+    const singleSlide = {
+      ...base.slides[3], // workflow_steps: x=48, w=864
+      blocks: [
+        {
+          type: 'image' as const,
+          storage_path: 'expert-1/pres-1/step.png',
+          caption: 'Régi PDF kép',
+        },
+      ],
+    };
+
+    await generateSafetyPresentationPdf({
+      ...base,
+      slides: [base.slides[1], singleSlide],
+    });
+
+    const doc = createdDocs[0];
+    // Slide 0: text_image (x=492, w=420). large => maxImgW=420*0.78=327.6, maxImgH=240; 800x600 => scale=min(327.6/800, 240/600)=0.4 -> 320x240
+    const twoColCall = doc.addImage.mock.calls[0];
+    expect(twoColCall[4]).toBeCloseTo(320, 3);
+    expect(twoColCall[5]).toBeCloseTo(240, 3);
+    expect(twoColCall[2]).toBeCloseTo(492 + (420 - 320) / 2, 3);
+
+    // Slide 1: single-column (x=48, w=864). large => maxImgW=864*0.78=673.92, maxImgH=240; 800x600 => 320x240
+    const oneColCall = doc.addImage.mock.calls[1];
+    expect(oneColCall[4]).toBeCloseTo(320, 3);
+    expect(oneColCall[5]).toBeCloseTo(240, 3);
+    expect(oneColCall[2]).toBeCloseTo(48 + (864 - 320) / 2, 3);
+  });
+
+  it('renders all 9 size x align combinations within column margins and aligns captions', async () => {
+    const sizes = ['medium', 'large', 'full'] as const;
+    const aligns = ['left', 'center', 'right'] as const;
+    const sizeCfg = {
+      medium: { ratio: 0.55, maxH: 180 },
+      large: { ratio: 0.78, maxH: 240 },
+      full: { ratio: 1.0, maxH: 320 },
+    };
+    const base = makeAllLayoutsPrepared();
+
+    for (const size of sizes) {
+      for (const align of aligns) {
+        createdDocs.length = 0;
+        const singleColSlide = {
+          ...base.slides[3], // workflow_steps: x=48, w=864
+          blocks: [
+            {
+              type: 'image' as const,
+              storage_path: 'expert-1/pres-1/step.png',
+              caption: `PDF ${size}-${align}`,
+              size,
+              align,
+            },
+          ],
+        };
+        const twoColSlide = {
+          ...base.slides[1], // text_image: img col x=492, w=420
+          blocks: [
+            { type: 'text' as const, label: 'Szöveg', text: 'Bal oszlop' },
+            {
+              type: 'image' as const,
+              storage_path: 'expert-1/pres-1/img.webp',
+              caption: `PDF2 ${size}-${align}`,
+              size,
+              align,
+            },
+          ],
+        };
+
+        await generateSafetyPresentationPdf({
+          ...base,
+          slides: [singleColSlide, twoColSlide],
+        });
+
+        const doc = createdDocs[0];
+        const cfg = sizeCfg[size];
+
+        // 1. Single-column (box: x=48, w=864)
+        const sCall = doc.addImage.mock.calls[0];
+        const sW = sCall[4] as number;
+        const sH = sCall[5] as number;
+        const sX = sCall[2] as number;
+        const sY = sCall[3] as number;
+        const expectedSingleMaxW = 864 * cfg.ratio;
+        const expectedSingleScale = Math.min(expectedSingleMaxW / 800, cfg.maxH / 600);
+        expect(sW).toBeCloseTo(800 * expectedSingleScale, 3);
+        expect(sH).toBeCloseTo(600 * expectedSingleScale, 3);
+        expect(sW / sH).toBeCloseTo(800 / 600, 4);
+        expect(sX).toBeGreaterThanOrEqual(48 - 1e-6);
+        expect(sX + sW).toBeLessThanOrEqual(912 + 1e-6);
+        expect(sY + sH).toBeLessThanOrEqual(492 + 1e-6);
+
+        if (align === 'left') {
+          expect(sX).toBeCloseTo(48, 3);
+        } else if (align === 'right') {
+          expect(sX).toBeCloseTo(48 + 864 - sW, 3);
+        } else {
+          expect(sX).toBeCloseTo(48 + (864 - sW) / 2, 3);
+        }
+
+        const singleCaptionCall = doc.text.mock.calls.find(
+          (call) => call[0] === `PDF ${size}-${align}`
+        );
+        expect(singleCaptionCall?.[3]).toEqual({ align });
+
+        // 2. Two-column text_image (box: x=492, w=420)
+        const tCall = doc.addImage.mock.calls[1];
+        const tW = tCall[4] as number;
+        const tH = tCall[5] as number;
+        const tX = tCall[2] as number;
+        const tY = tCall[3] as number;
+        const expectedTwoMaxW = 420 * cfg.ratio;
+        const expectedTwoScale = Math.min(expectedTwoMaxW / 800, cfg.maxH / 600);
+        expect(tW).toBeCloseTo(800 * expectedTwoScale, 3);
+        expect(tH).toBeCloseTo(600 * expectedTwoScale, 3);
+        expect(tW / tH).toBeCloseTo(800 / 600, 4);
+        expect(tX).toBeGreaterThanOrEqual(492 - 1e-6);
+        expect(tX + tW).toBeLessThanOrEqual(912 + 1e-6);
+        expect(tY + tH).toBeLessThanOrEqual(492 + 1e-6);
+
+        if (align === 'left') {
+          expect(tX).toBeCloseTo(492, 3);
+        } else if (align === 'right') {
+          expect(tX).toBeCloseTo(492 + 420 - tW, 3);
+        } else {
+          expect(tX).toBeCloseTo(492 + (420 - tW) / 2, 3);
+        }
+
+        const twoCaptionCall = doc.text.mock.calls.find(
+          (call) => call[0] === `PDF2 ${size}-${align}`
+        );
+        expect(twoCaptionCall?.[3]).toEqual({ align });
+      }
+    }
+  });
+
+  it('throws SafetyPdfOverflowError when an image block exceeds remaining vertical space', async () => {
+    const base = makeAllLayoutsPrepared();
+    const overflowingSlide = {
+      ...base.slides[3],
+      title: 'Túlcsorduló képes dia',
+      blocks: [
+        { type: 'image' as const, storage_path: 'expert-1/pres-1/step.png', size: 'full' as const },
+        { type: 'image' as const, storage_path: 'expert-1/pres-1/eve.jpg', size: 'full' as const },
+      ],
+    };
+
+    await expect(
+      generateSafetyPresentationPdf({
+        ...base,
+        slides: [overflowingSlide],
+      })
+    ).rejects.toThrow(SafetyPdfOverflowError);
+  });
 });

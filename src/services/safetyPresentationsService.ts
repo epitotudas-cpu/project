@@ -37,12 +37,17 @@ export interface SafetySlideWarningBlock {
   text: string;
 }
 
+export type SafetySlideImageSize = 'medium' | 'large' | 'full';
+export type SafetySlideImageAlign = 'left' | 'center' | 'right';
+
 export interface SafetySlideImageBlock {
   type: 'image';
   storage_path?: string;
   asset_id?: string;
   caption?: string;
   alt?: string;
+  size?: SafetySlideImageSize;
+  align?: SafetySlideImageAlign;
 }
 
 export interface SafetySlideRuleRefBlock {
@@ -222,6 +227,9 @@ const ALLOWED_BLOCK_TYPES = new Set<SafetySlideBlock['type']>([
   'quiz',
 ]);
 
+const ALLOWED_IMAGE_SIZES = new Set<SafetySlideImageSize>(['medium', 'large', 'full']);
+const ALLOWED_IMAGE_ALIGNS = new Set<SafetySlideImageAlign>(['left', 'center', 'right']);
+
 const FORBIDDEN_URL_KEYS = ['image_url', 'public_url', 'signed_url', 'cdn_url', 'url', 'src'];
 
 function toReadablePresentationError(err: unknown, fallbackMessage: string): Error {
@@ -345,6 +353,16 @@ function validateSlideBlocks(blocks: SafetySlideBlock[] | undefined): SafetySlid
       ) {
         throw new SafetyPresentationConstraintError(
           'Érvénytelen privát storage_path képhivatkozás.'
+        );
+      }
+      if (block.size !== undefined && !ALLOWED_IMAGE_SIZES.has(block.size)) {
+        throw new SafetyPresentationConstraintError(
+          `Érvénytelen képméret beállítás: ${String(block.size)}`
+        );
+      }
+      if (block.align !== undefined && !ALLOWED_IMAGE_ALIGNS.has(block.align)) {
+        throw new SafetyPresentationConstraintError(
+          `Érvénytelen képigazítás beállítás: ${String(block.align)}`
         );
       }
     }
@@ -759,4 +777,92 @@ export async function listSafetyPresentationVersions(
     );
   }
   return (data ?? []) as unknown as SafetyPresentationVersion[];
+}
+
+const VERSION_HISTORY_PAGE_SIZE = 500;
+
+/**
+ * Fetches all preserved versions of a presentation (with pagination and exact count
+ * verification) and collects every `storage_path` referenced by any `image` block.
+ * Throws if the version history is incomplete or malformed (fail-closed).
+ */
+export async function listAllPresentationVersionImagePaths(
+  presentationId: string
+): Promise<Set<string>> {
+  const cleanPresId = presentationId.trim();
+  if (!cleanPresId) {
+    throw new SafetyPresentationConstraintError('Érvénytelen prezentáció-azonosító.');
+  }
+
+  await requireAuthenticatedExpertUserId();
+
+  const referencedPaths = new Set<string>();
+  let from = 0;
+  let totalCount: number | null = null;
+  let fetchedCount = 0;
+
+  while (true) {
+    const { data, error, count } = await supabase
+      .from('safety_presentation_versions')
+      .select('version, snapshot', { count: 'exact' })
+      .eq('presentation_id', cleanPresId)
+      .order('version', { ascending: true })
+      .range(from, from + VERSION_HISTORY_PAGE_SIZE - 1);
+
+    if (error) {
+      throw toReadablePresentationError(
+        error,
+        'Nem sikerült teljes körűen ellenőrizni a prezentáció verziótörténetét.'
+      );
+    }
+
+    if (typeof count === 'number') {
+      totalCount = count;
+    }
+
+    const rows = (data ?? []) as Array<{ version?: unknown; snapshot?: unknown }>;
+    for (const row of rows) {
+      const snap = row?.snapshot as { slides?: unknown } | null | undefined;
+      if (!snap || typeof snap !== 'object' || !Array.isArray(snap.slides)) {
+        throw new SafetyPresentationConstraintError(
+          'A prezentáció egyik korábbi verziójának snapshotja hiányos vagy érvénytelen.'
+        );
+      }
+
+      for (const slide of snap.slides) {
+        const slideObj = slide as { blocks?: unknown } | null | undefined;
+        if (!slideObj || typeof slideObj !== 'object' || !Array.isArray(slideObj.blocks)) {
+          throw new SafetyPresentationConstraintError(
+            'A prezentáció egyik korábbi verziójának dia-snapshotja érvénytelen.'
+          );
+        }
+        for (const block of slideObj.blocks) {
+          const blk = block as { type?: unknown; storage_path?: unknown } | null | undefined;
+          if (blk && typeof blk === 'object' && blk.type === 'image') {
+            const path = typeof blk.storage_path === 'string' ? blk.storage_path.trim() : '';
+            if (path) {
+              referencedPaths.add(path);
+            }
+          }
+        }
+      }
+    }
+
+    fetchedCount += rows.length;
+    if (rows.length < VERSION_HISTORY_PAGE_SIZE) {
+      break;
+    }
+    if (totalCount !== null && fetchedCount >= totalCount) {
+      break;
+    }
+    from += VERSION_HISTORY_PAGE_SIZE;
+  }
+
+  if (totalCount !== null && fetchedCount !== totalCount) {
+    throw new SafetyPresentationConstraintError(
+      'A prezentáció verziótörténete nem volt teljes körűen lekérdezhető.'
+    );
+  }
+
+  return referencedPaths;
 }

@@ -237,4 +237,134 @@ describe('safetyPptxExporter', () => {
     writeMock.mockRejectedValueOnce(new Error('ZIP failure'));
     await expect(generateSafetyPresentationPptx(prepared)).rejects.toThrow(SafetyPptxExportError);
   });
+
+  it('defaults legacy image blocks without size/align to large and center in single-column and text_image layouts', async () => {
+    const base = makeAllLayoutsPrepared();
+    const singleSlide = {
+      ...base.slides[3], // workflow_steps (single column: x=0.5, w=9.0)
+      blocks: [
+        {
+          type: 'image' as const,
+          storage_path: 'expert-1/pres-1/abra.webp',
+          caption: 'Régi kép',
+        },
+      ],
+    };
+
+    await generateSafetyPresentationPptx({
+      ...base,
+      slides: [base.slides[1], singleSlide],
+    });
+
+    const instance = createdInstances[0];
+    // Slide 0: text_image (column x=5.2, w=4.3)
+    const twoColImg = instance.slides[0].addImage.mock.calls[0][0];
+    expect(twoColImg.w).toBeCloseTo(4.3 * 0.78, 3);
+    expect(twoColImg.x).toBeCloseTo(5.2 + (4.3 - twoColImg.w) / 2, 3);
+    expect(twoColImg.sizing).toEqual({ type: 'contain', w: twoColImg.w, h: twoColImg.h });
+
+    // Slide 1: single-column (x=0.5, w=9.0)
+    const oneColImg = instance.slides[1].addImage.mock.calls[0][0];
+    expect(oneColImg.w).toBeCloseTo(9.0 * 0.78, 3);
+    expect(oneColImg.x).toBeCloseTo(0.5 + (9.0 - oneColImg.w) / 2, 3);
+    expect(oneColImg.sizing).toEqual({ type: 'contain', w: oneColImg.w, h: oneColImg.h });
+  });
+
+  it('renders all 9 size x align combinations within bounds in single-column and text_image layouts', async () => {
+    const sizes = ['medium', 'large', 'full'] as const;
+    const aligns = ['left', 'center', 'right'] as const;
+    const widthRatios = { medium: 0.55, large: 0.78, full: 1.0 };
+    const base = makeAllLayoutsPrepared();
+
+    for (const size of sizes) {
+      for (const align of aligns) {
+        createdInstances.length = 0;
+        const expectedSingleW = 9.0 * widthRatios[size];
+        const expectedTwoColW = 4.3 * widthRatios[size];
+
+        const singleColSlide = {
+          ...base.slides[3], // workflow_steps (x=0.5, w=9.0)
+          blocks: [
+            {
+              type: 'image' as const,
+              storage_path: 'expert-1/pres-1/abra.webp',
+              caption: `Kép ${size}-${align}`,
+              size,
+              align,
+            },
+          ],
+        };
+
+        const twoColSlide = {
+          ...base.slides[1], // text_image (img col: x=5.2, w=4.3)
+          blocks: [
+            { type: 'text' as const, label: 'Szöveg', text: 'Bal oldali tartalom' },
+            {
+              type: 'image' as const,
+              storage_path: 'expert-1/pres-1/abra.webp',
+              caption: `Kétoszlopos ${size}-${align}`,
+              size,
+              align,
+            },
+          ],
+        };
+
+        await generateSafetyPresentationPptx({
+          ...base,
+          slides: [singleColSlide, twoColSlide],
+        });
+
+        const instance = createdInstances[0];
+        // 1. Single-column assertions
+        const sImg = instance.slides[0].addImage.mock.calls[0][0];
+        expect(sImg.w).toBeCloseTo(expectedSingleW, 3);
+        expect(sImg.x).toBeGreaterThanOrEqual(0.5 - 1e-6);
+        expect(sImg.x + sImg.w).toBeLessThanOrEqual(9.5 + 1e-6);
+        expect(sImg.y + sImg.h).toBeLessThanOrEqual(5.1 + 1e-6);
+        expect(sImg.sizing).toEqual({ type: 'contain', w: sImg.w, h: sImg.h });
+
+        if (align === 'left') {
+          expect(sImg.x).toBeCloseTo(0.5, 3);
+        } else if (align === 'right') {
+          expect(sImg.x).toBeCloseTo(0.5 + 9.0 - expectedSingleW, 3);
+        } else {
+          expect(sImg.x).toBeCloseTo(0.5 + (9.0 - expectedSingleW) / 2, 3);
+        }
+
+        const singleCaptionCall = instance.slides[0].addText.mock.calls.find(
+          (call) => call[0] === `Kép ${size}-${align}`
+        );
+        expect(singleCaptionCall?.[1]).toMatchObject({
+          x: sImg.x,
+          w: sImg.w,
+          align,
+        });
+
+        // 2. Two-column (text_image) assertions
+        const tImg = instance.slides[1].addImage.mock.calls[0][0];
+        expect(tImg.w).toBeCloseTo(expectedTwoColW, 3);
+        expect(tImg.x).toBeGreaterThanOrEqual(5.2 - 1e-6);
+        expect(tImg.x + tImg.w).toBeLessThanOrEqual(9.5 + 1e-6);
+        expect(tImg.y + tImg.h).toBeLessThanOrEqual(5.1 + 1e-6);
+        expect(tImg.sizing).toEqual({ type: 'contain', w: tImg.w, h: tImg.h });
+
+        if (align === 'left') {
+          expect(tImg.x).toBeCloseTo(5.2, 3);
+        } else if (align === 'right') {
+          expect(tImg.x).toBeCloseTo(5.2 + 4.3 - expectedTwoColW, 3);
+        } else {
+          expect(tImg.x).toBeCloseTo(5.2 + (4.3 - expectedTwoColW) / 2, 3);
+        }
+
+        const twoColCaptionCall = instance.slides[1].addText.mock.calls.find(
+          (call) => call[0] === `Kétoszlopos ${size}-${align}`
+        );
+        expect(twoColCaptionCall?.[1]).toMatchObject({
+          x: tImg.x,
+          w: tImg.w,
+          align,
+        });
+      }
+    }
+  });
 });

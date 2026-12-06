@@ -29,6 +29,7 @@ import {
   deleteSafetyPresentationSlide,
   reorderSafetyPresentationSlides,
   listSafetyPresentationVersions,
+  listAllPresentationVersionImagePaths,
   SafetyPresentationPermissionError,
   SafetyPresentationNotFoundError,
   SafetyPresentationConflictError,
@@ -334,6 +335,171 @@ describe('safetyPresentationsService', () => {
     });
     await expect(createSafetyPresentationFromPackage('pkg-1')).rejects.toThrow(
       'Unexpected DB error'
+    );
+  });
+});
+
+describe('WP-5-16C historical version image protection (listAllPresentationVersionImagePaths)', () => {
+  const makeVersionRow = (version: number, imagePaths: string[]) => ({
+    version,
+    snapshot: {
+      presentation: { id: 'pres-1', version },
+      slides: [
+        {
+          id: `sl-${version}`,
+          blocks: imagePaths.map((p) => ({ type: 'image', storage_path: p })),
+        },
+      ],
+    },
+  });
+
+  const setupPagedVersionsMock = (
+    pages: Array<{ data: unknown[] | null; error: unknown; count: number | null }>
+  ) => {
+    const rangeMock = vi.fn();
+    pages.forEach((p) => rangeMock.mockResolvedValueOnce(p));
+    const orderMock = vi.fn(() => ({ range: rangeMock }));
+    const eqMock = vi.fn(() => ({ order: orderMock }));
+    const selectMock = vi.fn(() => ({ eq: eqMock }));
+    fromMock.mockReturnValue({ select: selectMock });
+    return { rangeMock, orderMock, eqMock, selectMock };
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUserMock.mockResolvedValue({ data: { user: { id: 'expert-1' } }, error: null });
+    rpcMock.mockImplementation(async (fnName: string) => {
+      if (fnName === 'is_active_safety_expert') return { data: true, error: null };
+      return { data: null, error: null };
+    });
+  });
+
+  it('1. protects an image referenced by a single previous version snapshot', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [
+          makeVersionRow(1, ['expert-1/pres-1/v1-only.webp']),
+          makeVersionRow(2, []),
+        ],
+        error: null,
+        count: 2,
+      },
+    ]);
+
+    const protectedPaths = await listAllPresentationVersionImagePaths('pres-1');
+    expect(protectedPaths.has('expert-1/pres-1/v1-only.webp')).toBe(true);
+  });
+
+  it('2. protects an image referenced by multiple previous versions', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [
+          makeVersionRow(1, ['expert-1/pres-1/shared.webp']),
+          makeVersionRow(2, ['expert-1/pres-1/shared.webp']),
+          makeVersionRow(3, []),
+        ],
+        error: null,
+        count: 3,
+      },
+    ]);
+
+    const protectedPaths = await listAllPresentationVersionImagePaths('pres-1');
+    expect(protectedPaths.has('expert-1/pres-1/shared.webp')).toBe(true);
+    expect(protectedPaths.size).toBe(1);
+  });
+
+  it('3. protects an image present only on a current slide (combined with version check)', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [makeVersionRow(1, [])],
+        error: null,
+        count: 1,
+      },
+    ]);
+
+    const versionPaths = await listAllPresentationVersionImagePaths('pres-1');
+    const currentSlidePaths = ['expert-1/pres-1/current-only.webp'];
+    const stillReferenced = new Set([...currentSlidePaths, ...versionPaths]);
+    const candidates = ['expert-1/pres-1/current-only.webp'];
+    const deletable = candidates.filter((p) => !stillReferenced.has(p));
+
+    expect(deletable).toEqual([]);
+  });
+
+  it('4. allows deletion of an orphan image absent from all saved versions and current slides', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [
+          makeVersionRow(1, ['expert-1/pres-1/kept.webp']),
+          makeVersionRow(2, ['expert-1/pres-1/kept.webp']),
+        ],
+        error: null,
+        count: 2,
+      },
+    ]);
+
+    const versionPaths = await listAllPresentationVersionImagePaths('pres-1');
+    const currentSlidePaths = ['expert-1/pres-1/kept.webp'];
+    const stillReferenced = new Set([...currentSlidePaths, ...versionPaths]);
+    const candidates = ['expert-1/pres-1/unsaved-temp.webp', 'expert-1/pres-1/kept.webp'];
+    const deletable = candidates.filter((p) => !stillReferenced.has(p));
+
+    expect(deletable).toEqual(['expert-1/pres-1/unsaved-temp.webp']);
+  });
+
+  it('5. paginates beyond 500 versions and processes every record', async () => {
+    const page1 = Array.from({ length: 500 }, (_, i) => makeVersionRow(i + 1, []));
+    const page2 = [
+      makeVersionRow(501, []),
+      makeVersionRow(502, []),
+      makeVersionRow(503, ['expert-1/pres-1/v503-img.webp']),
+    ];
+
+    const { rangeMock } = setupPagedVersionsMock([
+      { data: page1, error: null, count: 503 },
+      { data: page2, error: null, count: 503 },
+    ]);
+
+    const protectedPaths = await listAllPresentationVersionImagePaths('pres-1');
+    expect(rangeMock).toHaveBeenCalledTimes(2);
+    expect(rangeMock).toHaveBeenNthCalledWith(1, 0, 499);
+    expect(rangeMock).toHaveBeenNthCalledWith(2, 500, 999);
+    expect(protectedPaths.has('expert-1/pres-1/v503-img.webp')).toBe(true);
+  });
+
+  it('6. fails closed on database query error so no image can be deleted', async () => {
+    setupPagedVersionsMock([
+      { data: null, error: { code: '500', message: 'DB failure' }, count: null },
+    ]);
+
+    await expect(listAllPresentationVersionImagePaths('pres-1')).rejects.toThrow('DB failure');
+  });
+
+  it('7. fails closed on incomplete snapshot structure so no image can be deleted', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [{ version: 1, snapshot: { presentation: { id: 'pres-1' } } }],
+        error: null,
+        count: 1,
+      },
+    ]);
+
+    await expect(listAllPresentationVersionImagePaths('pres-1')).rejects.toThrow(
+      SafetyPresentationConstraintError
+    );
+  });
+
+  it('8. fails closed when version count differs from actually fetched records', async () => {
+    setupPagedVersionsMock([
+      {
+        data: [makeVersionRow(1, ['expert-1/pres-1/img.webp'])],
+        error: null,
+        count: 5,
+      },
+    ]);
+
+    await expect(listAllPresentationVersionImagePaths('pres-1')).rejects.toThrow(
+      SafetyPresentationConstraintError
     );
   });
 });

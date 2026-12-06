@@ -28,6 +28,8 @@ import {
   type SafetyPresentationVersionSnapshot,
   type SafetySlideLayoutType,
   type SafetySlideBlock,
+  type SafetySlideImageSize,
+  type SafetySlideImageAlign,
 } from '../services/safetyPresentationsService';
 import {
   getSafetyPresentationImageUrl,
@@ -101,6 +103,28 @@ const LAYOUT_META: Record<
     accentBorder: 'border-emerald-500/30',
   },
 };
+
+const IMAGE_SIZE_PLAYER_CLASSES: Record<SafetySlideImageSize, string> = {
+  medium: 'w-auto max-w-full sm:max-w-sm max-h-[34vh] sm:max-h-[40vh] lg:max-h-[42vh] object-contain',
+  large: 'w-auto max-w-full sm:max-w-xl max-h-[48vh] sm:max-h-[55vh] lg:max-h-[60vh] object-contain',
+  full: 'w-full max-w-full max-h-[52vh] sm:max-h-[60vh] lg:max-h-[66vh] object-contain',
+};
+
+const IMAGE_ALIGN_PLAYER_CLASSES: Record<SafetySlideImageAlign, string> = {
+  left: 'flex flex-col items-start text-left',
+  center: 'flex flex-col items-center text-center',
+  right: 'flex flex-col items-end text-right',
+};
+
+function resolveImageSize(size: unknown): SafetySlideImageSize {
+  if (size === 'medium' || size === 'large' || size === 'full') return size;
+  return 'large';
+}
+
+function resolveImageAlign(align: unknown): SafetySlideImageAlign {
+  if (align === 'left' || align === 'center' || align === 'right') return align;
+  return 'center';
+}
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -493,34 +517,38 @@ export default function SafetyPresentationPlayerModal({
       const signedUrl =
         cachedEntry && cachedEntry.expiresAt > Date.now() ? cachedEntry.signedUrl : undefined;
       const errMsg = path ? signedUrlErrors[path] : undefined;
+      const imgSize = resolveImageSize(block.size);
+      const imgAlign = resolveImageAlign(block.align);
 
       return (
-        <div
+        <figure
           key={idx}
-          className="bg-black/40 border border-white/10 rounded-2xl p-3 sm:p-4 flex flex-col items-center justify-center gap-2"
+          className={`w-full justify-center gap-2 ${IMAGE_ALIGN_PLAYER_CLASSES[imgAlign]}`}
         >
           {signedUrl ? (
             <img
               src={signedUrl}
               alt={block.alt || block.caption || 'Prezentációs kép'}
-              className="max-h-72 sm:max-h-80 w-auto max-w-full rounded-xl object-contain"
+              className={IMAGE_SIZE_PLAYER_CLASSES[imgSize]}
             />
           ) : errMsg ? (
-            <div className="py-6 px-4 text-center space-y-1.5 text-amber-200 text-xs">
+            <div className="w-full py-6 px-4 text-center space-y-1.5 text-amber-200 text-xs">
               <AlertCircle size={20} className="mx-auto text-amber-400" />
               <p className="font-bold">A privát kép jelenleg nem tölthető be</p>
               <p className="text-[11px] text-amber-300/80">{errMsg}</p>
             </div>
           ) : (
-            <div className="py-8 text-xs text-gray-400 flex flex-col items-center gap-1.5">
+            <div className="w-full py-8 text-xs text-gray-400 flex flex-col items-center gap-1.5">
               <ImageIcon size={24} />
               <span>{path ? 'Privát kép betöltése...' : 'Nincs megadott kép'}</span>
             </div>
           )}
           {block.caption && (
-            <p className="text-xs text-gray-300 text-center">{block.caption}</p>
+            <figcaption className="text-xs sm:text-sm text-gray-300 max-w-2xl">
+              {block.caption}
+            </figcaption>
           )}
-        </div>
+        </figure>
       );
     }
 

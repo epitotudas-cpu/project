@@ -6,6 +6,8 @@ import type {
 import type {
   SafetySlideBlock,
   SafetySlideLayoutType,
+  SafetySlideImageSize,
+  SafetySlideImageAlign,
 } from './safetyPresentationsService';
 
 export const PPTX_MIME_TYPE =
@@ -77,6 +79,28 @@ export function buildSafePptxFileName(title: string, version: number): string {
   return `${safeBase}-v${safeVer}.pptx`;
 }
 
+const IMAGE_SIZE_WIDTH_RATIO: Record<SafetySlideImageSize, number> = {
+  medium: 0.55,
+  large: 0.78,
+  full: 1.0,
+};
+
+const IMAGE_SIZE_ESTIMATED_HEIGHT: Record<SafetySlideImageSize, number> = {
+  medium: 1.75,
+  large: 2.3,
+  full: 3.1,
+};
+
+function resolvePptxImageSize(size: unknown): SafetySlideImageSize {
+  if (size === 'medium' || size === 'large' || size === 'full') return size;
+  return 'large';
+}
+
+function resolvePptxImageAlign(align: unknown): SafetySlideImageAlign {
+  if (align === 'left' || align === 'center' || align === 'right') return align;
+  return 'center';
+}
+
 function estimateBlockHeight(block: SafetySlideBlock): number {
   switch (block.type) {
     case 'text': {
@@ -88,7 +112,7 @@ function estimateBlockHeight(block: SafetySlideBlock): number {
       return Math.min(1.65, 0.5 + lines * 0.22);
     }
     case 'image':
-      return 2.2;
+      return IMAGE_SIZE_ESTIMATED_HEIGHT[resolvePptxImageSize(block.size)];
     case 'rule_ref':
       return 0.55;
     case 'legal_ref':
@@ -183,31 +207,41 @@ function renderBlockToSlide(
           `A PPTX export nem találta az előkészített privát képet: ${storagePath || '(hiányzó útvonal)'}`
         );
       }
+      const imgSize = resolvePptxImageSize(block.size);
+      const imgAlign = resolvePptxImageAlign(block.align);
+      const imgW = box.w * IMAGE_SIZE_WIDTH_RATIO[imgSize];
+      const imgX =
+        imgAlign === 'left'
+          ? box.x
+          : imgAlign === 'right'
+          ? box.x + box.w - imgW
+          : box.x + (box.w - imgW) / 2;
+
       const captionOffset = block.caption ? 0.28 : 0;
       const imgH = Math.max(0.8, box.h - captionOffset);
       pptxSlide.addImage({
         data: resolved.dataUri,
-        x: box.x,
+        x: imgX,
         y: box.y,
-        w: box.w,
+        w: imgW,
         h: imgH,
         sizing: {
           type: 'contain',
-          w: box.w,
+          w: imgW,
           h: imgH,
         },
         altText: block.alt || block.caption || 'Munkavédelmi ábra',
       });
       if (block.caption) {
         pptxSlide.addText(block.caption, {
-          x: box.x,
+          x: imgX,
           y: box.y + imgH + 0.02,
-          w: box.w,
+          w: imgW,
           h: 0.24,
           fontFace: FONT_FAMILY,
           fontSize: 10,
           color: THEME.mutedText,
-          align: 'center',
+          align: imgAlign,
           wrap: true,
         });
       }

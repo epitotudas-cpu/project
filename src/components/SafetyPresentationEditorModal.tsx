@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   X,
   Save,
@@ -29,6 +29,7 @@ import {
   updateSafetyPresentationSlide,
   deleteSafetyPresentationSlide,
   reorderSafetyPresentationSlides,
+  listAllPresentationVersionImagePaths,
   SafetyPresentationConflictError,
   type SafetyPresentation,
   type SafetyPresentationStatus,
@@ -36,11 +37,15 @@ import {
   type SafetyPresentationSlide,
   type SafetySlideLayoutType,
   type SafetySlideBlock,
+  type SafetySlideImageSize,
+  type SafetySlideImageAlign,
 } from '../services/safetyPresentationsService';
 import {
   uploadSafetyPresentationImage,
   getSafetyPresentationImageUrl,
+  deleteSafetyPresentationImage,
   SafetyAssetBucketNotConfiguredError,
+  SafetyAssetPermissionError,
 } from '../services/safetyPresentationAssetsService';
 import { listOwnSafetyRules, type SafetyStudioRule } from '../services/safetyStudioService';
 import { useToast } from './ToastProvider';
@@ -101,6 +106,48 @@ const BLOCK_TYPE_META: { type: SafetySlideBlock['type']; label: string }[] = [
   { type: 'checklist', label: 'Ellenőrzőlista' },
   { type: 'quiz', label: 'Kvíz kérdés' },
 ];
+
+const IMAGE_SIZE_OPTIONS: { value: SafetySlideImageSize; label: string }[] = [
+  { value: 'medium', label: 'Közepes' },
+  { value: 'large', label: 'Nagy' },
+  { value: 'full', label: 'Teljes szélesség' },
+];
+
+const IMAGE_ALIGN_OPTIONS: { value: SafetySlideImageAlign; label: string }[] = [
+  { value: 'left', label: 'Balra' },
+  { value: 'center', label: 'Középre' },
+  { value: 'right', label: 'Jobbra' },
+];
+
+const IMAGE_SIZE_PREVIEW_CLASSES: Record<SafetySlideImageSize, string> = {
+  medium: 'w-auto max-w-full sm:max-w-sm max-h-48 object-contain',
+  large: 'w-auto max-w-full sm:max-w-xl max-h-72 object-contain',
+  full: 'w-full max-w-full max-h-96 object-contain',
+};
+
+const IMAGE_ALIGN_PREVIEW_CLASSES: Record<SafetySlideImageAlign, string> = {
+  left: 'flex flex-col items-start text-left',
+  center: 'flex flex-col items-center text-center',
+  right: 'flex flex-col items-end text-right',
+};
+
+function resolveImageSize(size: unknown): SafetySlideImageSize {
+  if (size === 'medium' || size === 'large' || size === 'full') return size;
+  return 'large';
+}
+
+function resolveImageAlign(align: unknown): SafetySlideImageAlign {
+  if (align === 'left' || align === 'center' || align === 'right') return align;
+  return 'center';
+}
+
+function collectSlideImagePaths(blocks: SafetySlideBlock[] | undefined): string[] {
+  if (!Array.isArray(blocks)) return [];
+  return blocks
+    .filter((b): b is Extract<SafetySlideBlock, { type: 'image' }> => b.type === 'image')
+    .map((b) => (b.storage_path || '').trim())
+    .filter((p) => p.length > 0);
+}
 
 function createEmptyBlock(type: SafetySlideBlock['type']): SafetySlideBlock {
   switch (type) {
@@ -181,6 +228,7 @@ export default function SafetyPresentationEditorModal({
   // Ephemeral signed URL cache (never persisted to DB)
   const [signedUrlCache, setSignedUrlCache] = useState<Record<string, string>>({});
   const [signedUrlErrors, setSignedUrlErrors] = useState<Record<string, string>>({});
+  const pendingReplacedPathsRef = useRef<string[]>([]);
 
   const syncPresentationDraft = useCallback((pres: SafetyPresentation) => {
     setPresTitle(pres.title);
@@ -191,6 +239,7 @@ export default function SafetyPresentationEditorModal({
   }, []);
 
   const syncSlideDraft = useCallback((slide: SafetyPresentationSlide | null) => {
+    pendingReplacedPathsRef.current = [];
     if (!slide) {
       setSlideTitle('');
       setSlideLayout('text_image');
@@ -429,6 +478,80 @@ export default function SafetyPresentationEditorModal({
     }
   };
 
+  const cleanupUnusedPresentationImages = useCallback(
+    async (
+      candidatePaths: string[],
+      remainingSlides: SafetyPresentationSlide[],
+      activePresentation: SafetyPresentation
+    ) => {
+      const uniqueCandidates = Array.from(
+        new Set(candidatePaths.map((p) => p.trim()).filter((p) => p.length > 0))
+      );
+      if (uniqueCandidates.length === 0) return;
+
+      const stillReferenced = new Set(
+        remainingSlides.flatMap((s) => collectSlideImagePaths(s.blocks))
+      );
+
+      let versionImagePaths: Set<string>;
+      try {
+        versionImagePaths = await listAllPresentationVersionImagePaths(activePresentation.id);
+      } catch {
+        toast.info(
+          'A korábbi képfájlok biztonsági okból megőrzésre kerültek a tárhelyen, mert a verziótörténet nem volt teljes körűen ellenőrizhető.'
+        );
+        return;
+      }
+
+      for (const versionPath of versionImagePaths) {
+        stillReferenced.add(versionPath);
+      }
+
+      const expectedPrefix = `${activePresentation.owner_user_id}/${activePresentation.id}/`;
+      const pathsToDelete = uniqueCandidates.filter(
+        (p) => !stillReferenced.has(p) && p.startsWith(expectedPrefix)
+      );
+      if (pathsToDelete.length === 0) return;
+
+      let retainedForActiveShare = false;
+      for (const path of pathsToDelete) {
+        try {
+          await deleteSafetyPresentationImage(path);
+          setSignedUrlCache((prev) => {
+            if (!(path in prev)) return prev;
+            const next = { ...prev };
+            delete next[path];
+            return next;
+          });
+          setSignedUrlErrors((prev) => {
+            if (!(path in prev)) return prev;
+            const next = { ...prev };
+            delete next[path];
+            return next;
+          });
+        } catch (err) {
+          if (err instanceof SafetyAssetPermissionError) {
+            retainedForActiveShare = true;
+          } else {
+            toast.notify(
+              err instanceof Error
+                ? err.message
+                : 'A korábbi képfájl eltávolítása a tárhelyről nem sikerült.',
+              'warning'
+            );
+          }
+        }
+      }
+
+      if (retainedForActiveShare) {
+        toast.info(
+          'A korábbi képfájl egy aktív partneri megosztás miatt megőrzésre került a tárhelyen.'
+        );
+      }
+    },
+    [toast]
+  );
+
   const handleSaveCurrentSlide = async () => {
     if (!presentation || !selectedSlide || savingSlide) return;
     const cleanTitle = slideTitle.trim();
@@ -436,6 +559,9 @@ export default function SafetyPresentationEditorModal({
       toast.error('A dia címe kötelező.');
       return;
     }
+
+    const previousSlidePaths = collectSlideImagePaths(selectedSlide.blocks);
+    const replacedPaths = [...pendingReplacedPathsRef.current];
 
     setSavingSlide(true);
     try {
@@ -445,8 +571,17 @@ export default function SafetyPresentationEditorModal({
         blocks: slideBlocks,
         speaker_notes: slideNotes,
       });
-      await refreshPresentationAndSlides(presentation.id, selectedSlide.id);
+      const { freshPres, freshSlides } = await refreshPresentationAndSlides(
+        presentation.id,
+        selectedSlide.id
+      );
+      pendingReplacedPathsRef.current = [];
       toast.success('Dia mentve.');
+      await cleanupUnusedPresentationImages(
+        [...previousSlidePaths, ...replacedPaths],
+        freshSlides,
+        freshPres
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'A dia mentése nem sikerült.');
     } finally {
@@ -456,13 +591,18 @@ export default function SafetyPresentationEditorModal({
 
   const handleConfirmDeleteSlide = async (slide: SafetyPresentationSlide) => {
     if (!presentation || savingSlide) return;
+    const deletedSlidePaths = collectSlideImagePaths(slide.blocks);
     setSavingSlide(true);
     try {
       await deleteSafetyPresentationSlide(slide.id, presentation.id);
       const nextFallback =
         slides.find((s) => s.id !== slide.id)?.id ?? null;
-      await refreshPresentationAndSlides(presentation.id, nextFallback);
+      const { freshPres, freshSlides } = await refreshPresentationAndSlides(
+        presentation.id,
+        nextFallback
+      );
       toast.success(`Dia törölve: ${slide.title}`);
+      await cleanupUnusedPresentationImages(deletedSlidePaths, freshSlides, freshPres);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'A dia törlése nem sikerült.');
     } finally {
@@ -520,6 +660,13 @@ export default function SafetyPresentationEditorModal({
     setUploadingBlockIdx(blockIdx);
     try {
       const uploaded = await uploadSafetyPresentationImage(presentation.id, file);
+      const previousBlock = slideBlocks[blockIdx];
+      const previousPath =
+        previousBlock?.type === 'image' ? (previousBlock.storage_path || '').trim() : '';
+      if (previousPath && previousPath !== uploaded.storage_path) {
+        pendingReplacedPathsRef.current.push(previousPath);
+      }
+
       setSlideBlocks((prev) =>
         prev.map((b, idx) =>
           idx === blockIdx && b.type === 'image'
@@ -1219,6 +1366,74 @@ export default function SafetyPresentationEditorModal({
                                         className="px-3 py-1.5 bg-[#141414] border border-[#2F2F2F] rounded-xl text-xs text-white"
                                       />
                                     </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                                      <div className="space-y-1">
+                                        <span className="block text-[11px] font-semibold text-gray-400">
+                                          Képméret
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {IMAGE_SIZE_OPTIONS.map((opt) => {
+                                            const active =
+                                              resolveImageSize(block.size) === opt.value;
+                                            return (
+                                              <button
+                                                key={opt.value}
+                                                type="button"
+                                                onClick={() =>
+                                                  setSlideBlocks((prev) =>
+                                                    prev.map((b, i) =>
+                                                      i === idx && b.type === 'image'
+                                                        ? { ...b, size: opt.value }
+                                                        : b
+                                                    )
+                                                  )
+                                                }
+                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                                  active
+                                                    ? 'bg-[#162738] text-[#5ce1e6] border-[#284b63]'
+                                                    : 'bg-[#141414] text-gray-300 border-[#2F2F2F] hover:border-gray-500'
+                                                }`}
+                                              >
+                                                {opt.label}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                      <div className="space-y-1">
+                                        <span className="block text-[11px] font-semibold text-gray-400">
+                                          Igazítás
+                                        </span>
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {IMAGE_ALIGN_OPTIONS.map((opt) => {
+                                            const active =
+                                              resolveImageAlign(block.align) === opt.value;
+                                            return (
+                                              <button
+                                                key={opt.value}
+                                                type="button"
+                                                onClick={() =>
+                                                  setSlideBlocks((prev) =>
+                                                    prev.map((b, i) =>
+                                                      i === idx && b.type === 'image'
+                                                        ? { ...b, align: opt.value }
+                                                        : b
+                                                    )
+                                                  )
+                                                }
+                                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                                                  active
+                                                    ? 'bg-[#162738] text-[#5ce1e6] border-[#284b63]'
+                                                    : 'bg-[#141414] text-gray-300 border-[#2F2F2F] hover:border-gray-500'
+                                                }`}
+                                              >
+                                                {opt.label}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    </div>
                                   </div>
                                 )}
 
@@ -1647,19 +1862,21 @@ export default function SafetyPresentationEditorModal({
                             const url = block.storage_path
                               ? signedUrlCache[block.storage_path]
                               : undefined;
+                            const imgSize = resolveImageSize(block.size);
+                            const imgAlign = resolveImageAlign(block.align);
                             return (
-                              <div
+                              <figure
                                 key={idx}
-                                className="bg-black/30 border border-white/10 rounded-2xl p-3 space-y-2 text-center"
+                                className={`w-full space-y-2 ${IMAGE_ALIGN_PREVIEW_CLASSES[imgAlign]}`}
                               >
                                 {url ? (
                                   <img
                                     src={url}
                                     alt={block.alt || block.caption || 'Dia kép'}
-                                    className="max-h-64 mx-auto rounded-xl object-contain"
+                                    className={IMAGE_SIZE_PREVIEW_CLASSES[imgSize]}
                                   />
                                 ) : (
-                                  <div className="py-6 text-xs text-gray-400 flex flex-col items-center gap-1">
+                                  <div className="w-full py-6 text-xs text-gray-400 flex flex-col items-center gap-1">
                                     <ImageIcon size={22} />
                                     <span>
                                       {block.storage_path
@@ -1669,9 +1886,11 @@ export default function SafetyPresentationEditorModal({
                                   </div>
                                 )}
                                 {block.caption && (
-                                  <p className="text-xs text-gray-300">{block.caption}</p>
+                                  <figcaption className="text-xs text-gray-300">
+                                    {block.caption}
+                                  </figcaption>
                                 )}
-                              </div>
+                              </figure>
                             );
                           }
                           if (block.type === 'rule_ref') {

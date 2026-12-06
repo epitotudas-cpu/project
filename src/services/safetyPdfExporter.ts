@@ -6,6 +6,8 @@ import type {
 import type {
   SafetySlideBlock,
   SafetySlideLayoutType,
+  SafetySlideImageSize,
+  SafetySlideImageAlign,
 } from './safetyPresentationsService';
 
 export const PDF_MIME_TYPE = 'application/pdf';
@@ -135,6 +137,25 @@ function mapMimeToJsPdfFormat(mimeType: 'image/jpeg' | 'image/png' | 'image/webp
   return 'WEBP';
 }
 
+const PDF_IMAGE_SIZE_CONFIG: Record<
+  SafetySlideImageSize,
+  { widthRatio: number; maxHeight: number }
+> = {
+  medium: { widthRatio: 0.55, maxHeight: 180 },
+  large: { widthRatio: 0.78, maxHeight: 240 },
+  full: { widthRatio: 1.0, maxHeight: 320 },
+};
+
+function resolvePdfImageSize(size: unknown): SafetySlideImageSize {
+  if (size === 'medium' || size === 'large' || size === 'full') return size;
+  return 'large';
+}
+
+function resolvePdfImageAlign(align: unknown): SafetySlideImageAlign {
+  if (align === 'left' || align === 'center' || align === 'right') return align;
+  return 'center';
+}
+
 function getLayoutAccentRgb(layout: SafetySlideLayoutType): [number, number, number] {
   if (layout === 'hazard_prevention') return [245, 158, 11];
   if (layout === 'legal_reference' || layout === 'quiz_check') return [196, 181, 253];
@@ -214,9 +235,13 @@ function renderPdfBlock(
         );
       }
 
+      const imgSize = resolvePdfImageSize(block.size);
+      const imgAlign = resolvePdfImageAlign(block.align);
+      const sizeCfg = PDF_IMAGE_SIZE_CONFIG[imgSize];
+
       const captionH = block.caption ? 24 : 0;
-      const maxImgW = box.w - 16;
-      const maxImgH = Math.min(240, box.maxY - box.y - captionH - 16);
+      const maxImgW = box.w * sizeCfg.widthRatio;
+      const maxImgH = Math.min(sizeCfg.maxHeight, box.maxY - box.y - captionH - 16);
       if (maxImgH < 60) {
         throw new SafetyPdfOverflowError(slideNumber, slideTitle, block.caption || 'Képblokk');
       }
@@ -237,7 +262,12 @@ function renderPdfBlock(
       const totalH = drawH + captionH + 16;
       ensureFits(totalH, block.caption || 'Képblokk');
 
-      const imgX = box.x + (box.w - drawW) / 2;
+      const imgX =
+        imgAlign === 'left'
+          ? box.x
+          : imgAlign === 'right'
+          ? box.x + box.w - drawW
+          : box.x + (box.w - drawW) / 2;
       const imgY = box.y + 8;
       const imgFormat = mapMimeToJsPdfFormat(resolved.mimeType);
       doc.addImage(resolved.dataUri, imgFormat, imgX, imgY, drawW, drawH);
@@ -245,7 +275,13 @@ function renderPdfBlock(
       if (block.caption) {
         doc.setFontSize(MIN_PDF_BODY_FONT_SIZE);
         doc.setTextColor(203, 213, 225);
-        doc.text(block.caption, box.x + box.w / 2, imgY + drawH + 16, { align: 'center' });
+        const captionX =
+          imgAlign === 'left'
+            ? imgX
+            : imgAlign === 'right'
+            ? imgX + drawW
+            : imgX + drawW / 2;
+        doc.text(block.caption, captionX, imgY + drawH + 16, { align: imgAlign });
       }
       return box.y + totalH;
     }
