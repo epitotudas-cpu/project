@@ -137,6 +137,16 @@ function isEditableElement(target: EventTarget | null): boolean {
   );
 }
 
+function getSingleImageBlock(
+  slide: SafetyPresentationSlide | null
+): Extract<SafetySlideBlock, { type: 'image' }> | null {
+  if (!slide || !Array.isArray(slide.blocks) || slide.blocks.length !== 1) {
+    return null;
+  }
+  const onlyBlock = slide.blocks[0];
+  return onlyBlock && onlyBlock.type === 'image' ? onlyBlock : null;
+}
+
 export default function SafetyPresentationPlayerModal({
   open,
   presentationId = null,
@@ -157,6 +167,7 @@ export default function SafetyPresentationPlayerModal({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [showNotes, setShowNotes] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showImageControls, setShowImageControls] = useState(false);
 
   // Ephemeral signed URL cache with expiration timestamps
   const [signedUrlCache, setSignedUrlCache] = useState<Record<string, CachedSignedImageEntry>>({});
@@ -249,6 +260,7 @@ export default function SafetyPresentationPlayerModal({
 
     setStarted(false);
     setShowNotes(false);
+    setShowImageControls(false);
     setCurrentIndex(0);
     inFlightPathsRef.current.clear();
     setSignedUrlCache({});
@@ -279,6 +291,17 @@ export default function SafetyPresentationPlayerModal({
     () => (slides.length > 0 ? slides[Math.min(currentIndex, slides.length - 1)] ?? null : null),
     [slides, currentIndex]
   );
+
+  const singleImageBlock = useMemo(() => getSingleImageBlock(currentSlide), [currentSlide]);
+  const isImageOnlySlide = Boolean(
+    started && !loading && !loadError && presentation && singleImageBlock
+  );
+
+  useEffect(() => {
+    if (!isImageOnlySlide) {
+      setShowImageControls(false);
+    }
+  }, [isImageOnlySlide]);
 
   // Load and refresh signed URLs ONLY for the active slide's image blocks
   useEffect(() => {
@@ -486,6 +509,96 @@ export default function SafetyPresentationPlayerModal({
   }, [open, started, slides.length, goNext, goPrev, goToFirst, goToLast, exitFullscreenIfActive, onClose]);
 
   if (!open) return null;
+
+  if (isImageOnlySlide && singleImageBlock) {
+    const path = (singleImageBlock.storage_path || '').trim();
+    const cachedEntry = path ? signedUrlCache[path] : undefined;
+    const signedUrl =
+      cachedEntry && cachedEntry.expiresAt > Date.now() ? cachedEntry.signedUrl : undefined;
+    const errMsg = path ? signedUrlErrors[path] : undefined;
+
+    return (
+      <div
+        ref={containerRef}
+        data-testid="image-only-slide-stage"
+        onClick={() => setShowImageControls((prev) => !prev)}
+        className="fixed inset-0 z-50 w-[100dvw] h-[100dvh] bg-[#07090d] text-white flex items-center justify-center overflow-hidden p-0 m-0 select-none"
+      >
+        {signedUrl ? (
+          <img
+            src={signedUrl}
+            alt={singleImageBlock.alt || singleImageBlock.caption || 'Prezentációs kép'}
+            className="w-full h-full max-w-none max-h-none object-contain block"
+          />
+        ) : errMsg || !path ? (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-md mx-4 px-5 py-6 rounded-2xl bg-[#12161f]/95 border border-amber-500/30 text-center space-y-3"
+          >
+            <AlertCircle size={28} className="mx-auto text-amber-400" />
+            <p className="text-sm font-bold text-amber-200">
+              A privát kép jelenleg nem tölthető be
+            </p>
+            <p className="text-xs text-amber-300/80">
+              {errMsg || 'Nincs megadott kép ehhez a diához.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void handleClosePlayer()}
+              className="px-4 py-2 rounded-xl bg-red-500/20 hover:bg-red-500/30 text-red-200 border border-red-500/30 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X size={14} /> Kilépés
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-2 text-xs text-gray-400">
+            <ImageIcon size={28} className="animate-pulse text-gray-500" />
+            <span>Privát kép betöltése...</span>
+          </div>
+        )}
+
+        {showImageControls && (
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleClosePlayer();
+              }}
+              aria-label="Kilépés"
+              className="fixed top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-10 px-3 py-2 rounded-xl bg-black/60 hover:bg-black/75 backdrop-blur-sm text-white border border-white/15 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <X size={15} /> Kilépés
+            </button>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-2.5 py-2 rounded-2xl bg-black/60 backdrop-blur-sm border border-white/15"
+            >
+              <button
+                type="button"
+                onClick={() => goPrev()}
+                disabled={currentIndex === 0}
+                aria-label="Előző dia"
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft size={15} /> Előző
+              </button>
+              <button
+                type="button"
+                onClick={() => goNext()}
+                disabled={currentIndex >= slides.length - 1}
+                aria-label="Következő dia"
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                Következő <ChevronRight size={15} />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   const progressPct =
     slides.length > 0 ? Math.round(((currentIndex + 1) / slides.length) * 100) : 0;
