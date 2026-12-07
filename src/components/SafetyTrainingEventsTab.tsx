@@ -18,11 +18,20 @@ import {
   UserPlus,
   Trash2,
   Check,
+  FileText,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from './ToastProvider';
 import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
+import {
+  uploadSafetyTrainingDocument,
+  getSafetyTrainingDocumentUrl,
+  deleteSafetyTrainingDocument,
+  type SafetyTrainingDocumentType,
+} from '../services/safetyTrainingDocumentsService';
 import {
   listPartnerShareCandidateUsers,
   type PartnerShareCandidateUser,
@@ -95,6 +104,33 @@ interface SafetyTrainingAttendeeRow {
 
 const ATTENDEE_SELECT_COLUMNS =
   'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, created_at, updated_at';
+
+const DOCUMENT_SELECT_COLUMNS =
+  'id, event_id, partner_id, document_type, original_filename, mime_type, size_bytes, delete_status, created_at';
+
+interface EventDocumentListItem {
+  id: string;
+  event_id: string;
+  partner_id: string;
+  document_type: SafetyTrainingDocumentType;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  delete_status: 'active' | 'deleted';
+  created_at: string;
+}
+
+const DOC_TYPE_LABELS: Record<SafetyTrainingDocumentType, string> = {
+  attendance_sheet_pdf: 'Jelenléti ív (PDF)',
+  signed_attendance_scan: 'Aláírt jelenléti ív (szkennelt)',
+  supporting_doc: 'Kiegészítő dokumentum',
+};
+
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 const ATTENDANCE_STATUS_META: Record<AttendanceStatus, { label: string; cls: string }> = {
   invited: {
@@ -275,6 +311,15 @@ export default function SafetyTrainingEventsTab() {
   const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
   const attendeesRequestIdRef = useRef(0);
 
+  // Dokumentumok kezelése (kiválasztott esemény)
+  const [documents, setDocuments] = useState<EventDocumentListItem[]>([]);
+  const [docType, setDocType] = useState<SafetyTrainingDocumentType>('attendance_sheet_pdf');
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docCorrectionReason, setDocCorrectionReason] = useState('');
+  const [docUploading, setDocUploading] = useState(false);
+  const [docActionId, setDocActionId] = useState<string | null>(null);
+  const docFileInputRef = useRef<HTMLInputElement | null>(null);
+
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -326,24 +371,33 @@ export default function SafetyTrainingEventsTab() {
     setAttendeesLoading(true);
     setAttendeesError(null);
     try {
-      const [attRes, candidates] = await Promise.all([
+      const [attRes, candidates, docsRes] = await Promise.all([
         supabase
           .from('safety_training_attendees')
           .select(ATTENDEE_SELECT_COLUMNS)
           .eq('event_id', ev.id)
           .order('created_at', { ascending: true }),
         listPartnerShareCandidateUsers(ev.partner_id).catch(() => [] as PartnerShareCandidateUser[]),
+        supabase
+          .from('safety_training_documents')
+          .select(DOCUMENT_SELECT_COLUMNS)
+          .eq('event_id', ev.id)
+          .eq('delete_status', 'active')
+          .order('created_at', { ascending: false }),
       ]);
       if (attendeesRequestIdRef.current !== reqId) return;
       if (attRes.error) throw new Error(attRes.error.message);
+      if (docsRes.error) throw new Error(docsRes.error.message);
       setAttendees((attRes.data || []) as SafetyTrainingAttendeeRow[]);
       setCandidateUsers(candidates);
+      setDocuments((docsRes.data || []) as EventDocumentListItem[]);
     } catch (err) {
       if (attendeesRequestIdRef.current !== reqId) return;
       setAttendeesError(
         err instanceof Error ? err.message : 'Nem sikerült betölteni a résztvevőket.'
       );
       setAttendees([]);
+      setDocuments([]);
     } finally {
       if (attendeesRequestIdRef.current === reqId) {
         setAttendeesLoading(false);
@@ -355,12 +409,16 @@ export default function SafetyTrainingEventsTab() {
     attendeesRequestIdRef.current += 1;
     setAttendees([]);
     setCandidateUsers([]);
+    setDocuments([]);
     setAttendeesError(null);
     setEditingAttendeeId(null);
     setNewAttendeeUserId('');
     setNewAttendeeName('');
     setNewAttendeeJobTitle('');
     setNewAttendeeStatus('invited');
+    setDocFile(null);
+    setDocCorrectionReason('');
+    if (docFileInputRef.current) docFileInputRef.current.value = '';
     if (!selectedEvent) {
       setAttendeesLoading(false);
       return;
@@ -494,6 +552,91 @@ export default function SafetyTrainingEventsTab() {
       toast.error(err instanceof Error ? err.message : 'Nem sikerült törölni a résztvevőt.');
     } finally {
       setDeletingAttendeeId(null);
+    }
+  };
+
+  const handleUploadDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvent) return;
+    if (selectedEvent.status === 'cancelled') {
+      toast.error('Lemondott eseményhez nem tölthető fel dokumentum.');
+      return;
+    }
+    const isClosed = selectedEvent.status === 'closed';
+    if (isClosed && docCorrectionReason.trim().length < 5) {
+      toast.error('Lezárt eseményhez legalább 5 karakteres helyesbítési indoklás kötelező.');
+      return;
+    }
+    if (!docFile) {
+      toast.error('Válassz feltöltendő dokumentumot (PDF, JPEG, PNG vagy WebP).');
+      return;
+    }
+
+    setDocUploading(true);
+    try {
+      await uploadSafetyTrainingDocument({
+        eventId: selectedEvent.id,
+        documentType: docType,
+        file: docFile,
+        isClosedCorrection: isClosed,
+        correctionReason: isClosed ? docCorrectionReason.trim() : undefined,
+      });
+      toast.success('Dokumentum sikeresen feltöltve és ellenőrizve.');
+      setDocFile(null);
+      setDocCorrectionReason('');
+      if (docFileInputRef.current) docFileInputRef.current.value = '';
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'A dokumentum feltöltése sikertelen.');
+    } finally {
+      setDocUploading(false);
+    }
+  };
+
+  const handleOpenDocument = async (doc: EventDocumentListItem) => {
+    if (!selectedEvent || selectedEvent.status === 'cancelled') {
+      toast.error('Lemondott esemény dokumentuma nem olvasható.');
+      return;
+    }
+    const popup = window.open('', '_blank');
+    if (popup) {
+      popup.opener = null;
+    }
+    setDocActionId(doc.id);
+    try {
+      const res = await getSafetyTrainingDocumentUrl(doc.id);
+      if (!res?.signedUrl) {
+        throw new Error('Hiányzó letöltési URL.');
+      }
+      if (popup) {
+        popup.location.replace(res.signedUrl);
+      } else {
+        window.location.assign(res.signedUrl);
+      }
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült megnyitni a dokumentumot.');
+    } finally {
+      setDocActionId(null);
+    }
+  };
+
+  const handleDeleteDocument = async (doc: EventDocumentListItem) => {
+    if (!selectedEvent || ['closed', 'cancelled'].includes(selectedEvent.status)) {
+      toast.error('Lezárt vagy lemondott esemény dokumentuma nem törölhető.');
+      return;
+    }
+    setDocActionId(doc.id);
+    try {
+      await deleteSafetyTrainingDocument(doc.id);
+      toast.success('Dokumentum logikailag törölve (R2 törlés ütemezve).');
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'A dokumentum törlése sikertelen.');
+    } finally {
+      setDocActionId(null);
     }
   };
 
@@ -1273,6 +1416,144 @@ export default function SafetyTrainingEventsTab() {
                             )}
                           </div>
                         )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Dokumentumok kezelése (privát R2) */}
+            <div className="bg-[#12161f] border border-[#2b3f6b] rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-xs font-black text-[#f8fafc] flex items-center gap-1.5">
+                  <FileText size={14} className="text-[#5ce1e6]" />
+                  Dokumentumok ({documents.length})
+                </h5>
+                {selectedEvent.status === 'closed' && (
+                  <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-0.5 rounded-full">
+                    Lezárt esemény – feltöltés csak indokolt helyesbítéssel, törlés tiltva
+                  </span>
+                )}
+              </div>
+
+              {selectedEvent.status !== 'cancelled' && (
+                <form
+                  onSubmit={(e) => void handleUploadDocument(e)}
+                  className="bg-[#0f172a] border border-[#2b3f6b] rounded-xl p-3 space-y-2.5 text-xs"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-300">
+                        Dokumentum típusa
+                      </label>
+                      <select
+                        value={docType}
+                        onChange={(e) => setDocType(e.target.value as SafetyTrainingDocumentType)}
+                        className="w-full px-3 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                      >
+                        {(Object.keys(DOC_TYPE_LABELS) as SafetyTrainingDocumentType[]).map((t) => (
+                          <option key={t} value={t}>
+                            {DOC_TYPE_LABELS[t]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-300">
+                        Fájl (PDF, JPEG, PNG, WebP, max. 15 MB)
+                      </label>
+                      <input
+                        ref={docFileInputRef}
+                        type="file"
+                        accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
+                        onChange={(e) => setDocFile(e.target.files?.[0] || null)}
+                        className="w-full px-2.5 py-1 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[11px] text-gray-200 file:mr-2 file:py-1 file:px-2 file:rounded-md file:border-0 file:bg-[#4165b4] file:text-white file:text-[11px] file:font-bold"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedEvent.status === 'closed' && (
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-[#c4b5fd]">
+                        Helyesbítési indoklás * (min. 5 karakter)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={5}
+                        value={docCorrectionReason}
+                        onChange={(e) => setDocCorrectionReason(e.target.value)}
+                        placeholder="Pl. Aláírt jelenléti ív pótlása helyesbítéssel"
+                        className="w-full px-3 py-1.5 bg-[#221933] border border-[#3b2c59] rounded-lg text-[#f8fafc]"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={docUploading || !docFile}
+                      className="px-3.5 py-1.5 bg-[#5ce1e6] hover:bg-[#49cdd2] text-[#07090d] rounded-lg font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Upload size={13} /> {docUploading ? 'Feltöltés...' : 'Dokumentum feltöltése'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {documents.length === 0 ? (
+                <p className="text-xs text-gray-400 italic py-1">
+                  Még nincs feltöltött dokumentum ehhez az eseményhez.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {documents.map((doc) => {
+                    const busy = docActionId === doc.id;
+                    const canDeleteDoc = !['closed', 'cancelled'].includes(selectedEvent.status);
+                    return (
+                      <div
+                        key={doc.id}
+                        className="bg-[#0f172a] border border-[#2b3f6b] rounded-xl p-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-bold text-[#f8fafc] break-all">
+                              {doc.original_filename}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40">
+                              {DOC_TYPE_LABELS[doc.document_type] || doc.document_type}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-gray-400">
+                            {formatFileSize(doc.size_bytes)} • {formatDateTimeHu(doc.created_at)}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {selectedEvent.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleOpenDocument(doc)}
+                              className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/20 hover:bg-[#4165b4]/35 text-[#93c5fd] border border-[#4165b4]/40 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                            >
+                              <Download size={12} /> Megnyitás
+                            </button>
+                          )}
+                          {canDeleteDoc && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleDeleteDocument(doc)}
+                              className="p-1.5 rounded-lg bg-red-500/15 text-red-300 border border-red-500/35 cursor-pointer disabled:opacity-40"
+                              title="Logikai törlés"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

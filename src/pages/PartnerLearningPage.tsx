@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download } from 'lucide-react';
+import {
+  getSafetyTrainingDocumentUrl,
+  type SafetyTrainingDocumentType,
+} from '../services/safetyTrainingDocumentsService';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin } from '../lib/permissions';
 import { supabase, type LearningCourse, type Quiz, type LearningStatus } from '../lib/supabase';
@@ -89,6 +93,30 @@ const PARTNER_EVENT_STATUS_LABELS: Record<string, string> = {
   cancelled: 'Lemondott',
 };
 
+interface PartnerTrainingDocumentItem {
+  id: string;
+  event_id: string;
+  partner_id: string;
+  document_type: SafetyTrainingDocumentType;
+  original_filename: string;
+  mime_type: string;
+  size_bytes: number;
+  delete_status: 'active' | 'deleted';
+  created_at: string;
+}
+
+const PARTNER_DOC_TYPE_LABELS: Record<SafetyTrainingDocumentType, string> = {
+  attendance_sheet_pdf: 'Jelenléti ív (PDF)',
+  signed_attendance_scan: 'Aláírt jelenléti ív (szkennelt)',
+  supporting_doc: 'Kiegészítő dokumentum',
+};
+
+function formatPartnerDocSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 const PARTNER_ADMIN_ROLES = new Set(['owner', 'admin', 'school_admin', 'partner_admin']);
 
 export default function PartnerLearningPage({
@@ -152,6 +180,8 @@ export default function PartnerLearningPage({
   const [editAttendeeJobTitle, setEditAttendeeJobTitle] = useState('');
   const [editAttendeeStatus, setEditAttendeeStatus] = useState<PartnerAttendanceStatus>('invited');
   const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
+  const [eventDocuments, setEventDocuments] = useState<PartnerTrainingDocumentItem[]>([]);
+  const [docActionId, setDocActionId] = useState<string | null>(null);
   const trainingEventsReqIdRef = useRef(0);
   const attendeesReqIdRef = useRef(0);
   const [courses, setCourses] = useState<LearningCourse[]>([]);
@@ -237,6 +267,7 @@ export default function PartnerLearningPage({
     setTrainingEventsLoading(false);
     setSelectedTrainingEvent(null);
     setEventAttendees([]);
+    setEventDocuments([]);
     setPartnerMembers([]);
     setAttendeesError(null);
     setAttendeesLoading(false);
@@ -299,7 +330,7 @@ export default function PartnerLearningPage({
       setAttendeesLoading(true);
       setAttendeesError(null);
       try {
-        const [attRes, membersRes] = await Promise.all([
+        const [attRes, membersRes, docsRes] = await Promise.all([
           supabase
             .from('safety_training_attendees')
             .select(
@@ -311,11 +342,22 @@ export default function PartnerLearningPage({
             .from('partner_users')
             .select('user_id, member_role, profiles(id, full_name)')
             .eq('partner_id', currentPartnerId),
+          supabase
+            .from('safety_training_documents')
+            .select(
+              'id, event_id, partner_id, document_type, original_filename, mime_type, size_bytes, delete_status, created_at'
+            )
+            .eq('event_id', ev.event_id)
+            .eq('delete_status', 'active')
+            .order('created_at', { ascending: false }),
         ]);
 
         if (attendeesReqIdRef.current !== reqId) return;
         if (attRes.error) throw new Error(attRes.error.message);
         setEventAttendees((attRes.data || []) as PartnerTrainingAttendee[]);
+        setEventDocuments(
+          !docsRes.error ? ((docsRes.data || []) as PartnerTrainingDocumentItem[]) : []
+        );
 
         if (!membersRes.error && Array.isArray(membersRes.data)) {
           const mapped: PartnerMemberOption[] = (
@@ -359,6 +401,7 @@ export default function PartnerLearningPage({
   useEffect(() => {
     attendeesReqIdRef.current += 1;
     setEventAttendees([]);
+    setEventDocuments([]);
     setAttendeesError(null);
     setEditingAttendeeId(null);
     if (activeTab !== 'training_events' || !selectedTrainingEvent) {
@@ -507,6 +550,36 @@ export default function PartnerLearningPage({
       toast.error(err instanceof Error ? err.message : 'Nem sikerült törölni a résztvevőt.');
     } finally {
       setDeletingAttendeeId(null);
+    }
+  };
+
+  const handlePartnerOpenDocument = async (doc: PartnerTrainingDocumentItem) => {
+    if (!selectedTrainingEvent || selectedTrainingEvent.status === 'cancelled') {
+      toast.error('Lemondott esemény dokumentuma nem olvasható.');
+      return;
+    }
+    const popup = window.open('', '_blank');
+    if (popup) {
+      popup.opener = null;
+    }
+    setDocActionId(doc.id);
+    try {
+      const res = await getSafetyTrainingDocumentUrl(doc.id);
+      if (!res?.signedUrl) {
+        throw new Error('Hiányzó letöltési URL.');
+      }
+      if (popup) {
+        popup.location.replace(res.signedUrl);
+      } else {
+        window.location.assign(res.signedUrl);
+      }
+    } catch (err) {
+      if (popup && !popup.closed) {
+        popup.close();
+      }
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült megnyitni a dokumentumot.');
+    } finally {
+      setDocActionId(null);
     }
   };
 
@@ -875,6 +948,53 @@ export default function PartnerLearningPage({
                       })}
                     </div>
                   )}
+
+                  {/* Partneradmin dokumentumok (csak listázás és letöltés) */}
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    <h4 className="text-xs font-black text-slate-100 flex items-center gap-1.5">
+                      <FileText size={14} className="text-[#5ce1e6]" />
+                      Dokumentumok ({eventDocuments.length})
+                    </h4>
+                    {eventDocuments.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">
+                        Nincs elérhető dokumentum ehhez az eseményhez.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {eventDocuments.map((doc) => (
+                          <div
+                            key={doc.id}
+                            className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-slate-100 break-all">
+                                  {doc.original_filename}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40">
+                                  {PARTNER_DOC_TYPE_LABELS[doc.document_type] || doc.document_type}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-400">
+                                {formatPartnerDocSize(doc.size_bytes)}
+                              </p>
+                            </div>
+
+                            {selectedTrainingEvent.status !== 'cancelled' && (
+                              <button
+                                type="button"
+                                disabled={docActionId === doc.id}
+                                onClick={() => void handlePartnerOpenDocument(doc)}
+                                className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/20 hover:bg-[#4165b4]/35 text-[#93c5fd] border border-[#4165b4]/40 font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                              >
+                                <Download size={12} /> Megnyitás
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </div>

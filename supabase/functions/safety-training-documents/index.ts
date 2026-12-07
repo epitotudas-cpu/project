@@ -446,17 +446,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
       if (!validUuid(documentId)) return reply(cors, 400, { success: false, error: 'Érvénytelen dokumentumazonosító.' });
       const { data: document, error } = await userClient
         .from('safety_training_documents')
-        .select('id, event_id, storage_path, mime_type, original_filename, size_bytes, delete_status')
+        .select('id, event_id, partner_id, storage_path, mime_type, original_filename, size_bytes, delete_status')
         .eq('id', documentId)
         .eq('delete_status', 'active')
         .maybeSingle();
       if (error || !document) return reply(cors, 404, { success: false, error: 'A dokumentum nem található vagy nincs hozzáférésed.' });
-      const { data: event } = await userClient
-        .from('safety_training_events')
-        .select('id, status')
-        .eq('id', document.event_id)
-        .maybeSingle();
-      if (!event || event.status === 'cancelled') {
+      const { data: eventData, error: eventError } = await userClient.rpc(
+        'get_partner_training_event_basic',
+        { p_event_id: document.event_id }
+      );
+      const event = (Array.isArray(eventData) ? eventData[0] : eventData) as
+        | { event_id?: string; partner_id?: string; status?: string }
+        | null
+        | undefined;
+      if (eventError || !event?.status || !event.partner_id) {
+        return reply(cors, 403, { success: false, error: 'Az esemény adatai nem érhetők el.' });
+      }
+      if (event.partner_id !== document.partner_id) {
+        return reply(cors, 403, { success: false, error: 'Partnerazonosító-eltérés miatt a letöltés megtagadva.' });
+      }
+      if (event.status === 'cancelled') {
         return reply(cors, 403, { success: false, error: 'Lemondott esemény dokumentuma nem olvasható.' });
       }
       const signedUrl = await presign(r2, 'GET', document.storage_path, READ_EXPIRES_SECONDS);
