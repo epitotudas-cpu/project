@@ -23,6 +23,7 @@ import {
   Archive,
   RotateCcw,
   Tag,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   listPartners,
@@ -88,6 +89,22 @@ interface PartnerStaffMember {
   } | null;
 }
 
+interface SafetyExpertOption {
+  user_id: string;
+  status: string;
+  full_name: string | null;
+  email: string | null;
+}
+
+interface SafetyExpertPartnerAssignmentRow {
+  partner_id: string;
+  expert_user_id: string;
+  status: 'active' | 'revoked';
+  assigned_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersPageProps = {}) {
   const toast = useToast();
   const scheduleTimeout = useSafeTimeouts();
@@ -104,8 +121,13 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
   const [staffMap, setStaffMap] = useState<Record<string, PartnerStaffMember[]>>({});
 
   const [activeCategory, setActiveCategory] = useState<string>('all');
-  const [activeTab, setActiveTab] = useState<'partners' | 'invitations' | 'applications' | 'offers'>('partners');
+  const [activeTab, setActiveTab] = useState<'partners' | 'invitations' | 'applications' | 'offers' | 'assignments'>('partners');
   const [offers, setOffers] = useState<PartnerOfferItem[]>([]);
+  const [safetyExperts, setSafetyExperts] = useState<SafetyExpertOption[]>([]);
+  const [expertAssignments, setExpertAssignments] = useState<SafetyExpertPartnerAssignmentRow[]>([]);
+  const [selectedAssignPartnerId, setSelectedAssignPartnerId] = useState('');
+  const [selectedAssignExpertId, setSelectedAssignExpertId] = useState('');
+  const [assignmentSaving, setAssignmentSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [approvingAppId, setApprovingAppId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
@@ -331,18 +353,56 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
         setInvitePartnerId(partnerData[0].id);
       }
 
-      // Fetch partner staff members (partner_users + profiles)
-      const { data: staffData } = await supabase
-        .from('partner_users')
-        .select('partner_id, member_role, created_at, profiles(id, full_name, email, avatar_url)');
+      // Fetch partner staff members (partner_users + profiles), safety experts & partner assignments
+      const [staffRes, expertsRes, assignmentsRes] = await Promise.all([
+        supabase
+          .from('partner_users')
+          .select('partner_id, member_role, created_at, profiles(id, full_name, email, avatar_url)'),
+        supabase
+          .from('safety_experts')
+          .select('user_id, status'),
+        supabase
+          .from('safety_expert_partner_assignments')
+          .select('partner_id, expert_user_id, status, assigned_by, created_at, updated_at')
+          .order('updated_at', { ascending: false }),
+      ]);
 
-      if (staffData) {
+      if (staffRes.data) {
         const grouped: Record<string, PartnerStaffMember[]> = {};
-        for (const item of staffData as unknown as PartnerStaffMember[]) {
+        for (const item of staffRes.data as unknown as PartnerStaffMember[]) {
           if (!grouped[item.partner_id]) grouped[item.partner_id] = [];
           grouped[item.partner_id].push(item);
         }
         setStaffMap(grouped);
+      }
+
+      if (expertsRes.data && expertsRes.data.length > 0) {
+        const expertIds = expertsRes.data.map((e: { user_id: string }) => e.user_id);
+        const { data: expertProfiles } = await supabase
+          .from('profiles')
+          .select('id, full_name, email')
+          .in('id', expertIds);
+        const profileMap = new Map<string, { full_name: string | null; email: string | null }>();
+        for (const prof of (expertProfiles || []) as Array<{ id: string; full_name: string | null; email: string | null }>) {
+          profileMap.set(prof.id, { full_name: prof.full_name, email: prof.email });
+        }
+        setSafetyExperts(
+          expertsRes.data.map((e: { user_id: string; status: string }) => ({
+            user_id: e.user_id,
+            status: e.status,
+            full_name: profileMap.get(e.user_id)?.full_name ?? null,
+            email: profileMap.get(e.user_id)?.email ?? null,
+          }))
+        );
+      } else {
+        setSafetyExperts([]);
+      }
+
+      setExpertAssignments((assignmentsRes.data || []) as SafetyExpertPartnerAssignmentRow[]);
+
+      const firstPublished = partnerData.find((p) => (p.status ?? 'published') === 'published');
+      if (firstPublished && !selectedAssignPartnerId) {
+        setSelectedAssignPartnerId(firstPublished.id);
       }
 
       for (const p of partnerData) {
@@ -698,6 +758,95 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
   const highlightTextColor = getContrastTextColor(cardHighlight);
 
   const pendingAppsCount = applications.filter((a) => a.status === 'pending').length;
+  const publishedPartners = partners.filter((p) => (p.status ?? 'published') === 'published');
+  const activeSafetyExperts = safetyExperts.filter((e) => e.status === 'active');
+  const activeAssignmentsCount = expertAssignments.filter((a) => a.status === 'active').length;
+
+  async function handleAssignExpertToPartner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedAssignPartnerId || !selectedAssignExpertId) {
+      toast.error('Válassz publikált partnert és aktív szakértőt.');
+      return;
+    }
+
+    const existing = expertAssignments.find(
+      (a) => a.partner_id === selectedAssignPartnerId && a.expert_user_id === selectedAssignExpertId
+    );
+    if (existing?.status === 'active') {
+      toast.info('Ez a szakértő már aktívan hozzá van rendelve ehhez a partnerhez.');
+      return;
+    }
+
+    setAssignmentSaving(true);
+    try {
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      if (authErr || !authData?.user?.id) {
+        throw new Error('Hitelesített adminisztrátori munkamenet szükséges.');
+      }
+
+      if (existing) {
+        const { error } = await supabase
+          .from('safety_expert_partner_assignments')
+          .update({
+            status: 'active',
+            assigned_by: authData.user.id,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('partner_id', selectedAssignPartnerId)
+          .eq('expert_user_id', selectedAssignExpertId);
+        if (error) throw new Error(error.message);
+        toast.success('Korábban visszavont szakértői hozzárendelés újraaktiválva.');
+      } else {
+        const { error } = await supabase.from('safety_expert_partner_assignments').insert({
+          partner_id: selectedAssignPartnerId,
+          expert_user_id: selectedAssignExpertId,
+          status: 'active',
+          assigned_by: authData.user.id,
+        });
+        if (error) throw new Error(error.message);
+        toast.success('Szakértő sikeresen hozzárendelve a partnerhez.');
+      }
+
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült menteni a hozzárendelést.');
+    } finally {
+      setAssignmentSaving(false);
+    }
+  }
+
+  async function handleToggleAssignmentStatus(row: SafetyExpertPartnerAssignmentRow) {
+    const nextStatus: 'active' | 'revoked' = row.status === 'active' ? 'revoked' : 'active';
+    setAssignmentSaving(true);
+    try {
+      const { data: authData, error: authErr } = await supabase.auth.getUser();
+      if (authErr || !authData?.user?.id) {
+        throw new Error('Hitelesített adminisztrátori munkamenet szükséges.');
+      }
+
+      const { error } = await supabase
+        .from('safety_expert_partner_assignments')
+        .update({
+          status: nextStatus,
+          assigned_by: authData.user.id,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('partner_id', row.partner_id)
+        .eq('expert_user_id', row.expert_user_id);
+      if (error) throw new Error(error.message);
+
+      toast.success(
+        nextStatus === 'revoked'
+          ? 'Szakértői hozzárendelés visszavonva.'
+          : 'Szakértői hozzárendelés újraaktiválva.'
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült módosítani a hozzárendelést.');
+    } finally {
+      setAssignmentSaving(false);
+    }
+  }
 
   return (
     <div className="space-y-6 min-w-0 max-w-full overflow-x-hidden" style={{ color: textColor }}>
@@ -802,6 +951,20 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
             }`}
           >
             <Tag size={14} /> Ajánlatok ({offers.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('assignments')}
+            style={
+              activeTab === 'assignments'
+                ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                : { color: mutedTextColor }
+            }
+            className={`et-focus-ring px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 whitespace-nowrap flex items-center gap-1.5 ${
+              activeTab === 'assignments' ? 'shadow-sm' : 'hover:opacity-85'
+            }`}
+          >
+            <ShieldCheck size={14} /> Szakértői hozzárendelések ({activeAssignmentsCount})
           </button>
         </div>
 
@@ -1483,6 +1646,163 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: SAFETY EXPERT PARTNER ASSIGNMENTS */}
+      {activeTab === 'assignments' && (
+        <div className="space-y-4">
+          <div style={{ borderColor: cardBorder, backgroundColor: cardBg }} className="et-admin-glass et-dashboard-enter border rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
+                <ShieldCheck size={18} style={{ color: badgeTextColor }} />
+                Munkavédelmi szakértő hozzárendelése publikált partnerhez
+              </h2>
+              <p className="text-xs" style={{ color: mutedTextColor }}>
+                Oktatási eseményt csak aktív szakértő hozhat létre, és csak olyan publikált partnerhez, amelyhez aktív adminisztrátori hozzárendelése van.
+              </p>
+            </div>
+
+            {activeSafetyExperts.length === 0 ? (
+              <div className="p-3 rounded-xl border text-xs" style={{ borderColor: cardBorder, color: mutedTextColor }}>
+                Jelenleg nincs aktív munkavédelmi szakértő a <code className="font-mono">safety_experts</code> táblában.
+              </div>
+            ) : (
+              <form onSubmit={(e) => void handleAssignExpertToPartner(e)} className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end text-xs">
+                <div className="space-y-1">
+                  <label className="font-bold block" style={{ color: mutedTextColor }}>Publikált partner *</label>
+                  <select
+                    required
+                    value={selectedAssignPartnerId}
+                    onChange={(e) => setSelectedAssignPartnerId(e.target.value)}
+                    style={{ backgroundColor: inputBg, color: inputTextColor, borderColor: cardBorder }}
+                    className="w-full px-3 py-2 rounded-xl border"
+                  >
+                    <option value="">Válassz partnert...</option>
+                    {publishedPartners.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="font-bold block" style={{ color: mutedTextColor }}>Aktív munkavédelmi szakértő *</label>
+                  <select
+                    required
+                    value={selectedAssignExpertId}
+                    onChange={(e) => setSelectedAssignExpertId(e.target.value)}
+                    style={{ backgroundColor: inputBg, color: inputTextColor, borderColor: cardBorder }}
+                    className="w-full px-3 py-2 rounded-xl border"
+                  >
+                    <option value="">Válassz szakértőt...</option>
+                    {activeSafetyExperts.map((ex) => (
+                      <option key={ex.user_id} value={ex.user_id}>
+                        {ex.full_name || ex.email || ex.user_id}
+                        {ex.full_name && ex.email ? ` (${ex.email})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={assignmentSaving || !selectedAssignPartnerId || !selectedAssignExpertId}
+                  style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                  className="px-4 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <UserPlus size={14} /> {assignmentSaving ? 'Mentés...' : 'Hozzárendelés / Újraaktiválás'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border rounded-2xl overflow-hidden">
+            <div className="p-4 border-b flex items-center justify-between" style={{ backgroundColor: headerBg, borderColor: cardBorder }}>
+              <h3 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
+                <Users size={16} style={{ color: badgeTextColor }} />
+                Publikált partnerek szakértői hozzárendelései ({publishedPartners.length} partner)
+              </h3>
+            </div>
+
+            <div className="divide-y" style={{ borderColor: cardBorder }}>
+              {publishedPartners.map((partner) => {
+                const partnerAssignments = expertAssignments.filter((a) => a.partner_id === partner.id);
+                return (
+                  <div key={partner.id} className="p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-bold" style={{ color: textColor }}>{partner.name}</p>
+                        <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                          {getCategoryLabel(partner.category)} • Aktív hozzárendelések: {partnerAssignments.filter((a) => a.status === 'active').length}
+                        </p>
+                      </div>
+                    </div>
+
+                    {partnerAssignments.length === 0 ? (
+                      <p className="text-xs italic" style={{ color: mutedTextColor }}>
+                        Ehhez a partnerhez még nincs szakértői hozzárendelés.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {partnerAssignments.map((row) => {
+                          const expert = safetyExperts.find((e) => e.user_id === row.expert_user_id);
+                          const expertLabel = expert?.full_name || expert?.email || row.expert_user_id;
+                          return (
+                            <div
+                              key={`${row.partner_id}-${row.expert_user_id}`}
+                              style={{ borderColor: cardBorder, backgroundColor: headerBg }}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                    row.status === 'active'
+                                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                                      : 'bg-red-500/15 text-red-300 border border-red-500/35'
+                                  }`}
+                                >
+                                  {row.status === 'active' ? 'Aktív' : 'Visszavont'}
+                                </span>
+                                <span className="font-bold" style={{ color: textColor }}>
+                                  {expertLabel}
+                                </span>
+                                {expert?.full_name && expert?.email && (
+                                  <span style={{ color: mutedTextColor }}>({expert.email})</span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                disabled={assignmentSaving}
+                                onClick={() => void handleToggleAssignmentStatus(row)}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-40 flex items-center gap-1 ${
+                                  row.status === 'active'
+                                    ? 'bg-red-500/15 text-red-300 border border-red-500/35 hover:bg-red-500/25'
+                                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/25'
+                                }`}
+                              >
+                                {row.status === 'active' ? (
+                                  <>
+                                    <UserX size={13} /> Visszavonás
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck size={13} /> Újraaktiválás
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

@@ -20,6 +20,7 @@ import {
   Briefcase,
   Package,
   Presentation,
+  Calendar,
 } from 'lucide-react';
 import {
   listOwnSafetyRules,
@@ -48,8 +49,9 @@ import RichTextEditor from './RichTextEditor';
 import SafetyRolesTab from './SafetyRolesTab';
 import SafetyPackagesTab from './SafetyPackagesTab';
 import SafetyPresentationsTab from './SafetyPresentationsTab';
+import SafetyTrainingEventsTab from './SafetyTrainingEventsTab';
 
-type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'clone' | 'history';
+type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'events' | 'clone' | 'history';
 type StatusFilter = 'all' | SafetyRuleStatus;
 
 const CARD_TYPE_OPTIONS = [
@@ -513,6 +515,18 @@ export default function SafetyStudioPanel() {
 
         <button
           type="button"
+          onClick={() => setActiveTab('events')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+            activeTab === 'events'
+              ? 'bg-[#4165b4] text-white shadow-md'
+              : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+          }`}
+        >
+          <Calendar size={14} /> Oktatási események
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('clone')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'clone'
@@ -719,6 +733,9 @@ export default function SafetyStudioPanel() {
 
       {/* TAB: PRESENTATIONS */}
       {activeTab === 'presentations' && <SafetyPresentationsTab />}
+
+      {/* TAB: TRAINING EVENTS */}
+      {activeTab === 'events' && <SafetyTrainingEventsTab />}
 
       {/* TAB 2: CENTRAL OFFICIAL CARDS CLONE */}
       {activeTab === 'clone' && (
