@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Calendar,
   Plus,
@@ -14,11 +14,19 @@ import {
   Presentation,
   Building2,
   ShieldCheck,
+  Users,
+  UserPlus,
+  Trash2,
+  Check,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from './ToastProvider';
 import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
+import {
+  listPartnerShareCandidateUsers,
+  type PartnerShareCandidateUser,
+} from '../services/safetyExpertSharesService';
 import {
   listOwnSafetyPresentations,
   listSafetyPresentationVersions,
@@ -69,6 +77,50 @@ interface PublishedPartnerOption {
   name: string;
   official_name: string | null;
   status: string;
+}
+
+type AttendanceStatus = 'invited' | 'present' | 'absent' | 'excused';
+
+interface SafetyTrainingAttendeeRow {
+  id: string;
+  event_id: string;
+  partner_id: string;
+  user_id: string | null;
+  full_name: string;
+  job_title: string | null;
+  attendance_status: AttendanceStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+const ATTENDEE_SELECT_COLUMNS =
+  'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, created_at, updated_at';
+
+const ATTENDANCE_STATUS_META: Record<AttendanceStatus, { label: string; cls: string }> = {
+  invited: {
+    label: 'Meghívva',
+    cls: 'bg-[#4165b4]/20 text-[#93c5fd] border-[#4165b4]/40',
+  },
+  present: {
+    label: 'Jelen volt',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+  },
+  absent: {
+    label: 'Hiányzott',
+    cls: 'bg-red-500/15 text-red-300 border-red-500/35',
+  },
+  excused: {
+    label: 'Igazoltan hiányzott',
+    cls: 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]',
+  },
+};
+
+function mapAttendeeErrorMessage(err: { code?: string | null; message?: string | null }, fallback: string): string {
+  const msg = err.message || fallback;
+  if (err.code === '23505' || /uq_sta_event_user|duplicate key/i.test(msg)) {
+    return 'Ez a regisztrált partnerfelhasználó már szerepel az esemény résztvevői között.';
+  }
+  return msg;
 }
 
 const EVENT_SELECT_COLUMNS =
@@ -205,6 +257,24 @@ export default function SafetyTrainingEventsTab() {
   const [form, setForm] = useState<EventFormState>(() => createEmptyEventForm());
   const [saving, setSaving] = useState(false);
 
+  // Résztvevők kezelése (kiválasztott esemény)
+  const [attendees, setAttendees] = useState<SafetyTrainingAttendeeRow[]>([]);
+  const [attendeesLoading, setAttendeesLoading] = useState(false);
+  const [attendeesError, setAttendeesError] = useState<string | null>(null);
+  const [candidateUsers, setCandidateUsers] = useState<PartnerShareCandidateUser[]>([]);
+  const [attendeeMode, setAttendeeMode] = useState<'registered' | 'external'>('registered');
+  const [newAttendeeUserId, setNewAttendeeUserId] = useState('');
+  const [newAttendeeName, setNewAttendeeName] = useState('');
+  const [newAttendeeJobTitle, setNewAttendeeJobTitle] = useState('');
+  const [newAttendeeStatus, setNewAttendeeStatus] = useState<AttendanceStatus>('invited');
+  const [attendeeSaving, setAttendeeSaving] = useState(false);
+  const [editingAttendeeId, setEditingAttendeeId] = useState<string | null>(null);
+  const [editAttendeeName, setEditAttendeeName] = useState('');
+  const [editAttendeeJobTitle, setEditAttendeeJobTitle] = useState('');
+  const [editAttendeeStatus, setEditAttendeeStatus] = useState<AttendanceStatus>('invited');
+  const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
+  const attendeesRequestIdRef = useRef(0);
+
   const fetchAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -250,6 +320,182 @@ export default function SafetyTrainingEventsTab() {
   useEffect(() => {
     void fetchAll();
   }, [fetchAll]);
+
+  const loadAttendeesForEvent = useCallback(async (ev: SafetyTrainingEventRow) => {
+    const reqId = ++attendeesRequestIdRef.current;
+    setAttendeesLoading(true);
+    setAttendeesError(null);
+    try {
+      const [attRes, candidates] = await Promise.all([
+        supabase
+          .from('safety_training_attendees')
+          .select(ATTENDEE_SELECT_COLUMNS)
+          .eq('event_id', ev.id)
+          .order('created_at', { ascending: true }),
+        listPartnerShareCandidateUsers(ev.partner_id).catch(() => [] as PartnerShareCandidateUser[]),
+      ]);
+      if (attendeesRequestIdRef.current !== reqId) return;
+      if (attRes.error) throw new Error(attRes.error.message);
+      setAttendees((attRes.data || []) as SafetyTrainingAttendeeRow[]);
+      setCandidateUsers(candidates);
+    } catch (err) {
+      if (attendeesRequestIdRef.current !== reqId) return;
+      setAttendeesError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni a résztvevőket.'
+      );
+      setAttendees([]);
+    } finally {
+      if (attendeesRequestIdRef.current === reqId) {
+        setAttendeesLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    attendeesRequestIdRef.current += 1;
+    setAttendees([]);
+    setCandidateUsers([]);
+    setAttendeesError(null);
+    setEditingAttendeeId(null);
+    setNewAttendeeUserId('');
+    setNewAttendeeName('');
+    setNewAttendeeJobTitle('');
+    setNewAttendeeStatus('invited');
+    if (!selectedEvent) {
+      setAttendeesLoading(false);
+      return;
+    }
+    void loadAttendeesForEvent(selectedEvent);
+  }, [selectedEvent, loadAttendeesForEvent]);
+
+  const handleAddAttendee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvent) return;
+    const canModify = ['draft', 'scheduled', 'in_progress'].includes(selectedEvent.status);
+    if (!canModify) {
+      toast.error('Befejezett, lezárt vagy lemondott esemény résztvevői nem módosíthatók.');
+      return;
+    }
+
+    const trimmedName = newAttendeeName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      toast.error('A résztvevő neve 2 és 150 karakter között lehet.');
+      return;
+    }
+    const trimmedJob = newAttendeeJobTitle.trim();
+    if (trimmedJob.length > 120) {
+      toast.error('A munkakör legfeljebb 120 karakter lehet.');
+      return;
+    }
+    if (attendeeMode === 'registered') {
+      if (!newAttendeeUserId) {
+        toast.error('Válassz regisztrált partnerfelhasználót.');
+        return;
+      }
+      if (attendees.some((a) => a.user_id === newAttendeeUserId)) {
+        toast.error('Ez a regisztrált partnerfelhasználó már szerepel az esemény résztvevői között.');
+        return;
+      }
+    }
+
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase.from('safety_training_attendees').insert({
+        event_id: selectedEvent.id,
+        partner_id: selectedEvent.partner_id,
+        user_id: attendeeMode === 'registered' ? newAttendeeUserId : null,
+        full_name: trimmedName,
+        job_title: trimmedJob || null,
+        attendance_status: newAttendeeStatus,
+      });
+      if (error) {
+        throw new Error(mapAttendeeErrorMessage(error, 'Nem sikerült hozzáadni a résztvevőt.'));
+      }
+      toast.success('Résztvevő hozzáadva.');
+      setNewAttendeeUserId('');
+      setNewAttendeeName('');
+      setNewAttendeeJobTitle('');
+      setNewAttendeeStatus('invited');
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült hozzáadni a résztvevőt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handleSaveAttendeeEdit = async (row: SafetyTrainingAttendeeRow) => {
+    if (!selectedEvent) return;
+    const trimmedName = editAttendeeName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      toast.error('A résztvevő neve 2 és 150 karakter között lehet.');
+      return;
+    }
+    const trimmedJob = editAttendeeJobTitle.trim();
+    if (trimmedJob.length > 120) {
+      toast.error('A munkakör legfeljebb 120 karakter lehet.');
+      return;
+    }
+
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .update({
+          full_name: trimmedName,
+          job_title: trimmedJob || null,
+          attendance_status: editAttendeeStatus,
+        })
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Résztvevő adatai frissítve.');
+      setEditingAttendeeId(null);
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült frissíteni a résztvevőt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handleQuickAttendanceChange = async (
+    row: SafetyTrainingAttendeeRow,
+    nextStatus: AttendanceStatus
+  ) => {
+    if (!selectedEvent) return;
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .update({ attendance_status: nextStatus })
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Jelenléti státusz frissítve.');
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült módosítani a jelenléti státuszt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handleDeleteAttendee = async (row: SafetyTrainingAttendeeRow) => {
+    if (!selectedEvent) return;
+    setDeletingAttendeeId(row.id);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .delete()
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Résztvevő eltávolítva.');
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült törölni a résztvevőt.');
+    } finally {
+      setDeletingAttendeeId(null);
+    }
+  };
 
   const partnerMap = useMemo(() => {
     const map = new Map<string, PublishedPartnerOption>();
@@ -750,6 +996,289 @@ export default function SafetyTrainingEventsTab() {
                 </p>
               </div>
             )}
+
+            {/* Résztvevők kezelése */}
+            <div className="bg-[#12161f] border border-[#2b3f6b] rounded-2xl p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-xs font-black text-[#f8fafc] flex items-center gap-1.5">
+                  <Users size={14} className="text-[#5ce1e6]" />
+                  Résztvevők ({attendees.length})
+                </h5>
+                {!['draft', 'scheduled', 'in_progress'].includes(selectedEvent.status) && (
+                  <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-0.5 rounded-full">
+                    Befejezett / lezárt / lemondott esemény – résztvevők írásvédettek
+                  </span>
+                )}
+              </div>
+
+              {['draft', 'scheduled', 'in_progress'].includes(selectedEvent.status) && (
+                <form
+                  onSubmit={(e) => void handleAddAttendee(e)}
+                  className="bg-[#0f172a] border border-[#2b3f6b] rounded-xl p-3 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttendeeMode('registered');
+                        setNewAttendeeUserId('');
+                        setNewAttendeeName('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        attendeeMode === 'registered'
+                          ? 'bg-[#4165b4] text-white'
+                          : 'bg-[#12161f] text-gray-300 border border-[#2b3f6b]'
+                      }`}
+                    >
+                      Regisztrált partnerfelhasználó
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAttendeeMode('external');
+                        setNewAttendeeUserId('');
+                        setNewAttendeeName('');
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        attendeeMode === 'external'
+                          ? 'bg-[#4165b4] text-white'
+                          : 'bg-[#12161f] text-gray-300 border border-[#2b3f6b]'
+                      }`}
+                    >
+                      Külső résztvevő
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {attendeeMode === 'registered' && (
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[11px] font-bold text-gray-300">
+                          Partner tagja *
+                        </label>
+                        <select
+                          required
+                          value={newAttendeeUserId}
+                          onChange={(e) => {
+                            const uid = e.target.value;
+                            setNewAttendeeUserId(uid);
+                            const match = candidateUsers.find((c) => c.userId === uid);
+                            setNewAttendeeName(uid && match ? match.fullName : '');
+                          }}
+                          className="w-full px-3 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                        >
+                          <option value="">Válassz partnerfelhasználót...</option>
+                          {candidateUsers
+                            .filter((c) => !attendees.some((a) => a.user_id === c.userId))
+                            .map((c) => (
+                              <option key={c.userId} value={c.userId}>
+                                {c.fullName}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-300">Teljes név *</label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={150}
+                        value={newAttendeeName}
+                        onChange={(e) => setNewAttendeeName(e.target.value)}
+                        placeholder="Pl. Kovács János"
+                        className="w-full px-3 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-300">
+                        Munkakör (opcionális)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={newAttendeeJobTitle}
+                        onChange={(e) => setNewAttendeeJobTitle(e.target.value)}
+                        placeholder="Pl. Ács / Gépkezelő"
+                        className="w-full px-3 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-bold text-gray-300">Jelenléti státusz</label>
+                      <select
+                        value={newAttendeeStatus}
+                        onChange={(e) => setNewAttendeeStatus(e.target.value as AttendanceStatus)}
+                        className="w-full px-3 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                      >
+                        {(Object.keys(ATTENDANCE_STATUS_META) as AttendanceStatus[]).map((st) => (
+                          <option key={st} value={st}>
+                            {ATTENDANCE_STATUS_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-end">
+                      <button
+                        type="submit"
+                        disabled={attendeeSaving}
+                        className="w-full px-3 py-1.5 bg-[#5ce1e6] hover:bg-[#49cdd2] text-[#07090d] rounded-lg font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      >
+                        <UserPlus size={13} /> {attendeeSaving ? 'Mentés...' : 'Résztvevő felvétele'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+
+              {attendeesLoading ? (
+                <p className="text-xs text-gray-400 py-2">Résztvevők betöltése...</p>
+              ) : attendeesError ? (
+                <p className="text-xs text-red-300 py-2">{attendeesError}</p>
+              ) : attendees.length === 0 ? (
+                <p className="text-xs text-gray-400 italic py-2">
+                  Még nincs rögzített résztvevő ehhez az eseményhez.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {attendees.map((att) => {
+                    const isMutable = ['draft', 'scheduled', 'in_progress'].includes(
+                      selectedEvent.status
+                    );
+                    const isEditing = editingAttendeeId === att.id;
+                    const stMeta = ATTENDANCE_STATUS_META[att.attendance_status];
+                    return (
+                      <div
+                        key={att.id}
+                        className="bg-[#0f172a] border border-[#2b3f6b] rounded-xl p-2.5 text-xs space-y-2"
+                      >
+                        {isEditing ? (
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={editAttendeeName}
+                              onChange={(e) => setEditAttendeeName(e.target.value)}
+                              className="px-2.5 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                              placeholder="Teljes név"
+                            />
+                            <input
+                              type="text"
+                              value={editAttendeeJobTitle}
+                              onChange={(e) => setEditAttendeeJobTitle(e.target.value)}
+                              className="px-2.5 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                              placeholder="Munkakör"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <select
+                                value={editAttendeeStatus}
+                                onChange={(e) =>
+                                  setEditAttendeeStatus(e.target.value as AttendanceStatus)
+                                }
+                                className="flex-1 px-2 py-1.5 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[#f8fafc]"
+                              >
+                                {(Object.keys(ATTENDANCE_STATUS_META) as AttendanceStatus[]).map(
+                                  (st) => (
+                                    <option key={st} value={st}>
+                                      {ATTENDANCE_STATUS_META[st].label}
+                                    </option>
+                                  )
+                                )}
+                              </select>
+                              <button
+                                type="button"
+                                disabled={attendeeSaving}
+                                onClick={() => void handleSaveAttendeeEdit(att)}
+                                className="p-1.5 rounded-lg bg-[#5ce1e6] text-[#07090d] cursor-pointer disabled:opacity-40"
+                                title="Mentés"
+                              >
+                                <Check size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingAttendeeId(null)}
+                                className="p-1.5 rounded-lg bg-[#12161f] text-gray-300 border border-[#2b3f6b] cursor-pointer"
+                                title="Mégse"
+                              >
+                                <X size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="space-y-0.5 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-[#f8fafc]">{att.full_name}</span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${stMeta.cls}`}
+                                >
+                                  {stMeta.label}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-md text-[10px] bg-[#12161f] text-gray-300 border border-[#2b3f6b]">
+                                  {att.user_id ? 'Regisztrált tag' : 'Külső'}
+                                </span>
+                              </div>
+                              {att.job_title && (
+                                <p className="text-[11px] text-gray-400">Munkakör: {att.job_title}</p>
+                              )}
+                            </div>
+
+                            {isMutable && (
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <select
+                                  disabled={attendeeSaving}
+                                  value={att.attendance_status}
+                                  onChange={(e) =>
+                                    void handleQuickAttendanceChange(
+                                      att,
+                                      e.target.value as AttendanceStatus
+                                    )
+                                  }
+                                  className="px-2 py-1 bg-[#12161f] border border-[#2b3f6b] rounded-lg text-[11px] text-[#f8fafc] disabled:opacity-40"
+                                >
+                                  {(Object.keys(ATTENDANCE_STATUS_META) as AttendanceStatus[]).map(
+                                    (st) => (
+                                      <option key={st} value={st}>
+                                        {ATTENDANCE_STATUS_META[st].label}
+                                      </option>
+                                    )
+                                  )}
+                                </select>
+                                <button
+                                  type="button"
+                                  disabled={attendeeSaving}
+                                  onClick={() => {
+                                    setEditingAttendeeId(att.id);
+                                    setEditAttendeeName(att.full_name);
+                                    setEditAttendeeJobTitle(att.job_title || '');
+                                    setEditAttendeeStatus(att.attendance_status);
+                                  }}
+                                  className="p-1.5 rounded-lg bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40 cursor-pointer disabled:opacity-40"
+                                  title="Szerkesztés"
+                                >
+                                  <Edit2 size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={deletingAttendeeId === att.id}
+                                  onClick={() => void handleDeleteAttendee(att)}
+                                  className="p-1.5 rounded-lg bg-red-500/15 text-red-300 border border-red-500/35 cursor-pointer disabled:opacity-40"
+                                  title="Törlés"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
               {selectedEvent.status !== 'cancelled' && (

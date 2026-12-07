@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin } from '../lib/permissions';
 import { supabase, type LearningCourse, type Quiz, type LearningStatus } from '../lib/supabase';
@@ -36,6 +36,60 @@ interface PartnerLearningPageProps {
   partnerName?: string;
   portalMode?: 'admin' | 'partner';
 }
+
+type PartnerAttendanceStatus = 'invited' | 'present' | 'absent' | 'excused';
+
+interface PartnerAdminTrainingEvent {
+  event_id: string;
+  partner_id: string;
+  title: string;
+  training_type: string;
+  location: string | null;
+  scheduled_at: string | null;
+  held_at: string | null;
+  status: string;
+  presentation_id: string | null;
+  presentation_version: number;
+  trainer_name: string;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PartnerTrainingAttendee {
+  id: string;
+  event_id: string;
+  partner_id: string;
+  user_id: string | null;
+  full_name: string;
+  job_title: string | null;
+  attendance_status: PartnerAttendanceStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+interface PartnerMemberOption {
+  userId: string;
+  fullName: string;
+}
+
+const PARTNER_ATTENDEE_STATUS_LABELS: Record<PartnerAttendanceStatus, string> = {
+  invited: 'Meghívva',
+  present: 'Jelen volt',
+  absent: 'Hiányzott',
+  excused: 'Igazoltan hiányzott',
+};
+
+const PARTNER_EVENT_STATUS_LABELS: Record<string, string> = {
+  draft: 'Piszkozat',
+  scheduled: 'Ütemezett',
+  in_progress: 'Folyamatban',
+  completed: 'Befejezett',
+  closed: 'Lezárt',
+  cancelled: 'Lemondott',
+};
+
+const PARTNER_ADMIN_ROLES = new Set(['owner', 'admin', 'school_admin', 'partner_admin']);
 
 export default function PartnerLearningPage({
   partnerId: propPartnerId,
@@ -75,7 +129,31 @@ export default function PartnerLearningPage({
     };
   }, [propPartnerId, profilePartnerId, profile?.id]);
 
-  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations'>('courses');
+  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events'>('courses');
+  const [isPartnerAdminUser, setIsPartnerAdminUser] = useState<boolean>(() => isAdmin(profile));
+
+  // Partneradmin oktatási események és résztvevők állapota
+  const [trainingEvents, setTrainingEvents] = useState<PartnerAdminTrainingEvent[]>([]);
+  const [trainingEventsLoading, setTrainingEventsLoading] = useState(false);
+  const [trainingEventsError, setTrainingEventsError] = useState<string | null>(null);
+  const [selectedTrainingEvent, setSelectedTrainingEvent] = useState<PartnerAdminTrainingEvent | null>(null);
+  const [eventAttendees, setEventAttendees] = useState<PartnerTrainingAttendee[]>([]);
+  const [attendeesLoading, setAttendeesLoading] = useState(false);
+  const [attendeesError, setAttendeesError] = useState<string | null>(null);
+  const [partnerMembers, setPartnerMembers] = useState<PartnerMemberOption[]>([]);
+  const [attendeeMode, setAttendeeMode] = useState<'registered' | 'external'>('registered');
+  const [newAttendeeUserId, setNewAttendeeUserId] = useState('');
+  const [newAttendeeName, setNewAttendeeName] = useState('');
+  const [newAttendeeJobTitle, setNewAttendeeJobTitle] = useState('');
+  const [newAttendeeStatus, setNewAttendeeStatus] = useState<PartnerAttendanceStatus>('invited');
+  const [attendeeSaving, setAttendeeSaving] = useState(false);
+  const [editingAttendeeId, setEditingAttendeeId] = useState<string | null>(null);
+  const [editAttendeeName, setEditAttendeeName] = useState('');
+  const [editAttendeeJobTitle, setEditAttendeeJobTitle] = useState('');
+  const [editAttendeeStatus, setEditAttendeeStatus] = useState<PartnerAttendanceStatus>('invited');
+  const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
+  const trainingEventsReqIdRef = useRef(0);
+  const attendeesReqIdRef = useRef(0);
   const [courses, setCourses] = useState<LearningCourse[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [confirmState, setConfirmState] = useState<{
@@ -119,6 +197,692 @@ export default function PartnerLearningPage({
     window.addEventListener('learning-updated', loadData);
     return () => window.removeEventListener('learning-updated', loadData);
   }, [loadData]);
+
+  useEffect(() => {
+    if (isAdmin(profile)) {
+      setIsPartnerAdminUser(true);
+      return;
+    }
+    if (!profile?.id || !currentPartnerId) {
+      setIsPartnerAdminUser(false);
+      return;
+    }
+    let active = true;
+    void supabase
+      .from('partner_users')
+      .select('member_role, role')
+      .eq('partner_id', currentPartnerId)
+      .eq('user_id', profile.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!active) return;
+        const row = data as { member_role?: string | null; role?: string | null } | null;
+        setIsPartnerAdminUser(
+          Boolean(
+            (row?.member_role && PARTNER_ADMIN_ROLES.has(row.member_role)) ||
+              (row?.role && PARTNER_ADMIN_ROLES.has(row.role))
+          )
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile, currentPartnerId]);
+
+  useEffect(() => {
+    trainingEventsReqIdRef.current += 1;
+    attendeesReqIdRef.current += 1;
+    setTrainingEvents([]);
+    setTrainingEventsError(null);
+    setTrainingEventsLoading(false);
+    setSelectedTrainingEvent(null);
+    setEventAttendees([]);
+    setPartnerMembers([]);
+    setAttendeesError(null);
+    setAttendeesLoading(false);
+    setEditingAttendeeId(null);
+    setNewAttendeeUserId('');
+    setNewAttendeeName('');
+    setNewAttendeeJobTitle('');
+    setNewAttendeeStatus('invited');
+  }, [currentPartnerId]);
+
+  const loadPartnerTrainingEvents = useCallback(async () => {
+    const reqId = ++trainingEventsReqIdRef.current;
+    if (!isPartnerAdminUser || !currentPartnerId) {
+      setTrainingEvents([]);
+      setSelectedTrainingEvent(null);
+      setPartnerMembers([]);
+      setEventAttendees([]);
+      setTrainingEventsLoading(false);
+      return;
+    }
+    setTrainingEventsLoading(true);
+    setTrainingEventsError(null);
+    try {
+      const { data, error } = await supabase.rpc('list_partner_admin_training_events', {
+        p_partner_id: currentPartnerId,
+      });
+      if (trainingEventsReqIdRef.current !== reqId) return;
+      if (error) throw new Error(error.message);
+      const rows = (data || []) as PartnerAdminTrainingEvent[];
+      setTrainingEvents(rows);
+      if (rows.length === 0) {
+        setSelectedTrainingEvent(null);
+        setEventAttendees([]);
+        setPartnerMembers([]);
+      } else {
+        setSelectedTrainingEvent((prev) =>
+          prev ? rows.find((r) => r.event_id === prev.event_id) || rows[0] || null : rows[0] || null
+        );
+      }
+    } catch (err) {
+      if (trainingEventsReqIdRef.current !== reqId) return;
+      setTrainingEventsError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni az oktatási eseményeket.'
+      );
+      setTrainingEvents([]);
+      setSelectedTrainingEvent(null);
+      setEventAttendees([]);
+      setPartnerMembers([]);
+    } finally {
+      if (trainingEventsReqIdRef.current === reqId) {
+        setTrainingEventsLoading(false);
+      }
+    }
+  }, [isPartnerAdminUser, currentPartnerId]);
+
+  const loadPartnerEventAttendees = useCallback(
+    async (ev: PartnerAdminTrainingEvent) => {
+      if (!currentPartnerId) return;
+      const reqId = ++attendeesReqIdRef.current;
+      setAttendeesLoading(true);
+      setAttendeesError(null);
+      try {
+        const [attRes, membersRes] = await Promise.all([
+          supabase
+            .from('safety_training_attendees')
+            .select(
+              'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, created_at, updated_at'
+            )
+            .eq('event_id', ev.event_id)
+            .order('created_at', { ascending: true }),
+          supabase
+            .from('partner_users')
+            .select('user_id, member_role, profiles(id, full_name)')
+            .eq('partner_id', currentPartnerId),
+        ]);
+
+        if (attendeesReqIdRef.current !== reqId) return;
+        if (attRes.error) throw new Error(attRes.error.message);
+        setEventAttendees((attRes.data || []) as PartnerTrainingAttendee[]);
+
+        if (!membersRes.error && Array.isArray(membersRes.data)) {
+          const mapped: PartnerMemberOption[] = (
+            membersRes.data as unknown as Array<{
+              user_id: string;
+              profiles: { id: string; full_name?: string | null } | null;
+            }>
+          ).map((m) => {
+            const ownName = m.user_id === profile?.id ? profile.full_name?.trim() : '';
+            const profName = m.profiles?.full_name?.trim() || ownName || '';
+            return {
+              userId: m.user_id,
+              fullName: profName || `Tag (${m.user_id.slice(0, 8)})`,
+            };
+          });
+          setPartnerMembers(mapped);
+        } else {
+          setPartnerMembers([]);
+        }
+      } catch (err) {
+        if (attendeesReqIdRef.current !== reqId) return;
+        setAttendeesError(
+          err instanceof Error ? err.message : 'Nem sikerült betölteni a résztvevőket.'
+        );
+        setEventAttendees([]);
+      } finally {
+        if (attendeesReqIdRef.current === reqId) {
+          setAttendeesLoading(false);
+        }
+      }
+    },
+    [currentPartnerId, profile?.id, profile?.full_name]
+  );
+
+  useEffect(() => {
+    if (activeTab === 'training_events' && isPartnerAdminUser) {
+      void loadPartnerTrainingEvents();
+    }
+  }, [activeTab, isPartnerAdminUser, loadPartnerTrainingEvents]);
+
+  useEffect(() => {
+    attendeesReqIdRef.current += 1;
+    setEventAttendees([]);
+    setAttendeesError(null);
+    setEditingAttendeeId(null);
+    if (activeTab !== 'training_events' || !selectedTrainingEvent) {
+      setPartnerMembers([]);
+      setAttendeesLoading(false);
+      return;
+    }
+    void loadPartnerEventAttendees(selectedTrainingEvent);
+  }, [activeTab, selectedTrainingEvent, loadPartnerEventAttendees]);
+
+  const handlePartnerAddAttendee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedTrainingEvent || !currentPartnerId) return;
+    if (!['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)) {
+      toast.error('Csak ütemezett vagy folyamatban lévő esemény résztvevői módosíthatók.');
+      return;
+    }
+    const trimmedName = newAttendeeName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      toast.error('A résztvevő neve 2 és 150 karakter között lehet.');
+      return;
+    }
+    const trimmedJob = newAttendeeJobTitle.trim();
+    if (trimmedJob.length > 120) {
+      toast.error('A munkakör legfeljebb 120 karakter lehet.');
+      return;
+    }
+    if (attendeeMode === 'registered') {
+      if (!newAttendeeUserId) {
+        toast.error('Válassz regisztrált partnerfelhasználót.');
+        return;
+      }
+      if (eventAttendees.some((a) => a.user_id === newAttendeeUserId)) {
+        toast.error('Ez a regisztrált partnerfelhasználó már szerepel az esemény résztvevői között.');
+        return;
+      }
+    }
+
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase.from('safety_training_attendees').insert({
+        event_id: selectedTrainingEvent.event_id,
+        partner_id: currentPartnerId,
+        user_id: attendeeMode === 'registered' ? newAttendeeUserId : null,
+        full_name: trimmedName,
+        job_title: trimmedJob || null,
+        attendance_status: newAttendeeStatus,
+      });
+      if (error) {
+        if (error.code === '23505' || /uq_sta_event_user|duplicate key/i.test(error.message)) {
+          throw new Error(
+            'Ez a regisztrált partnerfelhasználó már szerepel az esemény résztvevői között.'
+          );
+        }
+        throw new Error(error.message);
+      }
+      toast.success('Résztvevő hozzáadva.');
+      setNewAttendeeUserId('');
+      setNewAttendeeName('');
+      setNewAttendeeJobTitle('');
+      setNewAttendeeStatus('invited');
+      await loadPartnerEventAttendees(selectedTrainingEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült hozzáadni a résztvevőt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handlePartnerSaveAttendeeEdit = async (row: PartnerTrainingAttendee) => {
+    if (!selectedTrainingEvent || !['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)) {
+      toast.error('Csak ütemezett vagy folyamatban lévő esemény résztvevői módosíthatók.');
+      return;
+    }
+    const trimmedName = editAttendeeName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      toast.error('A résztvevő neve 2 és 150 karakter között lehet.');
+      return;
+    }
+    const trimmedJob = editAttendeeJobTitle.trim();
+    if (trimmedJob.length > 120) {
+      toast.error('A munkakör legfeljebb 120 karakter lehet.');
+      return;
+    }
+
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .update({
+          full_name: trimmedName,
+          job_title: trimmedJob || null,
+          attendance_status: editAttendeeStatus,
+        })
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Résztvevő adatai frissítve.');
+      setEditingAttendeeId(null);
+      await loadPartnerEventAttendees(selectedTrainingEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült frissíteni a résztvevőt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handlePartnerQuickAttendance = async (
+    row: PartnerTrainingAttendee,
+    nextStatus: PartnerAttendanceStatus
+  ) => {
+    if (!selectedTrainingEvent || !['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)) {
+      toast.error('Csak ütemezett vagy folyamatban lévő esemény résztvevői módosíthatók.');
+      return;
+    }
+    setAttendeeSaving(true);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .update({ attendance_status: nextStatus })
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Jelenléti státusz frissítve.');
+      await loadPartnerEventAttendees(selectedTrainingEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült módosítani a státuszt.');
+    } finally {
+      setAttendeeSaving(false);
+    }
+  };
+
+  const handlePartnerDeleteAttendee = async (row: PartnerTrainingAttendee) => {
+    if (!selectedTrainingEvent || !['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)) {
+      toast.error('Csak ütemezett vagy folyamatban lévő esemény résztvevői módosíthatók.');
+      return;
+    }
+    setDeletingAttendeeId(row.id);
+    try {
+      const { error } = await supabase
+        .from('safety_training_attendees')
+        .delete()
+        .eq('id', row.id);
+      if (error) throw new Error(error.message);
+      toast.success('Résztvevő eltávolítva.');
+      await loadPartnerEventAttendees(selectedTrainingEvent);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült törölni a résztvevőt.');
+    } finally {
+      setDeletingAttendeeId(null);
+    }
+  };
+
+  const renderPartnerTrainingEventsSection = () => {
+    if (!isPartnerAdminUser || !currentPartnerId) return null;
+    const isSelectedMutable = Boolean(
+      selectedTrainingEvent &&
+        ['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)
+    );
+
+    return (
+      <div className="space-y-4">
+        {trainingEventsLoading ? (
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 text-xs text-slate-300">
+            Oktatási események betöltése...
+          </div>
+        ) : trainingEventsError ? (
+          <div className="bg-slate-900/80 border border-red-500/40 rounded-2xl p-5 flex items-center justify-between gap-3 text-xs text-red-200">
+            <span>{trainingEventsError}</span>
+            <button
+              type="button"
+              onClick={() => void loadPartnerTrainingEvents()}
+              className="px-3 py-1.5 bg-blue-500 text-slate-950 font-bold rounded-lg cursor-pointer"
+            >
+              Újrapróbálás
+            </button>
+          </div>
+        ) : trainingEvents.length === 0 ? (
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-8 text-center text-xs text-slate-400">
+            Ehhez a partnerhez még nincs közzétett oktatási esemény.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              {trainingEvents.map((ev) => {
+                const isSelected = selectedTrainingEvent?.event_id === ev.event_id;
+                return (
+                  <button
+                    key={ev.event_id}
+                    type="button"
+                    onClick={() => setSelectedTrainingEvent(ev)}
+                    className={`w-full text-left p-3.5 rounded-2xl border transition-all cursor-pointer space-y-1.5 ${
+                      isSelected
+                        ? 'bg-[#0f172a] border-[#5ce1e6] shadow-md'
+                        : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40">
+                        {PARTNER_EVENT_STATUS_LABELS[ev.status] || ev.status}
+                      </span>
+                      <span className="text-[10px] font-mono text-[#c4b5fd]">
+                        v{ev.presentation_version}
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-slate-100">{ev.title}</p>
+                    <p className="text-[11px] text-slate-400">Oktató: {ev.trainer_name}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="lg:col-span-2 bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
+              {selectedTrainingEvent && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-100 flex items-center gap-2">
+                        <Users size={16} className="text-[#5ce1e6]" />
+                        {selectedTrainingEvent.title} – Résztvevők ({eventAttendees.length})
+                      </h3>
+                      <p className="text-[11px] text-slate-400">
+                        Státusz:{' '}
+                        {PARTNER_EVENT_STATUS_LABELS[selectedTrainingEvent.status] ||
+                          selectedTrainingEvent.status}
+                      </p>
+                    </div>
+                    {!isSelectedMutable && (
+                      <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-1 rounded-full">
+                        Írásvédett eseményállapot
+                      </span>
+                    )}
+                  </div>
+
+                  {isSelectedMutable && (
+                    <form
+                      onSubmit={(e) => void handlePartnerAddAttendee(e)}
+                      className="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttendeeMode('registered');
+                            setNewAttendeeUserId('');
+                            setNewAttendeeName('');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            attendeeMode === 'registered'
+                              ? 'bg-[#4165b4] text-white'
+                              : 'bg-slate-800 text-slate-300 border border-slate-700'
+                          }`}
+                        >
+                          Regisztrált partnerfelhasználó
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAttendeeMode('external');
+                            setNewAttendeeUserId('');
+                            setNewAttendeeName('');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                            attendeeMode === 'external'
+                              ? 'bg-[#4165b4] text-white'
+                              : 'bg-slate-800 text-slate-300 border border-slate-700'
+                          }`}
+                        >
+                          Külső résztvevő
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {attendeeMode === 'registered' && (
+                          <div className="sm:col-span-2 space-y-1">
+                            <label className="text-[11px] font-bold text-slate-300">
+                              Partner tagja *
+                            </label>
+                            <select
+                              required
+                              value={newAttendeeUserId}
+                              onChange={(e) => {
+                                const uid = e.target.value;
+                                setNewAttendeeUserId(uid);
+                                const match = partnerMembers.find((m) => m.userId === uid);
+                                setNewAttendeeName(
+                                  uid && match && !match.fullName.startsWith('Tag (')
+                                    ? match.fullName
+                                    : ''
+                                );
+                              }}
+                              className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                            >
+                              <option value="">Válassz partnerfelhasználót...</option>
+                              {partnerMembers
+                                .filter((m) => !eventAttendees.some((a) => a.user_id === m.userId))
+                                .map((m) => (
+                                  <option key={m.userId} value={m.userId}>
+                                    {m.fullName}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+                        )}
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-300">Teljes név *</label>
+                          <input
+                            type="text"
+                            required
+                            minLength={2}
+                            maxLength={150}
+                            value={newAttendeeName}
+                            onChange={(e) => setNewAttendeeName(e.target.value)}
+                            placeholder="Pl. Szabó Péter"
+                            className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-300">
+                            Munkakör (opcionális)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={newAttendeeJobTitle}
+                            onChange={(e) => setNewAttendeeJobTitle(e.target.value)}
+                            placeholder="Pl. Villamosmérnök"
+                            className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                          />
+                        </div>
+
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-bold text-slate-300">
+                            Jelenléti státusz
+                          </label>
+                          <select
+                            value={newAttendeeStatus}
+                            onChange={(e) =>
+                              setNewAttendeeStatus(e.target.value as PartnerAttendanceStatus)
+                            }
+                            className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                          >
+                            {(
+                              Object.keys(
+                                PARTNER_ATTENDEE_STATUS_LABELS
+                              ) as PartnerAttendanceStatus[]
+                            ).map((st) => (
+                              <option key={st} value={st}>
+                                {PARTNER_ATTENDEE_STATUS_LABELS[st]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="flex items-end">
+                          <button
+                            type="submit"
+                            disabled={attendeeSaving}
+                            className="w-full px-3 py-1.5 bg-[#5ce1e6] hover:bg-[#49cdd2] text-slate-950 rounded-lg font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          >
+                            <UserPlus size={13} />
+                            {attendeeSaving ? 'Mentés...' : 'Résztvevő felvétele'}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  )}
+
+                  {attendeesLoading ? (
+                    <p className="text-xs text-slate-400">Résztvevők betöltése...</p>
+                  ) : attendeesError ? (
+                    <p className="text-xs text-red-300">{attendeesError}</p>
+                  ) : eventAttendees.length === 0 ? (
+                    <p className="text-xs text-slate-400 italic">
+                      Még nincs rögzített résztvevő ehhez az eseményhez.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {eventAttendees.map((att) => {
+                        const isEditing = editingAttendeeId === att.id;
+                        return (
+                          <div
+                            key={att.id}
+                            className="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs space-y-2"
+                          >
+                            {isEditing ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  value={editAttendeeName}
+                                  onChange={(e) => setEditAttendeeName(e.target.value)}
+                                  className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                                  placeholder="Teljes név"
+                                />
+                                <input
+                                  type="text"
+                                  value={editAttendeeJobTitle}
+                                  onChange={(e) => setEditAttendeeJobTitle(e.target.value)}
+                                  className="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                                  placeholder="Munkakör"
+                                />
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    value={editAttendeeStatus}
+                                    onChange={(e) =>
+                                      setEditAttendeeStatus(
+                                        e.target.value as PartnerAttendanceStatus
+                                      )
+                                    }
+                                    className="flex-1 px-2 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-slate-100"
+                                  >
+                                    {(
+                                      Object.keys(
+                                        PARTNER_ATTENDEE_STATUS_LABELS
+                                      ) as PartnerAttendanceStatus[]
+                                    ).map((st) => (
+                                      <option key={st} value={st}>
+                                        {PARTNER_ATTENDEE_STATUS_LABELS[st]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={attendeeSaving}
+                                    onClick={() => void handlePartnerSaveAttendeeEdit(att)}
+                                    className="p-1.5 rounded-lg bg-[#5ce1e6] text-slate-950 cursor-pointer disabled:opacity-40"
+                                    title="Mentés"
+                                  >
+                                    <Check size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingAttendeeId(null)}
+                                    className="p-1.5 rounded-lg bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer"
+                                    title="Mégse"
+                                  >
+                                    <X size={14} />
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                <div className="space-y-0.5 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-bold text-slate-100">
+                                      {att.full_name}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40">
+                                      {PARTNER_ATTENDEE_STATUS_LABELS[att.attendance_status]}
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded-md text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
+                                      {att.user_id ? 'Regisztrált tag' : 'Külső'}
+                                    </span>
+                                  </div>
+                                  {att.job_title && (
+                                    <p className="text-[11px] text-slate-400">
+                                      Munkakör: {att.job_title}
+                                    </p>
+                                  )}
+                                </div>
+
+                                {isSelectedMutable && (
+                                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    <select
+                                      disabled={attendeeSaving}
+                                      value={att.attendance_status}
+                                      onChange={(e) =>
+                                        void handlePartnerQuickAttendance(
+                                          att,
+                                          e.target.value as PartnerAttendanceStatus
+                                        )
+                                      }
+                                      className="px-2 py-1 bg-slate-900 border border-slate-700 rounded-lg text-[11px] text-slate-100 disabled:opacity-40"
+                                    >
+                                      {(
+                                        Object.keys(
+                                          PARTNER_ATTENDEE_STATUS_LABELS
+                                        ) as PartnerAttendanceStatus[]
+                                      ).map((st) => (
+                                        <option key={st} value={st}>
+                                          {PARTNER_ATTENDEE_STATUS_LABELS[st]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <button
+                                      type="button"
+                                      disabled={attendeeSaving}
+                                      onClick={() => {
+                                        setEditingAttendeeId(att.id);
+                                        setEditAttendeeName(att.full_name);
+                                        setEditAttendeeJobTitle(att.job_title || '');
+                                        setEditAttendeeStatus(att.attendance_status);
+                                      }}
+                                      className="p-1.5 rounded-lg bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40 cursor-pointer disabled:opacity-40"
+                                      title="Szerkesztés"
+                                    >
+                                      <Pencil size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={deletingAttendeeId === att.id}
+                                      onClick={() => void handlePartnerDeleteAttendee(att)}
+                                      className="p-1.5 rounded-lg bg-red-500/15 text-red-300 border border-red-500/35 cursor-pointer disabled:opacity-40"
+                                      title="Törlés"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const handleSubmitForReviewCourse = async (id: string) => {
     try {
@@ -299,6 +1063,20 @@ export default function PartnerLearningPage({
             >
               <Presentation size={14} /> Munkavédelmi prezentációk
             </button>
+            {isPartnerAdminUser && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('training_events')}
+                style={
+                  activeTab === 'training_events'
+                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                    : { backgroundColor: inputBg, borderColor: cardBorder, color: textColor }
+                }
+                className={`${activeTab === 'training_events' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
+              >
+                <Calendar size={14} /> Oktatási események
+              </button>
+            )}
           </div>
 
           {/* COURSES CARDS (ADMIN THEME) */}
@@ -496,6 +1274,7 @@ export default function PartnerLearningPage({
           )}
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
+          {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
         </>
       ) : (
         <>
@@ -567,6 +1346,18 @@ export default function PartnerLearningPage({
             >
               <Presentation size={14} /> Munkavédelmi prezentációk
             </button>
+            {isPartnerAdminUser && (
+              <button
+                onClick={() => setActiveTab('training_events')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                  activeTab === 'training_events'
+                    ? 'bg-blue-500 text-slate-950 shadow-md'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                }`}
+              >
+                <Calendar size={14} /> Oktatási események
+              </button>
+            )}
           </div>
 
           {/* COURSES CARDS */}
@@ -741,6 +1532,7 @@ export default function PartnerLearningPage({
           )}
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
+          {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
         </>
       )}
 
