@@ -32,6 +32,7 @@ import {
   deleteSafetyTrainingDocument,
   type SafetyTrainingDocumentType,
 } from '../services/safetyTrainingDocumentsService';
+import { generateTrainingAttendanceSheetPdf } from '../services/safetyPdfExporter';
 import {
   listPartnerShareCandidateUsers,
   type PartnerShareCandidateUser,
@@ -319,6 +320,8 @@ export default function SafetyTrainingEventsTab() {
   const [docUploading, setDocUploading] = useState(false);
   const [docActionId, setDocActionId] = useState<string | null>(null);
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [selectedEventTrainerName, setSelectedEventTrainerName] = useState<string>('');
+  const [attendancePdfBusy, setAttendancePdfBusy] = useState<'download' | 'upload' | null>(null);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -371,7 +374,7 @@ export default function SafetyTrainingEventsTab() {
     setAttendeesLoading(true);
     setAttendeesError(null);
     try {
-      const [attRes, candidates, docsRes] = await Promise.all([
+      const [attRes, candidates, docsRes, basicRes] = await Promise.all([
         supabase
           .from('safety_training_attendees')
           .select(ATTENDEE_SELECT_COLUMNS)
@@ -384,6 +387,7 @@ export default function SafetyTrainingEventsTab() {
           .eq('event_id', ev.id)
           .eq('delete_status', 'active')
           .order('created_at', { ascending: false }),
+        supabase.rpc('get_partner_training_event_basic', { p_event_id: ev.id }),
       ]);
       if (attendeesRequestIdRef.current !== reqId) return;
       if (attRes.error) throw new Error(attRes.error.message);
@@ -391,6 +395,16 @@ export default function SafetyTrainingEventsTab() {
       setAttendees((attRes.data || []) as SafetyTrainingAttendeeRow[]);
       setCandidateUsers(candidates);
       setDocuments((docsRes.data || []) as EventDocumentListItem[]);
+      const basicRow = !basicRes.error
+        ? ((Array.isArray(basicRes.data) ? basicRes.data[0] : basicRes.data) as
+            | { trainer_name?: string | null }
+            | null
+            | undefined)
+        : null;
+      setSelectedEventTrainerName(
+        basicRow?.trainer_name?.trim() ||
+          (ev.trainer_user_id === user?.id ? user?.email || 'Munkavédelmi oktató' : 'Munkavédelmi oktató')
+      );
     } catch (err) {
       if (attendeesRequestIdRef.current !== reqId) return;
       setAttendeesError(
@@ -398,18 +412,20 @@ export default function SafetyTrainingEventsTab() {
       );
       setAttendees([]);
       setDocuments([]);
+      setSelectedEventTrainerName('');
     } finally {
       if (attendeesRequestIdRef.current === reqId) {
         setAttendeesLoading(false);
       }
     }
-  }, []);
+  }, [user?.id, user?.email]);
 
   useEffect(() => {
     attendeesRequestIdRef.current += 1;
     setAttendees([]);
     setCandidateUsers([]);
     setDocuments([]);
+    setSelectedEventTrainerName('');
     setAttendeesError(null);
     setEditingAttendeeId(null);
     setNewAttendeeUserId('');
@@ -651,6 +667,98 @@ export default function SafetyTrainingEventsTab() {
     for (const p of presentations) map.set(p.id, p);
     return map;
   }, [presentations]);
+
+  const createAttendancePdfForSelectedEvent = async () => {
+    if (!selectedEvent) {
+      throw new Error('Nincs kiválasztott oktatási esemény.');
+    }
+    const partnerName = partnerMap.get(selectedEvent.partner_id)?.name || selectedEvent.partner_id;
+    const presentationTitle =
+      (selectedEvent.presentation_id && presentationMap.get(selectedEvent.presentation_id)?.title) ||
+      'Rögzített munkavédelmi prezentáció';
+    const eventDateText = selectedEvent.held_at
+      ? formatDateTimeHu(selectedEvent.held_at)
+      : selectedEvent.scheduled_at
+      ? `Ütemezve: ${formatDateTimeHu(selectedEvent.scheduled_at)}`
+      : formatDateTimeHu(selectedEvent.created_at);
+
+    return generateTrainingAttendanceSheetPdf({
+      eventTitle: selectedEvent.title,
+      partnerName,
+      location: selectedEvent.location,
+      eventDateText,
+      trainerName: selectedEventTrainerName || 'Munkavédelmi oktató',
+      presentationTitle,
+      presentationVersion: selectedEvent.presentation_version,
+      attendees: attendees.map((a) => ({
+        fullName: a.full_name,
+        jobTitle: a.job_title,
+        attendanceStatus: a.attendance_status,
+      })),
+    });
+  };
+
+  const handleDownloadAttendanceSheetPdf = async () => {
+    if (!selectedEvent || attendeesLoading) return;
+    setAttendancePdfBusy('download');
+    try {
+      const pdf = await createAttendancePdfForSelectedEvent();
+      const blobUrl = URL.createObjectURL(pdf.blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = pdf.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(blobUrl);
+      toast.success('Jelenléti ív PDF letöltve.');
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Nem sikerült legenerálni a jelenléti ív PDF-et.'
+      );
+    } finally {
+      setAttendancePdfBusy(null);
+    }
+  };
+
+  const handleArchiveAttendanceSheetPdf = async () => {
+    if (!selectedEvent || attendeesLoading) return;
+    if (selectedEvent.status === 'cancelled') {
+      toast.error('Lemondott eseményhez nem menthető jelenléti ív.');
+      return;
+    }
+    const isClosed = selectedEvent.status === 'closed';
+    if (isClosed && docCorrectionReason.trim().length < 5) {
+      toast.error(
+        'Lezárt eseményhez legalább 5 karakteres helyesbítési indoklás kötelező a dokumentumok mezőben.'
+      );
+      return;
+    }
+
+    setAttendancePdfBusy('upload');
+    try {
+      const pdf = await createAttendancePdfForSelectedEvent();
+      const pdfFile = new File([pdf.blob], pdf.fileName, { type: pdf.mimeType });
+      await uploadSafetyTrainingDocument({
+        eventId: selectedEvent.id,
+        documentType: 'attendance_sheet_pdf',
+        file: pdfFile,
+        isClosedCorrection: isClosed,
+        correctionReason: isClosed ? docCorrectionReason.trim() : undefined,
+      });
+      toast.success('Jelenléti ív PDF elmentve a képzés dokumentumai közé.');
+      if (isClosed) setDocCorrectionReason('');
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült feltölteni a jelenléti ív PDF-et a dokumentumok közé.'
+      );
+    } finally {
+      setAttendancePdfBusy(null);
+    }
+  };
 
   const assignablePartners = useMemo(() => {
     if (!isActiveExpert || !user?.id) return [];
@@ -1430,12 +1538,40 @@ export default function SafetyTrainingEventsTab() {
                   <FileText size={14} className="text-[#5ce1e6]" />
                   Dokumentumok ({documents.length})
                 </h5>
-                {selectedEvent.status === 'closed' && (
-                  <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-0.5 rounded-full">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={attendeesLoading || attendancePdfBusy !== null}
+                    onClick={() => void handleDownloadAttendanceSheetPdf()}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/25 hover:bg-[#4165b4]/40 text-[#93c5fd] border border-[#4165b4]/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <Download size={12} />
+                    {attendancePdfBusy === 'download'
+                      ? 'PDF készül...'
+                      : 'Jelenléti ív letöltése'}
+                  </button>
+                  {selectedEvent.status !== 'cancelled' && (
+                    <button
+                      type="button"
+                      disabled={attendeesLoading || attendancePdfBusy !== null || docUploading}
+                      onClick={() => void handleArchiveAttendanceSheetPdf()}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#5ce1e6]/15 hover:bg-[#5ce1e6]/25 text-[#5ce1e6] border border-[#5ce1e6]/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Upload size={12} />
+                      {attendancePdfBusy === 'upload'
+                        ? 'Mentés R2-be...'
+                        : 'Mentés a képzés dokumentumai közé'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {selectedEvent.status === 'closed' && (
+                <div>
+                  <span className="inline-block text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-0.5 rounded-full">
                     Lezárt esemény – feltöltés csak indokolt helyesbítéssel, törlés tiltva
                   </span>
-                )}
-              </div>
+                </div>
+              )}
 
               {selectedEvent.status !== 'cancelled' && (
                 <form

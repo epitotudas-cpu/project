@@ -600,3 +600,252 @@ export async function generateSafetyPresentationPdf(
     mimeType: PDF_MIME_TYPE,
   };
 }
+
+export type TrainingAttendanceStatusValue = 'invited' | 'present' | 'absent' | 'excused';
+
+export interface AttendanceSheetPdfAttendee {
+  fullName: string;
+  jobTitle?: string | null;
+  attendanceStatus: TrainingAttendanceStatusValue;
+}
+
+export interface GenerateTrainingAttendanceSheetPdfInput {
+  eventTitle: string;
+  partnerName: string;
+  location?: string | null;
+  eventDateText: string;
+  trainerName: string;
+  presentationTitle: string;
+  presentationVersion: number;
+  attendees: AttendanceSheetPdfAttendee[];
+}
+
+const ATTENDANCE_STATUS_PDF_LABELS: Record<TrainingAttendanceStatusValue, string> = {
+  invited: 'Meghívott',
+  present: 'Jelen volt',
+  absent: 'Hiányzott',
+  excused: 'Igazoltan távol',
+};
+
+function buildAttendanceSheetFileName(eventTitle: string): string {
+  const base = buildSafePdfFileName(eventTitle || 'oktatasi-esemeny', 1).replace(/-v1\.pdf$/i, '');
+  return `jelenleti-iv-${base}.pdf`;
+}
+
+/**
+ * Generates a printable A4 portrait attendance sheet PDF using NotoSans UTF-8.
+ * Never alters attendee statuses or marks anyone signed automatically.
+ */
+export async function generateTrainingAttendanceSheetPdf(
+  input: GenerateTrainingAttendanceSheetPdfInput
+): Promise<GeneratedPdfResult> {
+  if (!input?.eventTitle?.trim()) {
+    throw new SafetyPdfExportError('Hiányzik az oktatási esemény címe a jelenléti ívhez.');
+  }
+
+  const jspdfModule = await import('jspdf');
+  const JsPdfConstructor = jspdfModule.jsPDF;
+  const A4_W = 595.28;
+  const A4_H = 841.89;
+  const MARGIN = 36;
+  const CONTENT_W = A4_W - MARGIN * 2;
+  const FOOTER_Y = A4_H - 28;
+  const MAX_CONTENT_Y = FOOTER_Y - 18;
+
+  const doc = new JsPdfConstructor({
+    orientation: 'portrait',
+    unit: 'pt',
+    format: 'a4',
+  });
+
+  await loadAndRegisterNotoSans(doc);
+
+  doc.setProperties({
+    title: `Jelenléti ív – ${input.eventTitle}`,
+    subject: 'Munkavédelmi oktatási jelenléti ív',
+    creator: 'ÉpítőTudás',
+  });
+
+  const colW = {
+    num: 28,
+    name: 158,
+    job: 122,
+    status: 100,
+    sign: CONTENT_W - 28 - 158 - 122 - 100,
+  };
+
+  const drawTableHeader = (startY: number): number => {
+    const h = 24;
+    doc.setFillColor(30, 58, 138);
+    doc.rect(MARGIN, startY, CONTENT_W, h, 'F');
+    doc.setFontSize(8.5);
+    doc.setTextColor(255, 255, 255);
+
+    let cx = MARGIN;
+    doc.text('#', cx + 6, startY + 15);
+    cx += colW.num;
+    doc.text('Résztvevő teljes neve', cx + 6, startY + 15);
+    cx += colW.name;
+    doc.text('Munkakör', cx + 6, startY + 15);
+    cx += colW.job;
+    doc.text('Jelenléti állapot', cx + 6, startY + 15);
+    cx += colW.status;
+    doc.text('Aláírás', cx + 6, startY + 15);
+
+    return startY + h;
+  };
+
+  const drawContinuationHeader = (): number => {
+    doc.setFillColor(15, 23, 42);
+    doc.rect(MARGIN, MARGIN, CONTENT_W, 24, 'F');
+    doc.setFillColor(92, 225, 230);
+    doc.rect(MARGIN, MARGIN + 24, CONTENT_W, 2, 'F');
+    doc.setFontSize(9);
+    doc.setTextColor(248, 250, 252);
+    doc.text('ÉpítőTudás • Munkavédelmi oktatási jelenléti ív', MARGIN + 8, MARGIN + 15.5);
+
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    const titleLines = doc.splitTextToSize(input.eventTitle, CONTENT_W);
+    doc.text(titleLines[0] || input.eventTitle, MARGIN, MARGIN + 38);
+
+    return drawTableHeader(MARGIN + 48);
+  };
+
+  // Page 1 header & metadata block
+  doc.setFillColor(15, 23, 42);
+  doc.rect(MARGIN, MARGIN, CONTENT_W, 48, 'F');
+  doc.setFillColor(92, 225, 230);
+  doc.rect(MARGIN, MARGIN + 48, CONTENT_W, 3, 'F');
+
+  doc.setFontSize(9);
+  doc.setTextColor(92, 225, 230);
+  doc.text('ÉPÍTŐTUDÁS • MUNKAVÉDELMI STÚDIÓ', MARGIN + 12, MARGIN + 18);
+  doc.setFontSize(15);
+  doc.setTextColor(248, 250, 252);
+  doc.text('OKTATÁSI JELENLÉTI ÍV', MARGIN + 12, MARGIN + 38);
+
+  let y = MARGIN + 66;
+  doc.setFontSize(12);
+  doc.setTextColor(15, 23, 42);
+  const titleWrapped = doc.splitTextToSize(input.eventTitle, CONTENT_W);
+  doc.text(titleWrapped, MARGIN, y);
+  y += titleWrapped.length * 15 + 6;
+
+  const metaRows: Array<[string, string]> = [
+    ['Partnercég:', input.partnerName || '—'],
+    ['Helyszín:', input.location?.trim() || 'Nincs megadva'],
+    ['Időpont:', input.eventDateText || '—'],
+    ['Oktató neve:', input.trainerName || '—'],
+    [
+      'Prezentáció:',
+      `${input.presentationTitle || 'Rögzített prezentáció'} (v${input.presentationVersion})`,
+    ],
+  ];
+
+  const metaStartY = y;
+  const lineH = 15;
+  const metaBoxH = metaRows.length * lineH + 14;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.rect(MARGIN, metaStartY, CONTENT_W, metaBoxH, 'FD');
+
+  let my = metaStartY + 15;
+  for (const [label, value] of metaRows) {
+    doc.setFontSize(9);
+    doc.setTextColor(71, 85, 105);
+    doc.text(label, MARGIN + 10, my);
+    doc.setTextColor(15, 23, 42);
+    const valLines = doc.splitTextToSize(value, CONTENT_W - 110);
+    doc.text(valLines[0] || '—', MARGIN + 95, my);
+    my += lineH;
+  }
+
+  y = metaStartY + metaBoxH + 14;
+  y = drawTableHeader(y);
+
+  if (input.attendees.length === 0) {
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(MARGIN, y, CONTENT_W, 28, 'D');
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text('Nincs rögzített résztvevő ehhez az oktatási eseményhez.', MARGIN + 10, y + 17);
+  } else {
+    for (let i = 0; i < input.attendees.length; i += 1) {
+      const att = input.attendees[i];
+      const nameLines = doc.splitTextToSize(att.fullName || '—', colW.name - 12);
+      const jobLines = doc.splitTextToSize(att.jobTitle?.trim() || '—', colW.job - 12);
+      const maxLines = Math.max(nameLines.length, jobLines.length, 1);
+      const rowH = Math.max(28, maxLines * 12 + 12);
+
+      if (y + rowH > MAX_CONTENT_Y) {
+        doc.addPage('a4', 'portrait');
+        y = drawContinuationHeader();
+      }
+
+      if (i % 2 === 1) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(MARGIN, y, CONTENT_W, rowH, 'F');
+      }
+
+      doc.setDrawColor(203, 213, 225);
+      doc.rect(MARGIN, y, CONTENT_W, rowH, 'D');
+
+      let cx = MARGIN + colW.num;
+      doc.line(cx, y, cx, y + rowH);
+      cx += colW.name;
+      doc.line(cx, y, cx, y + rowH);
+      cx += colW.job;
+      doc.line(cx, y, cx, y + rowH);
+      cx += colW.status;
+      doc.line(cx, y, cx, y + rowH);
+
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text(`${i + 1}.`, MARGIN + 6, y + 16);
+      doc.text(nameLines, MARGIN + colW.num + 6, y + 16);
+      doc.setTextColor(71, 85, 105);
+      doc.text(jobLines, MARGIN + colW.num + colW.name + 6, y + 16);
+      doc.setTextColor(15, 23, 42);
+      doc.text(
+        ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
+        MARGIN + colW.num + colW.name + colW.job + 6,
+        y + 16
+      );
+      // Leave signature column blank for handwritten signature.
+
+      y += rowH;
+    }
+  }
+
+  // Page numbering & generation footer on every page
+  const totalPages = doc.getNumberOfPages();
+  const generatedAtText = new Date().toLocaleString('hu-HU');
+  for (let p = 1; p <= totalPages; p += 1) {
+    doc.setPage(p);
+    doc.setDrawColor(203, 213, 225);
+    doc.line(MARGIN, FOOTER_Y - 10, MARGIN + CONTENT_W, FOOTER_Y - 10);
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`ÉpítőTudás jelenléti ív • Generálva: ${generatedAtText}`, MARGIN, FOOTER_Y);
+    doc.text(`${p} / ${totalPages}. oldal`, MARGIN + CONTENT_W, FOOTER_Y, { align: 'right' });
+  }
+
+  let output: unknown;
+  try {
+    output = doc.output('blob');
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Ismeretlen PDF generálási hiba.';
+    throw new SafetyPdfExportError(`Jelenléti ív PDF generálási hiba: ${msg}`);
+  }
+
+  if (!(output instanceof Blob) || output.size <= 0) {
+    throw new SafetyPdfExportError('A PDF generátor nem adott vissza érvényes Blob fájlt.');
+  }
+
+  return {
+    blob: output,
+    fileName: buildAttendanceSheetFileName(input.eventTitle),
+    mimeType: PDF_MIME_TYPE,
+  };
+}
