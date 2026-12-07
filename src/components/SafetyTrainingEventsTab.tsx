@@ -21,6 +21,8 @@ import {
   FileText,
   Upload,
   Download,
+  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -132,6 +134,12 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
+
+const CLOSED_CORRECTION_ATTENDANCE_STATUSES: AttendanceStatus[] = [
+  'present',
+  'absent',
+  'excused',
+];
 
 const ATTENDANCE_STATUS_META: Record<AttendanceStatus, { label: string; cls: string }> = {
   invited: {
@@ -271,7 +279,7 @@ function createEmptyEventForm(): EventFormState {
 }
 
 export default function SafetyTrainingEventsTab() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const toast = useToast();
 
   const [events, setEvents] = useState<SafetyTrainingEventRow[]>([]);
@@ -322,6 +330,88 @@ export default function SafetyTrainingEventsTab() {
   const docFileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedEventTrainerName, setSelectedEventTrainerName] = useState<string>('');
   const [attendancePdfBusy, setAttendancePdfBusy] = useState<'download' | 'upload' | null>(null);
+
+  // Esemény lezárása és lezárt résztvevő helyesbítése
+  const [isCloseConfirmOpen, setIsCloseConfirmOpen] = useState(false);
+  const [closingEvent, setClosingEvent] = useState(false);
+  const [closeEventError, setCloseEventError] = useState<string | null>(null);
+  const [correctingAttendee, setCorrectingAttendee] = useState<SafetyTrainingAttendeeRow | null>(null);
+  const [correctAttendeeName, setCorrectAttendeeName] = useState('');
+  const [correctAttendeeJobTitle, setCorrectAttendeeJobTitle] = useState('');
+  const [correctAttendeeStatus, setCorrectAttendeeStatus] = useState<AttendanceStatus | ''>('present');
+  const [correctAttendeeReason, setCorrectAttendeeReason] = useState('');
+  const [correctAttendeeSaving, setCorrectAttendeeSaving] = useState(false);
+  const [correctAttendeeError, setCorrectAttendeeError] = useState<string | null>(null);
+
+  const isAdmin = profile?.role === 'admin';
+  const canManageEvent = useCallback(
+    (ev: SafetyTrainingEventRow | null): boolean => {
+      if (!ev || !user?.id) return false;
+      if (isAdmin) return true;
+      return (
+        isActiveExpert &&
+        ev.owner_user_id === user.id &&
+        assignments.some(
+          (a) =>
+            a.status === 'active' &&
+            a.expert_user_id === user.id &&
+            a.partner_id === ev.partner_id
+        )
+      );
+    },
+    [isAdmin, isActiveExpert, user?.id, assignments]
+  );
+
+  const canManageSelectedEvent = useMemo(
+    () => canManageEvent(selectedEvent),
+    [canManageEvent, selectedEvent]
+  );
+
+  const closePrerequisites = useMemo(() => {
+    const hasAtLeastOneAttendee = attendees.length > 0;
+    const hasNoInvitedAttendee = !attendees.some((a) => a.attendance_status === 'invited');
+    const hasAtLeastOnePresent = attendees.some((a) => a.attendance_status === 'present');
+    const hasActiveSignedAttendanceScan = documents.some(
+      (d) => d.delete_status === 'active' && d.document_type === 'signed_attendance_scan'
+    );
+    const hasHeldAt = Boolean(selectedEvent?.held_at);
+
+    return [
+      {
+        key: 'has_attendee',
+        label: 'Legalább egy rögzített résztvevő',
+        met: hasAtLeastOneAttendee,
+      },
+      {
+        key: 'no_invited',
+        label: 'Nincs „Meghívva” (invited) státuszban maradt résztvevő',
+        met: hasNoInvitedAttendee,
+      },
+      {
+        key: 'has_present',
+        label: 'Legalább egy „Jelen volt” (present) státuszú résztvevő',
+        met: hasAtLeastOnePresent,
+      },
+      {
+        key: 'has_signed_scan',
+        label: 'Legalább egy aktív, aláírt jelenléti ív (szkennelt) dokumentum',
+        met: hasActiveSignedAttendanceScan,
+      },
+      {
+        key: 'has_held_at',
+        label: 'A képzés tényleges megtartási időpontja ki van töltve',
+        met: hasHeldAt,
+      },
+    ];
+  }, [attendees, documents, selectedEvent?.held_at]);
+
+  const allClosePrerequisitesMet = useMemo(
+    () =>
+      !attendeesLoading &&
+      !attendeesError &&
+      closePrerequisites.every((item) => item.met),
+    [attendeesLoading, attendeesError, closePrerequisites]
+  );
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -434,6 +524,10 @@ export default function SafetyTrainingEventsTab() {
     setNewAttendeeStatus('invited');
     setDocFile(null);
     setDocCorrectionReason('');
+    setIsCloseConfirmOpen(false);
+    setCloseEventError(null);
+    setCorrectingAttendee(null);
+    setCorrectAttendeeError(null);
     if (docFileInputRef.current) docFileInputRef.current.value = '';
     if (!selectedEvent) {
       setAttendeesLoading(false);
@@ -953,6 +1047,109 @@ export default function SafetyTrainingEventsTab() {
       );
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCloseEvent = async () => {
+    if (closingEvent || !selectedEvent) return;
+    setClosingEvent(true);
+    setCloseEventError(null);
+    try {
+      const { data, error } = await supabase.rpc('close_safety_training_event', {
+        p_event_id: selectedEvent.id,
+      });
+      if (error) throw new Error(error.message);
+      const updatedEvent = (data as SafetyTrainingEventRow | null) || {
+        ...selectedEvent,
+        status: 'closed' as const,
+      };
+      setIsCloseConfirmOpen(false);
+      setSelectedEvent(updatedEvent);
+      setEvents((prev) =>
+        prev.map((ev) => (ev.id === updatedEvent.id ? updatedEvent : ev))
+      );
+      toast.success('Oktatási esemény véglegesen lezárva.');
+      await fetchAll();
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült lezárni az oktatási eseményt.';
+      setCloseEventError(msg);
+      toast.error(msg);
+    } finally {
+      setClosingEvent(false);
+    }
+  };
+
+  const openAttendeeCorrectionModal = (att: SafetyTrainingAttendeeRow) => {
+    setCorrectingAttendee(att);
+    setCorrectAttendeeName(att.full_name);
+    setCorrectAttendeeJobTitle(att.job_title || '');
+    setCorrectAttendeeStatus(
+      att.attendance_status === 'invited' ? '' : att.attendance_status
+    );
+    setCorrectAttendeeReason('');
+    setCorrectAttendeeError(null);
+  };
+
+  const handleCorrectAttendee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (correctAttendeeSaving || !selectedEvent || !correctingAttendee) return;
+
+    const trimmedName = correctAttendeeName.trim();
+    if (trimmedName.length < 2 || trimmedName.length > 150) {
+      setCorrectAttendeeError('A résztvevő neve 2 és 150 karakter között lehet.');
+      return;
+    }
+
+    const trimmedJobTitle = correctAttendeeJobTitle.trim();
+    if (trimmedJobTitle.length > 120) {
+      setCorrectAttendeeError('A munkakör legfeljebb 120 karakter lehet.');
+      return;
+    }
+
+    if (
+      !correctAttendeeStatus ||
+      !CLOSED_CORRECTION_ATTENDANCE_STATUSES.includes(correctAttendeeStatus)
+    ) {
+      setCorrectAttendeeError(
+        'Lezárt eseménynél érvényes végleges jelenléti státusz (Jelen volt, Hiányzott vagy Igazoltan hiányzott) választása kötelező.'
+      );
+      return;
+    }
+
+    const trimmedReason = correctAttendeeReason.trim();
+    if (trimmedReason.length < 5) {
+      setCorrectAttendeeError('A helyesbítés indoklása legalább 5 karakter legyen.');
+      return;
+    }
+
+    setCorrectAttendeeSaving(true);
+    setCorrectAttendeeError(null);
+    try {
+      const { error } = await supabase.rpc('correct_closed_training_attendee', {
+        p_event_id: selectedEvent.id,
+        p_attendee_id: correctingAttendee.id,
+        p_reason: trimmedReason,
+        p_full_name: trimmedName,
+        p_job_title: trimmedJobTitle,
+        p_attendance_status: correctAttendeeStatus,
+      });
+      if (error) throw new Error(error.message);
+
+      toast.success('Résztvevő adatai helyesbítve és naplózva.');
+      setCorrectingAttendee(null);
+      await loadAttendeesForEvent(selectedEvent);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült helyesbíteni a résztvevő adatait.';
+      setCorrectAttendeeError(msg);
+      toast.error(msg);
+    } finally {
+      setCorrectAttendeeSaving(false);
     }
   };
 
@@ -1522,6 +1719,17 @@ export default function SafetyTrainingEventsTab() {
                                 </button>
                               </div>
                             )}
+                            {selectedEvent.status === 'closed' && canManageSelectedEvent && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => openAttendeeCorrectionModal(att)}
+                                  className="px-2.5 py-1 rounded-lg bg-[#221933] hover:bg-[#2f2247] text-[#c4b5fd] border border-[#3b2c59] text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Edit2 size={11} /> Helyesbítés
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -1697,7 +1905,77 @@ export default function SafetyTrainingEventsTab() {
               )}
             </div>
 
+            {selectedEvent.status === 'completed' && (
+              <div className="bg-[#12161f] border border-[#2b3f6b] rounded-2xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="text-xs font-black text-[#f8fafc] flex items-center gap-1.5">
+                    <ShieldCheck size={14} className="text-[#5ce1e6]" />
+                    Lezárási ellenőrzőlista
+                  </h5>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                      allClosePrerequisitesMet
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                        : 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]'
+                    }`}
+                  >
+                    {allClosePrerequisitesMet
+                      ? 'Minden feltétel teljesült'
+                      : 'Hiányzó előfeltételek'}
+                  </span>
+                </div>
+
+                {attendeesLoading ? (
+                  <p className="text-xs text-gray-400">Előfeltételek ellenőrzése...</p>
+                ) : (
+                  <ul className="space-y-1.5 text-xs">
+                    {closePrerequisites.map((item) => (
+                      <li
+                        key={item.key}
+                        className="flex items-center justify-between gap-2 bg-[#0f172a] border border-[#2b3f6b] rounded-xl px-3 py-2"
+                      >
+                        <span className="flex items-center gap-2 text-[#f8fafc]">
+                          {item.met ? (
+                            <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                          ) : (
+                            <AlertCircle size={14} className="text-amber-400 shrink-0" />
+                          )}
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
+                            item.met
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                              : 'bg-red-500/15 text-red-300 border-red-500/35'
+                          }`}
+                        >
+                          {item.met ? 'Teljesült' : 'Hiányzik'}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                <p className="text-[11px] text-gray-400">
+                  Az automatikusan generált jelenléti ív PDF önmagában nem teljesíti az aláírt, szkennelt jelenléti ív feltételét.
+                </p>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+              {selectedEvent.status === 'completed' && canManageSelectedEvent && (
+                <button
+                  type="button"
+                  disabled={!allClosePrerequisitesMet || closingEvent}
+                  onClick={() => {
+                    setCloseEventError(null);
+                    setIsCloseConfirmOpen(true);
+                  }}
+                  className="px-4 py-2 bg-[#5ce1e6] hover:bg-[#49cdd2] text-[#07090d] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Lock size={14} /> Lezárás
+                </button>
+              )}
               {selectedEvent.status !== 'cancelled' && (
                 <button
                   type="button"
@@ -1948,6 +2226,187 @@ export default function SafetyTrainingEventsTab() {
                 className="px-5 py-2 bg-[#4165b4] hover:bg-[#365496] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
               >
                 <Save size={14} /> {saving ? 'Mentés...' : 'Mentés'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Esemény lezárásának visszaigazolása */}
+      {isCloseConfirmOpen && selectedEvent && (
+        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-md w-full bg-[#0f172a] border border-[#2b3f6b] rounded-3xl p-5 sm:p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="space-y-1">
+                <h4 className="text-base font-black text-[#f8fafc] flex items-center gap-2">
+                  <Lock size={16} className="text-[#5ce1e6]" />
+                  Esemény végleges lezárása
+                </h4>
+                <p className="text-xs text-gray-300">{selectedEvent.title}</p>
+              </div>
+              <button
+                type="button"
+                disabled={closingEvent}
+                onClick={() => setIsCloseConfirmOpen(false)}
+                className="p-1.5 rounded-lg bg-[#12161f] text-gray-300 hover:text-white border border-[#2b3f6b] cursor-pointer disabled:opacity-40"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="bg-[#12161f] border border-[#2b3f6b] rounded-xl p-3 text-xs text-gray-200 space-y-1.5">
+              <p>
+                A lezárás után az esemény <span className="font-bold text-[#5ce1e6]">Lezárt (closed)</span> állapotba kerül.
+              </p>
+              <p className="text-gray-400">
+                A résztvevők és az esemény adatai ezután csak naplózott helyesbítéssel módosíthatók, a dokumentumok törlése pedig tiltott lesz.
+              </p>
+            </div>
+
+            {closeEventError && (
+              <div className="bg-red-950/50 border border-red-500/40 rounded-xl p-3 text-xs text-red-200 flex items-start gap-2">
+                <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
+                <span>{closeEventError}</span>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={closingEvent}
+                onClick={() => setIsCloseConfirmOpen(false)}
+                className="px-4 py-2 bg-[#12161f] text-gray-300 border border-[#2b3f6b] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40"
+              >
+                Mégse
+              </button>
+              <button
+                type="button"
+                disabled={closingEvent}
+                onClick={() => void handleCloseEvent()}
+                className="px-4 py-2 bg-[#5ce1e6] hover:bg-[#49cdd2] text-[#07090d] rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <Lock size={14} />
+                {closingEvent ? 'Lezárás...' : 'Lezárás véglegesítése'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Lezárt esemény résztvevőjének helyesbítése */}
+      {correctingAttendee && selectedEvent && (
+        <div className="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => void handleCorrectAttendee(e)}
+            className="max-w-lg w-full bg-[#0f172a] border border-[#2b3f6b] rounded-3xl p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div>
+                <h4 className="text-base font-black text-[#f8fafc]">
+                  Résztvevő helyesbítése
+                </h4>
+                <p className="text-xs text-gray-400">{selectedEvent.title}</p>
+              </div>
+              <button
+                type="button"
+                disabled={correctAttendeeSaving}
+                onClick={() => setCorrectingAttendee(null)}
+                className="p-1.5 rounded-lg bg-[#12161f] text-gray-300 hover:text-white border border-[#2b3f6b] cursor-pointer disabled:opacity-40"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="font-bold text-gray-300">Teljes név *</label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={150}
+                  value={correctAttendeeName}
+                  onChange={(e) => setCorrectAttendeeName(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#12161f] border border-[#2b3f6b] rounded-xl text-[#f8fafc]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-gray-300">Munkakör</label>
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={correctAttendeeJobTitle}
+                  onChange={(e) => setCorrectAttendeeJobTitle(e.target.value)}
+                  placeholder="Üresen hagyható"
+                  className="w-full px-3 py-2 bg-[#12161f] border border-[#2b3f6b] rounded-xl text-[#f8fafc]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-gray-300">Jelenléti státusz *</label>
+                {correctingAttendee.attendance_status === 'invited' && (
+                  <p className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-500/35 rounded-lg px-2.5 py-1.5">
+                    Ez a résztvevő történetileg még „Meghívva” (invited) státuszban maradt. A helyesbítéshez kötelező tényleges végleges státuszt választani.
+                  </p>
+                )}
+                <select
+                  required
+                  value={correctAttendeeStatus}
+                  onChange={(e) =>
+                    setCorrectAttendeeStatus(e.target.value as AttendanceStatus | '')
+                  }
+                  className="w-full px-3 py-2 bg-[#12161f] border border-[#2b3f6b] rounded-xl text-[#f8fafc]"
+                >
+                  {correctingAttendee.attendance_status === 'invited' && (
+                    <option value="">Válassz végleges státuszt...</option>
+                  )}
+                  {CLOSED_CORRECTION_ATTENDANCE_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {ATTENDANCE_STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="font-bold text-[#c4b5fd]">
+                  Helyesbítés indoka * (min. 5 karakter)
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={correctAttendeeReason}
+                  onChange={(e) => setCorrectAttendeeReason(e.target.value)}
+                  placeholder="Pl. Aláírt jelenléti ív alapján státusz és munkakör pontosítása"
+                  className="w-full px-3 py-2 bg-[#221933] border border-[#3b2c59] rounded-xl text-[#f8fafc]"
+                />
+              </div>
+
+              {correctAttendeeError && (
+                <div className="bg-red-950/50 border border-red-500/40 rounded-xl p-3 text-xs text-red-200 flex items-start gap-2">
+                  <AlertCircle size={15} className="text-red-400 shrink-0 mt-0.5" />
+                  <span>{correctAttendeeError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                disabled={correctAttendeeSaving}
+                onClick={() => setCorrectingAttendee(null)}
+                className="px-4 py-2 bg-[#12161f] text-gray-300 border border-[#2b3f6b] rounded-xl text-xs font-bold cursor-pointer disabled:opacity-40"
+              >
+                Mégse
+              </button>
+              <button
+                type="submit"
+                disabled={correctAttendeeSaving || !correctAttendeeStatus}
+                className="px-5 py-2 bg-[#4165b4] hover:bg-[#365496] text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <Save size={14} />
+                {correctAttendeeSaving ? 'Mentés...' : 'Helyesbítés mentése'}
               </button>
             </div>
           </form>
