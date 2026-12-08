@@ -579,7 +579,7 @@ function PartnerPanelContent({ onNavigate }: { onNavigate: (page: string, params
           const { data: appData } = await supabase
             .from('partner_applications')
             .select('status, company_name, rejection_reason')
-            .eq('user_id', user.id)
+            .eq('email', user.email)
             .order('created_at', { ascending: false })
             .limit(1)
             .maybeSingle();

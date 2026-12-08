@@ -458,7 +458,7 @@ export default function PartnerLearningPage({
             .order('created_at', { ascending: true }),
           supabase
             .from('partner_users')
-            .select('user_id, member_role, profiles(id, full_name)')
+            .select('user_id, member_role, profiles!partner_users_user_id_fkey(id, full_name)')
             .eq('partner_id', currentPartnerId),
           supabase
             .from('safety_training_documents')
