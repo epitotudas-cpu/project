@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Tag,
   ShieldCheck,
+  Search,
 } from 'lucide-react';
 import {
   listPartners,
@@ -64,6 +65,13 @@ import {
   type PartnerApplication,
 } from '../services/partnerApplicationService';
 import { checkEmailExists } from '../services/userService';
+import {
+  listSafetyExperts,
+  grantSafetyExpertAccess,
+  revokeSafetyExpertAccess,
+  partitionSafetyExpertsByStatus,
+  type SafetyExpertRecord,
+} from '../services/safetyStudioService';
 import { supabase, type Partner } from '../lib/supabase';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { useAdminTheme } from '../components/admin/adminTheme';
@@ -89,9 +97,13 @@ interface PartnerStaffMember {
   } | null;
 }
 
-interface SafetyExpertOption {
-  user_id: string;
-  status: string;
+interface SafetyExpertOption extends SafetyExpertRecord {
+  full_name: string | null;
+  email: string | null;
+}
+
+interface ExpertCandidateProfile {
+  id: string;
   full_name: string | null;
   email: string | null;
 }
@@ -128,6 +140,14 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
   const [selectedAssignPartnerId, setSelectedAssignPartnerId] = useState('');
   const [selectedAssignExpertId, setSelectedAssignExpertId] = useState('');
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  const [expertSearchQuery, setExpertSearchQuery] = useState('');
+  const [expertSearchResults, setExpertSearchResults] = useState<ExpertCandidateProfile[]>([]);
+  const [expertSearchLoading, setExpertSearchLoading] = useState(false);
+  const [expertSearchError, setExpertSearchError] = useState<string | null>(null);
+  const [expertSearchSubmitted, setExpertSearchSubmitted] = useState(false);
+  const [expertActionUserId, setExpertActionUserId] = useState<string | null>(null);
+  const [safetyExpertsError, setSafetyExpertsError] = useState<string | null>(null);
+  const expertSearchReqIdRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [approvingAppId, setApprovingAppId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState(initialSearchQuery || '');
@@ -353,14 +373,22 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
         setInvitePartnerId(partnerData[0].id);
       }
 
+      setSafetyExpertsError(null);
+
       // Fetch partner staff members (partner_users + profiles), safety experts & partner assignments
-      const [staffRes, expertsRes, assignmentsRes] = await Promise.all([
+      const [staffRes, expertsResult, assignmentsRes] = await Promise.all([
         supabase
           .from('partner_users')
           .select('partner_id, member_role, created_at, profiles(id, full_name, email, avatar_url)'),
-        supabase
-          .from('safety_experts')
-          .select('user_id, status'),
+        listSafetyExperts()
+          .then((rows) => ({ ok: true as const, rows }))
+          .catch((err: unknown) => ({
+            ok: false as const,
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Nem sikerült betölteni a munkavédelmi szakértőket.',
+          })),
         supabase
           .from('safety_expert_partner_assignments')
           .select('partner_id, expert_user_id, status, assigned_by, created_at, updated_at')
@@ -376,8 +404,11 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
         setStaffMap(grouped);
       }
 
-      if (expertsRes.data && expertsRes.data.length > 0) {
-        const expertIds = expertsRes.data.map((e: { user_id: string }) => e.user_id);
+      if (!expertsResult.ok) {
+        setSafetyExpertsError(expertsResult.error);
+        setSafetyExperts([]);
+      } else if (expertsResult.rows.length > 0) {
+        const expertIds = expertsResult.rows.map((e) => e.user_id);
         const { data: expertProfiles } = await supabase
           .from('profiles')
           .select('id, full_name, email')
@@ -387,9 +418,8 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
           profileMap.set(prof.id, { full_name: prof.full_name, email: prof.email });
         }
         setSafetyExperts(
-          expertsRes.data.map((e: { user_id: string; status: string }) => ({
-            user_id: e.user_id,
-            status: e.status,
+          expertsResult.rows.map((e) => ({
+            ...e,
             full_name: profileMap.get(e.user_id)?.full_name ?? null,
             email: profileMap.get(e.user_id)?.email ?? null,
           }))
@@ -759,8 +789,110 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
 
   const pendingAppsCount = applications.filter((a) => a.status === 'pending').length;
   const publishedPartners = partners.filter((p) => (p.status ?? 'published') === 'published');
-  const activeSafetyExperts = safetyExperts.filter((e) => e.status === 'active');
+  const partitionedExperts = partitionSafetyExpertsByStatus(safetyExperts);
+  const activeSafetyExperts = partitionedExperts.active as SafetyExpertOption[];
+  const revokedSafetyExperts = partitionedExperts.revoked as SafetyExpertOption[];
+  const activeExpertIds = new Set(activeSafetyExperts.map((e) => e.user_id));
   const activeAssignmentsCount = expertAssignments.filter((a) => a.status === 'active').length;
+
+  function handleExpertSearchQueryChange(val: string) {
+    expertSearchReqIdRef.current += 1;
+    setExpertSearchQuery(val);
+    setExpertSearchResults([]);
+    setExpertSearchError(null);
+    setExpertSearchSubmitted(false);
+    setExpertSearchLoading(false);
+  }
+
+  async function handleSearchExpertCandidates(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = expertSearchQuery.trim();
+    if (trimmed.length < 2) {
+      expertSearchReqIdRef.current += 1;
+      setExpertSearchError('Adj meg legalább 2 karaktert a név vagy e-mail-cím kereséséhez.');
+      setExpertSearchResults([]);
+      setExpertSearchSubmitted(false);
+      setExpertSearchLoading(false);
+      return;
+    }
+
+    const reqId = ++expertSearchReqIdRef.current;
+    setExpertSearchLoading(true);
+    setExpertSearchError(null);
+    setExpertSearchSubmitted(true);
+    try {
+      const escaped = trimmed.replace(/[%_(),]/g, (ch) => `\\${ch}`);
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id, full_name, email')
+        .or(`full_name.ilike.%${escaped}%,email.ilike.%${escaped}%`)
+        .order('full_name', { ascending: true })
+        .limit(15);
+
+      if (expertSearchReqIdRef.current !== reqId) return;
+      if (error) throw new Error(error.message);
+      setExpertSearchResults((data || []) as ExpertCandidateProfile[]);
+    } catch (err) {
+      if (expertSearchReqIdRef.current !== reqId) return;
+      setExpertSearchError(
+        err instanceof Error ? err.message : 'Nem sikerült keresni a regisztrált felhasználók között.'
+      );
+      setExpertSearchResults([]);
+    } finally {
+      if (expertSearchReqIdRef.current === reqId) {
+        setExpertSearchLoading(false);
+      }
+    }
+  }
+
+  async function handleGrantSafetyExpert(userId: string, isReactivation = false) {
+    if (expertActionUserId) return;
+    setExpertActionUserId(userId);
+    try {
+      await grantSafetyExpertAccess(userId);
+      toast.success(
+        isReactivation
+          ? 'Munkavédelmi szakértői jogosultság újraaktiválva.'
+          : 'Munkavédelmi szakértő sikeresen kijelölve.'
+      );
+      await loadData();
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült megadni a munkavédelmi szakértői jogosultságot.'
+      );
+    } finally {
+      setExpertActionUserId(null);
+    }
+  }
+
+  function requestRevokeSafetyExpert(expert: SafetyExpertOption) {
+    const label = expert.full_name || expert.email || expert.user_id;
+    setConfirmState({
+      title: 'Szakértői jogosultság visszavonása',
+      message: `Biztosan visszavonod ${label} munkavédelmi szakértői jogosultságát? A meglévő partner-hozzárendelések nem törlődnek automatikusan, de a szakértői Stúdió-hozzáférés azonnal megszűnik.`,
+      confirmLabel: 'Visszavonás',
+      destructive: true,
+      onConfirm: async () => {
+        if (expertActionUserId) return;
+        setExpertActionUserId(expert.user_id);
+        try {
+          await revokeSafetyExpertAccess(expert.user_id);
+          toast.success('Munkavédelmi szakértői jogosultság visszavonva.');
+          await loadData();
+        } catch (err) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Nem sikerült visszavonni a szakértői jogosultságot.'
+          );
+        } finally {
+          setExpertActionUserId(null);
+        }
+      },
+    });
+  }
 
   async function handleAssignExpertToPartner(e: React.FormEvent) {
     e.preventDefault();
@@ -1653,6 +1785,206 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
       {/* TAB 5: SAFETY EXPERT PARTNER ASSIGNMENTS */}
       {activeTab === 'assignments' && (
         <div className="space-y-4">
+          {/* Munkavédelmi szakértők kezelése */}
+          <div style={{ borderColor: cardBorder, backgroundColor: cardBg }} className="et-admin-glass et-dashboard-enter border rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="space-y-1">
+              <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
+                <ShieldCheck size={18} style={{ color: badgeTextColor }} />
+                Munkavédelmi szakértők kezelése
+              </h2>
+              <p className="text-xs" style={{ color: mutedTextColor }}>
+                Regisztrált felhasználók kijelölése munkavédelmi szakértővé, aktív jogosultságok visszavonása és visszavont szakértők újraaktiválása.
+              </p>
+            </div>
+
+            {/* Felhasználó keresése és kijelölése */}
+            <form onSubmit={(e) => void handleSearchExpertCandidates(e)} className="flex flex-col sm:flex-row gap-2 text-xs">
+              <input
+                type="text"
+                value={expertSearchQuery}
+                onChange={(e) => handleExpertSearchQueryChange(e.target.value)}
+                placeholder="Keresés név vagy e-mail-cím alapján (min. 2 karakter)..."
+                style={{ backgroundColor: inputBg, color: inputTextColor, borderColor: cardBorder }}
+                className="flex-1 px-3 py-2 rounded-xl border"
+              />
+              <button
+                type="submit"
+                disabled={expertSearchLoading}
+                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                className="px-4 py-2 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+              >
+                <Search size={14} />
+                {expertSearchLoading ? 'Keresés...' : 'Keresés'}
+              </button>
+            </form>
+
+            {expertSearchError && (
+              <div className="p-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-300">
+                {expertSearchError}
+              </div>
+            )}
+
+            {expertSearchSubmitted && !expertSearchLoading && !expertSearchError && (
+              <div className="space-y-2">
+                {expertSearchResults.length === 0 ? (
+                  <p className="text-xs italic" style={{ color: mutedTextColor }}>
+                    Nincs a keresésnek megfelelő regisztrált felhasználó.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {expertSearchResults.map((candidate) => {
+                      const isAlreadyActive = activeExpertIds.has(candidate.id);
+                      const isBusy = expertActionUserId === candidate.id;
+                      return (
+                        <div
+                          key={candidate.id}
+                          style={{ borderColor: cardBorder, backgroundColor: headerBg }}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold truncate" style={{ color: textColor }}>
+                              {candidate.full_name || 'Névtelen felhasználó'}
+                            </p>
+                            <p className="text-[11px] truncate" style={{ color: mutedTextColor }}>
+                              {candidate.email || candidate.id}
+                            </p>
+                          </div>
+                          {isAlreadyActive ? (
+                            <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 shrink-0">
+                              Már aktív szakértő
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={expertActionUserId !== null}
+                              onClick={() => void handleGrantSafetyExpert(candidate.id, false)}
+                              style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+                              className="px-3 py-1.5 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+                            >
+                              <UserPlus size={13} />
+                              {isBusy ? 'Kijelölés...' : 'Szakértő kijelölése'}
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Aktív és visszavont szakértők listája */}
+            {safetyExpertsError ? (
+              <div className="p-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span>{safetyExpertsError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadData()}
+                  className="px-3 py-1.5 rounded-lg font-bold bg-red-500/20 text-red-200 border border-red-500/40 cursor-pointer shrink-0"
+                >
+                  Újrapróbálás
+                </button>
+              </div>
+            ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t" style={{ borderColor: cardBorder }}>
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold flex items-center gap-1.5" style={{ color: textColor }}>
+                  <UserCheck size={14} className="text-emerald-400" />
+                  Aktív szakértők ({activeSafetyExperts.length})
+                </h3>
+                {activeSafetyExperts.length === 0 ? (
+                  <p className="text-xs italic" style={{ color: mutedTextColor }}>
+                    Nincs aktív munkavédelmi szakértő.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {activeSafetyExperts.map((ex) => {
+                      const isBusy = expertActionUserId === ex.user_id;
+                      return (
+                        <div
+                          key={ex.user_id}
+                          style={{ borderColor: cardBorder, backgroundColor: headerBg }}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold truncate" style={{ color: textColor }}>
+                                {ex.full_name || 'Névtelen szakértő'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                                Aktív
+                              </span>
+                            </div>
+                            <p className="text-[11px] truncate" style={{ color: mutedTextColor }}>
+                              {ex.email || ex.user_id}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={expertActionUserId !== null}
+                            onClick={() => requestRevokeSafetyExpert(ex)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-red-500/15 text-red-300 border border-red-500/35 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            {isBusy ? 'Visszavonás...' : 'Visszavonás'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold flex items-center gap-1.5" style={{ color: textColor }}>
+                  <UserX size={14} className="text-red-400" />
+                  Visszavont szakértők ({revokedSafetyExperts.length})
+                </h3>
+                {revokedSafetyExperts.length === 0 ? (
+                  <p className="text-xs italic" style={{ color: mutedTextColor }}>
+                    Nincs visszavont munkavédelmi szakértő.
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {revokedSafetyExperts.map((ex) => {
+                      const isBusy = expertActionUserId === ex.user_id;
+                      return (
+                        <div
+                          key={ex.user_id}
+                          style={{ borderColor: cardBorder, backgroundColor: headerBg }}
+                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-xs"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold truncate" style={{ color: textColor }}>
+                                {ex.full_name || 'Névtelen szakértő'}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-500/15 text-red-300 border border-red-500/35">
+                                Visszavont
+                              </span>
+                            </div>
+                            <p className="text-[11px] truncate" style={{ color: mutedTextColor }}>
+                              {ex.email || ex.user_id}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={expertActionUserId !== null}
+                            onClick={() => void handleGrantSafetyExpert(ex.user_id, true)}
+                            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                          >
+                            <RotateCcw size={12} />
+                            {isBusy ? 'Aktiválás...' : 'Újraaktiválás'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+            )}
+          </div>
+
           <div style={{ borderColor: cardBorder, backgroundColor: cardBg }} className="et-admin-glass et-dashboard-enter border rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="space-y-1">
               <h2 className="text-sm font-bold flex items-center gap-2" style={{ color: textColor }}>
@@ -1664,7 +1996,11 @@ export default function AdminPartnersPage({ initialSearchQuery }: AdminPartnersP
               </p>
             </div>
 
-            {activeSafetyExperts.length === 0 ? (
+            {safetyExpertsError ? (
+              <div className="p-3 rounded-xl border border-red-500/35 bg-red-500/10 text-xs text-red-300">
+                A szakértők betöltése sikertelen ({safetyExpertsError}), ezért a partnerhez rendelés jelenleg nem elérhető.
+              </div>
+            ) : activeSafetyExperts.length === 0 ? (
               <div className="p-3 rounded-xl border text-xs" style={{ borderColor: cardBorder, color: mutedTextColor }}>
                 Jelenleg nincs aktív munkavédelmi szakértő a <code className="font-mono">safety_experts</code> táblában.
               </div>
