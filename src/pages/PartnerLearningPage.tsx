@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw } from 'lucide-react';
 import {
   getSafetyTrainingDocumentUrl,
   type SafetyTrainingDocumentType,
@@ -111,6 +111,111 @@ const PARTNER_DOC_TYPE_LABELS: Record<SafetyTrainingDocumentType, string> = {
   supporting_doc: 'Kiegészítő dokumentum',
 };
 
+interface OwnAttendeeRecord {
+  id: string;
+  event_id: string;
+  full_name: string;
+  job_title: string | null;
+  attendance_status: PartnerAttendanceStatus;
+  recorded_at: string | null;
+}
+
+interface PartnerTrainingEventBasicRow {
+  event_id: string;
+  partner_id: string;
+  title: string;
+  training_type: string;
+  location: string | null;
+  scheduled_at: string | null;
+  held_at: string | null;
+  status: string;
+  trainer_name: string;
+  created_at: string;
+}
+
+interface PartnerTrainingEventSummaryRow {
+  event_id: string;
+  total_attendees: number;
+  present_count: number;
+  absent_count: number;
+  excused_count: number;
+  invited_count: number;
+}
+
+interface MyTrainingCardItem {
+  attendee: OwnAttendeeRecord;
+  event: PartnerTrainingEventBasicRow;
+  summary: PartnerTrainingEventSummaryRow | null;
+}
+
+const VISIBLE_MEMBER_EVENT_STATUSES = new Set([
+  'scheduled',
+  'in_progress',
+  'completed',
+  'closed',
+]);
+
+const MY_EVENT_STATUS_META: Record<string, { label: string; cls: string }> = {
+  scheduled: {
+    label: 'Ütemezett',
+    cls: 'bg-[#4165b4]/20 text-[#93c5fd] border-[#4165b4]/40',
+  },
+  in_progress: {
+    label: 'Folyamatban',
+    cls: 'bg-[#5ce1e6]/15 text-[#5ce1e6] border-[#5ce1e6]/40',
+  },
+  completed: {
+    label: 'Befejezett',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+  },
+  closed: {
+    label: 'Lezárt',
+    cls: 'bg-[#162738] text-[#5ce1e6] border-[#284b63]',
+  },
+};
+
+const MY_ATTENDANCE_STATUS_META: Record<
+  PartnerAttendanceStatus,
+  { label: string; cls: string }
+> = {
+  invited: {
+    label: 'Meghívva',
+    cls: 'bg-[#4165b4]/20 text-[#93c5fd] border-[#4165b4]/40',
+  },
+  present: {
+    label: 'Jelen volt',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+  },
+  absent: {
+    label: 'Hiányzott',
+    cls: 'bg-red-500/15 text-red-300 border-red-500/35',
+  },
+  excused: {
+    label: 'Igazoltan távol',
+    cls: 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]',
+  },
+};
+
+const TRAINING_TYPE_LABELS_HU: Record<string, string> = {
+  general: 'Általános munkavédelmi oktatás',
+  onboarding: 'Belépő / új belépő oktatás',
+  periodic: 'Ismétlődő időszakos oktatás',
+  special: 'Rendkívüli / munkakör-specifikus oktatás',
+};
+
+function formatTrainingDateTimeHu(iso: string | null | undefined): string {
+  if (!iso) return 'Nincs megadva';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Nincs megadva';
+  return d.toLocaleString('hu-HU', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function formatPartnerDocSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 1024) return `${Math.max(0, bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -125,7 +230,8 @@ export default function PartnerLearningPage({
   portalMode = 'partner',
 }: PartnerLearningPageProps = {}) {
   const toast = useToast();
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
+  const currentUserId = user?.id || profile?.id;
   const { cardHighlight, cardBorder, inputBg, textColor, mutedTextColor, badgeTextColor, badgeBgColor } = useAdminTheme();
   const highlightTextColor = getContrastTextColor(cardHighlight);
   const isAdminTheme = portalMode === 'admin';
@@ -157,7 +263,7 @@ export default function PartnerLearningPage({
     };
   }, [propPartnerId, profilePartnerId, profile?.id]);
 
-  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events'>('courses');
+  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events' | 'my_trainings'>('courses');
   const [isPartnerAdminUser, setIsPartnerAdminUser] = useState<boolean>(() => isAdmin(profile));
 
   // Partneradmin oktatási események és résztvevők állapota
@@ -184,6 +290,13 @@ export default function PartnerLearningPage({
   const [docActionId, setDocActionId] = useState<string | null>(null);
   const trainingEventsReqIdRef = useRef(0);
   const attendeesReqIdRef = useRef(0);
+
+  // Saját oktatásaim (normál partnerfelhasználó saját résztvevői adatai + esemény RPC-k)
+  const [myTrainings, setMyTrainings] = useState<MyTrainingCardItem[]>([]);
+  const [myTrainingsLoading, setMyTrainingsLoading] = useState(false);
+  const [myTrainingsError, setMyTrainingsError] = useState<string | null>(null);
+  const [myTrainingsPartialWarning, setMyTrainingsPartialWarning] = useState<string | null>(null);
+  const myTrainingsReqIdRef = useRef(0);
   const [courses, setCourses] = useState<LearningCourse[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [confirmState, setConfirmState] = useState<{
@@ -262,6 +375,7 @@ export default function PartnerLearningPage({
   useEffect(() => {
     trainingEventsReqIdRef.current += 1;
     attendeesReqIdRef.current += 1;
+    myTrainingsReqIdRef.current += 1;
     setTrainingEvents([]);
     setTrainingEventsError(null);
     setTrainingEventsLoading(false);
@@ -276,7 +390,11 @@ export default function PartnerLearningPage({
     setNewAttendeeName('');
     setNewAttendeeJobTitle('');
     setNewAttendeeStatus('invited');
-  }, [currentPartnerId]);
+    setMyTrainings([]);
+    setMyTrainingsError(null);
+    setMyTrainingsPartialWarning(null);
+    setMyTrainingsLoading(false);
+  }, [currentPartnerId, currentUserId]);
 
   const loadPartnerTrainingEvents = useCallback(async () => {
     const reqId = ++trainingEventsReqIdRef.current;
@@ -411,6 +529,154 @@ export default function PartnerLearningPage({
     }
     void loadPartnerEventAttendees(selectedTrainingEvent);
   }, [activeTab, selectedTrainingEvent, loadPartnerEventAttendees]);
+
+  const loadMyTrainings = useCallback(async () => {
+    if (!currentUserId || !currentPartnerId) {
+      setMyTrainings([]);
+      setMyTrainingsError(null);
+      setMyTrainingsPartialWarning(null);
+      setMyTrainingsLoading(false);
+      return;
+    }
+
+    const reqId = ++myTrainingsReqIdRef.current;
+    setMyTrainingsLoading(true);
+    setMyTrainingsError(null);
+    setMyTrainingsPartialWarning(null);
+
+    try {
+      const { data: attData, error: attErr } = await supabase
+        .from('safety_training_attendees')
+        .select('id, event_id, full_name, job_title, attendance_status, recorded_at')
+        .eq('user_id', currentUserId)
+        .eq('partner_id', currentPartnerId)
+        .order('recorded_at', { ascending: false });
+
+      if (myTrainingsReqIdRef.current !== reqId) return;
+      if (attErr) throw new Error(attErr.message);
+
+      const ownRecords = (attData || []) as OwnAttendeeRecord[];
+      if (ownRecords.length === 0) {
+        setMyTrainings([]);
+        return;
+      }
+
+      const uniqueEventIds = Array.from(new Set(ownRecords.map((r) => r.event_id)));
+      const basicResults = await Promise.allSettled(
+        uniqueEventIds.map(async (eventId) => ({
+          eventId,
+          res: await supabase.rpc('get_partner_training_event_basic', {
+            p_event_id: eventId,
+          }),
+        }))
+      );
+
+      if (myTrainingsReqIdRef.current !== reqId) return;
+
+      const basicMap = new Map<string, PartnerTrainingEventBasicRow>();
+      let failedBasicCount = 0;
+
+      for (const item of basicResults) {
+        if (item.status === 'fulfilled') {
+          const { eventId, res } = item.value;
+          if (!res.error) {
+            const row = (Array.isArray(res.data) ? res.data[0] : res.data) as
+              | PartnerTrainingEventBasicRow
+              | undefined;
+            if (
+              row &&
+              row.event_id === eventId &&
+              row.partner_id === currentPartnerId &&
+              VISIBLE_MEMBER_EVENT_STATUSES.has(row.status)
+            ) {
+              basicMap.set(eventId, row);
+            }
+          } else {
+            failedBasicCount += 1;
+          }
+        } else {
+          failedBasicCount += 1;
+        }
+      }
+
+      const validEventIds = Array.from(basicMap.keys());
+      const summaryResults =
+        validEventIds.length > 0
+          ? await Promise.allSettled(
+              validEventIds.map(async (eventId) => ({
+                eventId,
+                res: await supabase.rpc('get_partner_training_event_summary', {
+                  p_event_id: eventId,
+                }),
+              }))
+            )
+          : [];
+
+      if (myTrainingsReqIdRef.current !== reqId) return;
+
+      const summaryMap = new Map<string, PartnerTrainingEventSummaryRow>();
+      let failedSummaryCount = 0;
+
+      for (const item of summaryResults) {
+        if (item.status === 'fulfilled') {
+          const { eventId, res } = item.value;
+          if (!res.error) {
+            const sumRow = (Array.isArray(res.data) ? res.data[0] : res.data) as
+              | PartnerTrainingEventSummaryRow
+              | undefined;
+            if (sumRow && sumRow.event_id === eventId) {
+              summaryMap.set(eventId, sumRow);
+            }
+          } else {
+            failedSummaryCount += 1;
+          }
+        } else {
+          failedSummaryCount += 1;
+        }
+      }
+
+      const cards: MyTrainingCardItem[] = [];
+      for (const att of ownRecords) {
+        const ev = basicMap.get(att.event_id);
+        if (!ev) continue;
+        cards.push({
+          attendee: att,
+          event: ev,
+          summary: summaryMap.get(att.event_id) || null,
+        });
+      }
+
+      setMyTrainings(cards);
+
+      if (failedBasicCount > 0 && cards.length === 0) {
+        setMyTrainingsError(
+          'Nem sikerült betölteni a saját oktatási események adatait.'
+        );
+      } else if (failedBasicCount > 0 || failedSummaryCount > 0) {
+        setMyTrainingsPartialWarning(
+          'Néhány esemény részadata vagy összesítő statisztikája jelenleg nem érhető el.'
+        );
+      }
+    } catch (err) {
+      if (myTrainingsReqIdRef.current !== reqId) return;
+      setMyTrainingsError(
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült betölteni a saját oktatásokat.'
+      );
+      setMyTrainings([]);
+    } finally {
+      if (myTrainingsReqIdRef.current === reqId) {
+        setMyTrainingsLoading(false);
+      }
+    }
+  }, [currentUserId, currentPartnerId]);
+
+  useEffect(() => {
+    if (activeTab === 'my_trainings' && currentUserId && currentPartnerId) {
+      void loadMyTrainings();
+    }
+  }, [activeTab, currentUserId, currentPartnerId, loadMyTrainings]);
 
   const handlePartnerAddAttendee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1004,6 +1270,165 @@ export default function PartnerLearningPage({
     );
   };
 
+  const renderMyTrainingsSection = () => {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/80 border border-slate-800 rounded-2xl p-4">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-black text-slate-100 flex items-center gap-2">
+              <Calendar size={16} className="text-[#5ce1e6]" />
+              Saját oktatásaim
+            </h3>
+            <p className="text-xs text-slate-400">
+              Azok a munkavédelmi oktatások, amelyeken résztvevőként szerepelsz, valamint a saját jelenléti állapotod.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={myTrainingsLoading}
+            onClick={() => void loadMyTrainings()}
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+          >
+            <RefreshCw size={13} className={myTrainingsLoading ? 'animate-spin' : ''} />
+            Frissítés
+          </button>
+        </div>
+
+        {myTrainingsPartialWarning && (
+          <div className="bg-amber-950/40 border border-amber-500/40 rounded-2xl p-3.5 text-xs text-amber-200 flex items-center gap-2">
+            <AlertCircle size={15} className="text-amber-400 shrink-0" />
+            <span>{myTrainingsPartialWarning}</span>
+          </div>
+        )}
+
+        {myTrainingsLoading ? (
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 text-xs text-slate-300">
+            Saját oktatások és jelenléti adatok betöltése...
+          </div>
+        ) : myTrainingsError ? (
+          <div className="bg-slate-900/80 border border-red-500/40 rounded-2xl p-5 flex items-center justify-between gap-3 text-xs text-red-200">
+            <span className="flex items-center gap-2">
+              <AlertCircle size={15} className="text-red-400 shrink-0" />
+              {myTrainingsError}
+            </span>
+            <button
+              type="button"
+              onClick={() => void loadMyTrainings()}
+              className="px-3 py-1.5 bg-blue-500 text-slate-950 font-bold rounded-lg cursor-pointer shrink-0"
+            >
+              Újrapróbálás
+            </button>
+          </div>
+        ) : myTrainings.length === 0 ? (
+          <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-8 text-center space-y-2">
+            <Calendar size={28} className="mx-auto text-slate-500" />
+            <p className="text-sm font-bold text-slate-200">
+              Még nincs hozzád rendelt oktatási esemény
+            </p>
+            <p className="text-xs text-slate-400">
+              Ha egy munkavédelmi oktatásra meghívnak vagy rögzítik a részvételedet, itt fog megjelenni.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {myTrainings.map(({ attendee, event, summary }) => {
+              const evMeta = MY_EVENT_STATUS_META[event.status] || {
+                label: event.status,
+                cls: 'bg-slate-800 text-slate-300 border-slate-700',
+              };
+              const attMeta = MY_ATTENDANCE_STATUS_META[attendee.attendance_status] || {
+                label: attendee.attendance_status,
+                cls: 'bg-slate-800 text-slate-300 border-slate-700',
+              };
+              const typeLabel =
+                TRAINING_TYPE_LABELS_HU[event.training_type] || event.training_type;
+
+              return (
+                <div
+                  key={`${attendee.id}-${event.event_id}`}
+                  className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${evMeta.cls}`}
+                    >
+                      {evMeta.label}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${attMeta.cls}`}
+                    >
+                      Saját jelenlét: {attMeta.label}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1">
+                    <h4 className="text-base font-black text-slate-100 break-words">
+                      {event.title}
+                    </h4>
+                    <p className="text-xs text-[#c4b5fd] font-semibold">{typeLabel}</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] text-slate-400">Oktató</p>
+                      <p className="text-slate-100 font-semibold">{event.trainer_name}</p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                        <MapPin size={11} className="text-[#5ce1e6]" /> Helyszín
+                      </p>
+                      <p className="text-slate-100">
+                        {event.location || 'Nincs megadva'}
+                      </p>
+                    </div>
+                    <div className="space-y-0.5">
+                      <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                        <Clock size={11} className="text-[#93c5fd]" /> Tervezett időpont
+                      </p>
+                      <p className="text-slate-100">
+                        {formatTrainingDateTimeHu(event.scheduled_at)}
+                      </p>
+                    </div>
+                    {event.held_at && (
+                      <div className="space-y-0.5">
+                        <p className="text-[11px] text-slate-400 flex items-center gap-1">
+                          <Clock size={11} className="text-emerald-400" /> Megtartás időpontja
+                        </p>
+                        <p className="text-slate-100">
+                          {formatTrainingDateTimeHu(event.held_at)}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  {summary && (
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-300 pt-1">
+                      <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800">
+                        Összesen: <strong className="text-slate-100">{summary.total_attendees}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800">
+                        Jelen volt: <strong className="text-emerald-300">{summary.present_count}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800">
+                        Hiányzott: <strong className="text-red-300">{summary.absent_count}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800">
+                        Igazoltan távol: <strong className="text-[#c4b5fd]">{summary.excused_count}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-950 border border-slate-800">
+                        Meghívva: <strong className="text-[#93c5fd]">{summary.invited_count}</strong>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const handleSubmitForReviewCourse = async (id: string) => {
     try {
       await setCourseStatus(id, 'pending');
@@ -1197,6 +1622,18 @@ export default function PartnerLearningPage({
                 <Calendar size={14} /> Oktatási események
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_trainings')}
+              style={
+                activeTab === 'my_trainings'
+                  ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                  : { backgroundColor: inputBg, borderColor: cardBorder, color: textColor }
+              }
+              className={`${activeTab === 'my_trainings' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
+            >
+              <Calendar size={14} /> Saját oktatásaim
+            </button>
           </div>
 
           {/* COURSES CARDS (ADMIN THEME) */}
@@ -1395,6 +1832,7 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
       ) : (
         <>
@@ -1478,6 +1916,17 @@ export default function PartnerLearningPage({
                 <Calendar size={14} /> Oktatási események
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_trainings')}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                activeTab === 'my_trainings'
+                  ? 'bg-blue-500 text-slate-950 shadow-md'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+              }`}
+            >
+              <Calendar size={14} /> Saját oktatásaim
+            </button>
           </div>
 
           {/* COURSES CARDS */}
@@ -1653,6 +2102,7 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
       )}
 
