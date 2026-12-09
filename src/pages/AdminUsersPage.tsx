@@ -286,12 +286,18 @@ export default function AdminUsersPage({ initialSearchQuery }: AdminUsersPagePro
 
       if (activeTab === 'confirmed') return isConfirmed;
       if (activeTab === 'pending') return !isConfirmed;
-      if (activeTab === 'staff') return u.role === 'admin' || u.role === 'editor';
+      if (activeTab === 'staff') {
+        return (
+          u.role === 'admin' ||
+          u.role === 'editor' ||
+          safetyExpertsMap[u.id]?.status === 'active'
+        );
+      }
       if (activeTab === 'trusted') return tp?.autoApprovalEnabled || tp?.isTrusted;
 
       return true;
     });
-  }, [users, search, activeTab, trustProfiles]);
+  }, [users, search, activeTab, trustProfiles, safetyExpertsMap]);
 
   useEffect(() => {
     if (search && filteredUsers.length > 0) {
