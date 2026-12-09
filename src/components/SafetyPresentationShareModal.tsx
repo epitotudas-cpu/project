@@ -224,6 +224,7 @@ export default function SafetyPresentationShareModal({
     setNotes('');
     setSubmitError(null);
     setRevokeTarget(null);
+    setRefreshTarget(null);
     void loadInitialData(presentation);
   }, [open, presentation, loadInitialData]);
 
@@ -302,7 +303,7 @@ export default function SafetyPresentationShareModal({
 
   const handleCreateShare = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting || revokingShareId !== null) return;
+    if (submitting || revokingShareId !== null || refreshingShareId !== null) return;
     setSubmitError(null);
 
     if (!hasPermissionSelected) {
@@ -674,7 +675,7 @@ export default function SafetyPresentationShareModal({
 
                 <button
                   type="submit"
-                  disabled={submitting || isFormInvalid}
+                  disabled={submitting || refreshingShareId !== null || isFormInvalid}
                   className="w-full px-4 py-2.5 rounded-xl text-xs font-bold bg-[#4165b4] hover:bg-[#365496] text-[#f8fafc] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-40"
                 >
                   <Share2 size={14} />
