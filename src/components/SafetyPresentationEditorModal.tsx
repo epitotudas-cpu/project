@@ -20,6 +20,7 @@ import {
   StickyNote,
   Layers,
   Download,
+  RefreshCw,
 } from 'lucide-react';
 import {
   getSafetyPresentation,
@@ -48,6 +49,13 @@ import {
   SafetyAssetPermissionError,
 } from '../services/safetyPresentationAssetsService';
 import { listOwnSafetyRules, type SafetyStudioRule } from '../services/safetyStudioService';
+import {
+  listOwnPresentationShares,
+  listShareablePartners,
+  refreshSafetyPresentationShare,
+  type SafetyPresentationShare,
+  type ShareablePartner,
+} from '../services/safetyExpertSharesService';
 import { useToast } from './ToastProvider';
 import ConfirmDialog from './ConfirmDialog';
 
@@ -225,6 +233,13 @@ export default function SafetyPresentationEditorModal({
   const [deleteSlideTarget, setDeleteSlideTarget] = useState<SafetyPresentationSlide | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
+  // Partner share refresh state
+  const [shares, setShares] = useState<SafetyPresentationShare[]>([]);
+  const [sharePartners, setSharePartners] = useState<ShareablePartner[]>([]);
+  const [refreshSharesConfirmOpen, setRefreshSharesConfirmOpen] = useState(false);
+  const [refreshingPartnerShares, setRefreshingPartnerShares] = useState(false);
+  const sharesReqIdRef = useRef(0);
+
   // Ephemeral signed URL cache (never persisted to DB)
   const [signedUrlCache, setSignedUrlCache] = useState<Record<string, string>>({});
   const [signedUrlErrors, setSignedUrlErrors] = useState<Record<string, string>>({});
@@ -253,6 +268,25 @@ export default function SafetyPresentationEditorModal({
     setSlideNotes(slide.speaker_notes || '');
   }, []);
 
+  const loadPresentationShareState = useCallback(async (targetId: string) => {
+    const reqId = ++sharesReqIdRef.current;
+    const [sharesRes, partnersRes] = await Promise.allSettled([
+      listOwnPresentationShares(targetId),
+      listShareablePartners(),
+    ]);
+    if (sharesReqIdRef.current !== reqId) return;
+
+    if (sharesRes.status === 'fulfilled') {
+      setShares(sharesRes.value);
+    } else {
+      setShares([]);
+    }
+
+    if (partnersRes.status === 'fulfilled') {
+      setSharePartners(partnersRes.value);
+    }
+  }, []);
+
   const loadEditorData = useCallback(
     async (targetId: string, preserveDrafts = false) => {
       setLoading(true);
@@ -267,6 +301,7 @@ export default function SafetyPresentationEditorModal({
         setSlides(loadedSlides);
         setOrderedSlides(loadedSlides);
         setOwnRules(loadedRules);
+        void loadPresentationShareState(targetId);
 
         if (!preserveDrafts) {
           syncPresentationDraft(loadedPres);
@@ -282,7 +317,7 @@ export default function SafetyPresentationEditorModal({
         setLoading(false);
       }
     },
-    [syncPresentationDraft, syncSlideDraft]
+    [syncPresentationDraft, syncSlideDraft, loadPresentationShareState]
   );
 
   useEffect(() => {
@@ -290,6 +325,8 @@ export default function SafetyPresentationEditorModal({
     setConflictBanner(null);
     setCenterMode('slide');
     setSlideViewMode('edit');
+    setRefreshSharesConfirmOpen(false);
+    setShares([]);
     void loadEditorData(presentationId, false);
   }, [open, presentationId, loadEditorData]);
 
@@ -358,6 +395,48 @@ export default function SafetyPresentationEditorModal({
     );
   }, [selectedSlide, slideTitle, slideLayout, slideNotes, slideBlocks]);
 
+  const partnersById = useMemo(() => {
+    const map = new Map<string, ShareablePartner>();
+    for (const partner of sharePartners) {
+      map.set(partner.id, partner);
+    }
+    return map;
+  }, [sharePartners]);
+
+  const outdatedShares = useMemo(() => {
+    if (!presentation) return [];
+    const nowMs = Date.now();
+    return shares.filter((share) => {
+      if (share.status !== 'active') return false;
+      if (share.expiresAt) {
+        const expiresMs = Date.parse(share.expiresAt);
+        if (!Number.isNaN(expiresMs) && expiresMs <= nowMs) return false;
+      }
+      return share.presentationVersion < presentation.version;
+    });
+  }, [shares, presentation]);
+
+  const affectedPartnerCount = useMemo(
+    () => new Set(outdatedShares.map((s) => s.partnerId)).size,
+    [outdatedShares]
+  );
+
+  const refreshSharesConfirmMessage = useMemo(() => {
+    if (!presentation || outdatedShares.length === 0) return '';
+    const details = outdatedShares
+      .map((share) => {
+        const partnerName = partnersById.get(share.partnerId)?.name || share.partnerId;
+        return `${partnerName} (v${share.presentationVersion} → v${presentation.version})`;
+      })
+      .join(', ');
+    return (
+      `Frissítendő megosztások száma: ${outdatedShares.length} db. ` +
+      `Új elérhető verzió: v${presentation.version}. ` +
+      `Érintett partnerek: ${details}. ` +
+      `A régi megosztások visszavonásra kerülnek, az új megosztások pedig öröklik a korábbi beállításokat és címzetteket.`
+    );
+  }, [presentation, outdatedShares, partnersById]);
+
   const hasAnyUnsavedChanges =
     hasUnsavedPresentationChanges || hasUnsavedSlideChanges || hasOrderChanges;
 
@@ -366,6 +445,7 @@ export default function SafetyPresentationEditorModal({
     savingSlide ||
     creatingSlide ||
     savingOrder ||
+    refreshingPartnerShares ||
     uploadingBlockIdx !== null ||
     isExportBusy;
 
@@ -379,6 +459,7 @@ export default function SafetyPresentationEditorModal({
       setSlides(freshSlides);
       setOrderedSlides(freshSlides);
       onPresentationUpdated?.(freshPres);
+      void loadPresentationShareState(presId);
 
       if (nextSelectedSlideId !== undefined) {
         const target = freshSlides.find((s) => s.id === nextSelectedSlideId) ?? freshSlides[0] ?? null;
@@ -387,7 +468,7 @@ export default function SafetyPresentationEditorModal({
       }
       return { freshPres, freshSlides };
     },
-    [onPresentationUpdated, syncSlideDraft]
+    [onPresentationUpdated, syncSlideDraft, loadPresentationShareState]
   );
 
   const handleSelectSlide = (slide: SafetyPresentationSlide) => {
@@ -433,6 +514,7 @@ export default function SafetyPresentationEditorModal({
       setPresentation(updated);
       syncPresentationDraft(updated);
       onPresentationUpdated?.(updated);
+      void loadPresentationShareState(updated.id);
       toast.success(`Prezentáció mentve (v${updated.version}).`);
     } catch (err) {
       if (err instanceof SafetyPresentationConflictError) {
@@ -581,6 +663,46 @@ export default function SafetyPresentationEditorModal({
       return null;
     } finally {
       setSavingOrder(false);
+    }
+  };
+
+  const handleConfirmRefreshPartnerShares = async () => {
+    if (!presentation || refreshingPartnerShares || outdatedShares.length === 0) return;
+
+    const targets = [...outdatedShares];
+    setRefreshingPartnerShares(true);
+
+    let succeededCount = 0;
+    const failedPartners: string[] = [];
+
+    try {
+      for (const share of targets) {
+        try {
+          await refreshSafetyPresentationShare(share.id);
+          succeededCount += 1;
+        } catch {
+          const partnerName = partnersById.get(share.partnerId)?.name || share.partnerId;
+          failedPartners.push(partnerName);
+        }
+      }
+
+      await loadPresentationShareState(presentation.id);
+
+      if (failedPartners.length === 0) {
+        toast.success(
+          `${succeededCount} partneri megosztás frissítve a(z) v${presentation.version} verzióra.`
+        );
+      } else if (succeededCount > 0) {
+        toast.error(
+          `Részleges frissítés: ${succeededCount} megosztás frissült, ${failedPartners.length} sikertelen (${failedPartners.join(', ')}).`
+        );
+      } else {
+        toast.error(
+          `A partneri megosztások frissítése sikertelen (${failedPartners.join(', ')}).`
+        );
+      }
+    } finally {
+      setRefreshingPartnerShares(false);
     }
   };
 
@@ -800,6 +922,23 @@ export default function SafetyPresentationEditorModal({
                   {exportingFormat === 'pdf' && exportStage ? exportStage : 'PDF export'}
                 </button>
               </>
+            )}
+
+            {presentation && outdatedShares.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setRefreshSharesConfirmOpen(true)}
+                disabled={isBusy || loading}
+                className="px-3 py-1.5 bg-[#5ce1e6]/15 hover:bg-[#5ce1e6]/25 text-[#5ce1e6] border border-[#5ce1e6]/40 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+              >
+                <RefreshCw
+                  size={13}
+                  className={refreshingPartnerShares ? 'animate-spin' : ''}
+                />
+                {refreshingPartnerShares
+                  ? 'Megosztások frissítése...'
+                  : `Partneri megosztások frissítése (${affectedPartnerCount})`}
+              </button>
             )}
 
             <button
@@ -2079,6 +2218,19 @@ export default function SafetyPresentationEditorModal({
           onClose();
         }}
         onCancel={() => setConfirmCloseOpen(false)}
+      />
+
+      {/* REFRESH PARTNER SHARES CONFIRM */}
+      <ConfirmDialog
+        open={refreshSharesConfirmOpen}
+        title="Partneri megosztások frissítése"
+        message={refreshSharesConfirmMessage}
+        confirmLabel="Megosztások frissítése"
+        onConfirm={async () => {
+          setRefreshSharesConfirmOpen(false);
+          await handleConfirmRefreshPartnerShares();
+        }}
+        onCancel={() => setRefreshSharesConfirmOpen(false)}
       />
     </div>
   );
