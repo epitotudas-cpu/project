@@ -552,8 +552,40 @@ export default function SafetyPresentationEditorModal({
     [toast]
   );
 
+  const persistPendingSlideOrder = async (): Promise<SafetyPresentation | null> => {
+    if (!presentation || !hasOrderChanges) return presentation;
+    const prevOrder = [...slides];
+    const slideIds = orderedSlides.map((s) => s.id);
+
+    setSavingOrder(true);
+    try {
+      const updatedPres = await reorderSafetyPresentationSlides(
+        presentation.id,
+        slideIds,
+        presentation.version
+      );
+      setPresentation(updatedPres);
+      onPresentationUpdated?.(updatedPres);
+      return updatedPres;
+    } catch (err) {
+      setOrderedSlides(prevOrder);
+      if (err instanceof SafetyPresentationConflictError) {
+        toast.error(err.message);
+        setConflictBanner(
+          `${err.message} A szerveroldali adatok frissültek.`
+        );
+        void refreshPresentationAndSlides(presentation.id);
+      } else {
+        toast.error(err instanceof Error ? err.message : 'Nem sikerült menteni a diasorrendet.');
+      }
+      return null;
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
   const handleSaveCurrentSlide = async () => {
-    if (!presentation || !selectedSlide || savingSlide) return;
+    if (!presentation || !selectedSlide || savingSlide || savingOrder) return;
     const cleanTitle = slideTitle.trim();
     if (!cleanTitle) {
       toast.error('A dia címe kötelező.');
@@ -562,9 +594,15 @@ export default function SafetyPresentationEditorModal({
 
     const previousSlidePaths = collectSlideImagePaths(selectedSlide.blocks);
     const replacedPaths = [...pendingReplacedPathsRef.current];
+    const hadOrderChanges = hasOrderChanges;
 
     setSavingSlide(true);
     try {
+      if (hadOrderChanges) {
+        const reorderedPres = await persistPendingSlideOrder();
+        if (!reorderedPres) return;
+      }
+
       await updateSafetyPresentationSlide(selectedSlide.id, presentation.id, {
         title: cleanTitle,
         layout_type: slideLayout,
@@ -576,7 +614,11 @@ export default function SafetyPresentationEditorModal({
         selectedSlide.id
       );
       pendingReplacedPathsRef.current = [];
-      toast.success('Dia mentve.');
+      toast.success(
+        hadOrderChanges
+          ? `Dia és diasorrend mentve (v${freshPres.version}).`
+          : 'Dia mentve.'
+      );
       await cleanupUnusedPresentationImages(
         [...previousSlidePaths, ...replacedPaths],
         freshSlides,
@@ -622,36 +664,16 @@ export default function SafetyPresentationEditorModal({
   };
 
   const handleSaveSlideOrder = async () => {
-    if (!presentation || savingOrder || !hasOrderChanges) return;
-    const prevOrder = [...slides];
-    const slideIds = orderedSlides.map((s) => s.id);
-
-    setSavingOrder(true);
+    if (!presentation || savingOrder || savingSlide || !hasOrderChanges) return;
+    const updatedPres = await persistPendingSlideOrder();
+    if (!updatedPres) return;
     try {
-      const updatedPres = await reorderSafetyPresentationSlides(
-        presentation.id,
-        slideIds,
-        presentation.version
-      );
-      setPresentation(updatedPres);
-      onPresentationUpdated?.(updatedPres);
       const freshSlides = await listSafetyPresentationSlides(presentation.id);
       setSlides(freshSlides);
       setOrderedSlides(freshSlides);
       toast.success(`Diasorrend mentve (v${updatedPres.version}).`);
     } catch (err) {
-      setOrderedSlides(prevOrder);
-      if (err instanceof SafetyPresentationConflictError) {
-        toast.error(err.message);
-        setConflictBanner(
-          `${err.message} A szerveroldali adatok frissültek.`
-        );
-        void refreshPresentationAndSlides(presentation.id);
-      } else {
-        toast.error(err instanceof Error ? err.message : 'Nem sikerült menteni a diasorrendet.');
-      }
-    } finally {
-      setSavingOrder(false);
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült frissíteni a diasorrendet.');
     }
   };
 
