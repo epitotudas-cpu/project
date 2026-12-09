@@ -25,6 +25,7 @@ import {
   listOwnPresentationShares,
   createSafetyPresentationShare,
   revokeSafetyPresentationShare,
+  refreshSafetyPresentationShare,
   type ShareablePartner,
   type PartnerShareCandidateUser,
   type SafetyPresentationShare,
@@ -139,6 +140,8 @@ export default function SafetyPresentationShareModal({
 
   const [revokeTarget, setRevokeTarget] = useState<SafetyPresentationShare | null>(null);
   const [revokingShareId, setRevokingShareId] = useState<string | null>(null);
+  const [refreshTarget, setRefreshTarget] = useState<SafetyPresentationShare | null>(null);
+  const [refreshingShareId, setRefreshingShareId] = useState<string | null>(null);
 
   const loadInitialData = useCallback(async (pres: SafetyPresentation) => {
     setLoadingInitial(true);
@@ -264,6 +267,13 @@ export default function SafetyPresentationShareModal({
     return map;
   }, [partners]);
 
+  const latestSavedVersion = useMemo(() => {
+    if (versions.length > 0) {
+      return Math.max(...versions.map((v) => v.version));
+    }
+    return presentation?.version ?? 1;
+  }, [versions, presentation?.version]);
+
   const filteredCandidates = useMemo(() => {
     const term = candidateSearch.trim().toLowerCase();
     if (!term) return candidates;
@@ -354,7 +364,7 @@ export default function SafetyPresentationShareModal({
   };
 
   const handleConfirmRevoke = async (target: SafetyPresentationShare) => {
-    if (revokingShareId !== null) return;
+    if (revokingShareId !== null || refreshingShareId !== null) return;
     setRevokingShareId(target.id);
     try {
       await revokeSafetyPresentationShare(target.id);
@@ -364,6 +374,20 @@ export default function SafetyPresentationShareModal({
       toast.error(err instanceof Error ? err.message : 'A visszavonás sikertelen.');
     } finally {
       setRevokingShareId(null);
+    }
+  };
+
+  const handleConfirmRefresh = async (target: SafetyPresentationShare) => {
+    if (refreshingShareId !== null || revokingShareId !== null) return;
+    setRefreshingShareId(target.id);
+    try {
+      const refreshed = await refreshSafetyPresentationShare(target.id);
+      toast.success(`A megosztás sikeresen frissítve a(z) v${refreshed.presentationVersion} verzióra.`);
+      await refreshSharesOnly(presentation.id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'A megosztás frissítése sikertelen.');
+    } finally {
+      setRefreshingShareId(null);
     }
   };
 
@@ -690,6 +714,11 @@ export default function SafetyPresentationShareModal({
                       const state = getShareDisplayState(share);
                       const partnerName =
                         partnersById.get(share.partnerId)?.name || share.partnerId;
+                      const expiresMs = share.expiresAt ? Date.parse(share.expiresAt) : NaN;
+                      const isExpired = !Number.isNaN(expiresMs) && expiresMs <= Date.now();
+                      const hasNewerVersion = share.presentationVersion < latestSavedVersion;
+                      const canRefreshShare =
+                        share.status === 'active' && !isExpired && hasNewerVersion;
 
                       return (
                         <div
@@ -707,6 +736,11 @@ export default function SafetyPresentationShareModal({
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#162033] text-[#93c5fd] border border-[#2b3f6b]">
                                 v{share.presentationVersion}
                               </span>
+                              {canRefreshShare && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#5ce1e6]/15 text-[#5ce1e6] border border-[#5ce1e6]/40">
+                                  Újabb verzió elérhető (v{latestSavedVersion})
+                                </span>
+                              )}
                               <span
                                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${state.badgeCls}`}
                               >
@@ -747,11 +781,35 @@ export default function SafetyPresentationShareModal({
                           )}
 
                           {share.status === 'active' && (
-                            <div className="pt-1 flex justify-end">
+                            <div className="pt-1 flex flex-wrap justify-end gap-2">
+                              {canRefreshShare && (
+                                <button
+                                  type="button"
+                                  onClick={() => setRefreshTarget(share)}
+                                  disabled={
+                                    refreshingShareId !== null ||
+                                    revokingShareId !== null ||
+                                    submitting
+                                  }
+                                  className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-[#5ce1e6]/15 hover:bg-[#5ce1e6]/25 text-[#5ce1e6] border border-[#5ce1e6]/40 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                                >
+                                  <RefreshCw
+                                    size={12}
+                                    className={refreshingShareId === share.id ? 'animate-spin' : ''}
+                                  />
+                                  {refreshingShareId === share.id
+                                    ? 'Frissítés...'
+                                    : 'Megosztás frissítése'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => setRevokeTarget(share)}
-                                disabled={revokingShareId !== null || submitting}
+                                disabled={
+                                  revokingShareId !== null ||
+                                  refreshingShareId !== null ||
+                                  submitting
+                                }
                                 className="px-3 py-1.5 rounded-lg text-[11px] font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
                               >
                                 <Ban size={12} />
@@ -799,6 +857,25 @@ export default function SafetyPresentationShareModal({
           if (target) await handleConfirmRevoke(target);
         }}
         onCancel={() => setRevokeTarget(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(refreshTarget)}
+        title="Megosztás frissítése"
+        message={
+          refreshTarget
+            ? `Biztosan frissíted a(z) "${
+                partnersById.get(refreshTarget.partnerId)?.name || refreshTarget.partnerId
+              }" partnercég megosztását v${refreshTarget.presentationVersion} verzióról v${latestSavedVersion} verzióra? A régi megosztás visszavonásra kerül, az új pedig örökli a korábbi beállításokat és címzetteket.`
+            : ''
+        }
+        confirmLabel="Megosztás frissítése"
+        onConfirm={async () => {
+          const target = refreshTarget;
+          setRefreshTarget(null);
+          if (target) await handleConfirmRefresh(target);
+        }}
+        onCancel={() => setRefreshTarget(null)}
       />
     </div>
   );

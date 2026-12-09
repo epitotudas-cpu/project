@@ -27,6 +27,7 @@ import {
   listOwnPresentationShares,
   createSafetyPresentationShare,
   revokeSafetyPresentationShare,
+  refreshSafetyPresentationShare,
   SafetyExpertShareAuthError,
   SafetyExpertSharePermissionError,
   SafetyExpertShareValidationError,
@@ -364,6 +365,52 @@ describe('safetyExpertSharesService', () => {
         error: { code: '42501', message: 'Nincs jogosultság a visszavonásához.' },
       });
       await expect(revokeSafetyPresentationShare(SHARE_ID)).rejects.toThrow(
+        SafetyExpertSharePermissionError
+      );
+    });
+  });
+
+  describe('refreshSafetyPresentationShare', () => {
+    it('calls refresh_safety_presentation_share RPC and parses the new version number', async () => {
+      const NEW_SHARE_ID = '77777777-7777-4777-8777-777777777777';
+      rpcMock.mockResolvedValueOnce({
+        data: makeShareRow({
+          id: NEW_SHARE_ID,
+          presentation_version: 5,
+          status: 'active',
+        }),
+        error: null,
+      });
+
+      const refreshed = await refreshSafetyPresentationShare(SHARE_ID);
+
+      expect(rpcMock).toHaveBeenCalledWith('refresh_safety_presentation_share', {
+        p_share_id: SHARE_ID,
+      });
+      expect(refreshed.id).toBe(NEW_SHARE_ID);
+      expect(refreshed.presentationVersion).toBe(5);
+      expect(refreshed.status).toBe('active');
+    });
+
+    it('throws validation error on invalid share UUID', async () => {
+      await expect(refreshSafetyPresentationShare('invalid-uuid')).rejects.toThrow(
+        SafetyExpertShareValidationError
+      );
+    });
+
+    it('rejects unauthenticated user', async () => {
+      getUserMock.mockResolvedValueOnce({ data: { user: null }, error: null });
+      await expect(refreshSafetyPresentationShare(SHARE_ID)).rejects.toThrow(
+        SafetyExpertShareAuthError
+      );
+    });
+
+    it('throws permission error on 42501 RPC denial', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: { code: '42501', message: 'Nincs jogosultság a frissítéséhez.' },
+      });
+      await expect(refreshSafetyPresentationShare(SHARE_ID)).rejects.toThrow(
         SafetyExpertSharePermissionError
       );
     });

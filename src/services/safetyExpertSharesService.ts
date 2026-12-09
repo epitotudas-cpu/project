@@ -477,3 +477,24 @@ export async function revokeSafetyPresentationShare(
 
   return parseShareRow(data, []);
 }
+
+/**
+ * Atomically revokes an active share and creates a new active share using the
+ * latest saved presentation version via `refresh_safety_presentation_share` RPC.
+ */
+export async function refreshSafetyPresentationShare(
+  shareId: string
+): Promise<SafetyPresentationShare> {
+  const cleanShareId = assertInputUuid(shareId, 'megosztás');
+  await requireActiveExpert();
+
+  const { data, error } = await supabase.rpc('refresh_safety_presentation_share', {
+    p_share_id: cleanShareId,
+  });
+
+  if (error) {
+    throw mapSupabaseError(error, 'A megosztás frissítése sikertelen.');
+  }
+
+  return parseShareRow(data, []);
+}
