@@ -273,7 +273,7 @@ function createEmptyEventForm(): EventFormState {
     scheduled_at: '',
     held_at: '',
     notes: '',
-    status: 'draft',
+    status: 'scheduled',
     correction_reason: '',
   };
 }
@@ -901,7 +901,7 @@ export default function SafetyTrainingEventsTab() {
       ...createEmptyEventForm(),
       partner_id: defaultPartnerId,
       presentation_id: defaultPresId,
-      status: 'draft',
+      status: 'scheduled',
     });
     setIsFormOpen(true);
     if (defaultPresId) {
