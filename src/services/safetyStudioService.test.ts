@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { fromMock, rpcMock, getUserMock } = vi.hoisted(() => ({
@@ -28,6 +30,13 @@ import {
   deleteSafetyRule,
   cloneOfficialSafetyCard,
   listSafetyRuleVersions,
+  listActiveSafetyExpertsForPartner,
+  listOwnExpertPartnerCollaborations,
+  listPartnerExpertCollaborations,
+  requestExpertPartnerCollaboration,
+  acceptExpertPartnerCollaboration,
+  rejectExpertPartnerCollaboration,
+  terminateExpertPartnerCollaboration,
   SafetyRuleConflictError,
 } from './safetyStudioService';
 
@@ -246,5 +255,206 @@ describe('safetyStudioService', () => {
     expect(orderVersionMock).toHaveBeenCalledWith('version', { ascending: false });
     expect(orderCreatedMock).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(versions).toHaveLength(1);
+  });
+
+  describe('mutual expert-partner collaboration RPCs', () => {
+    const PARTNER_ID = '11111111-1111-4111-8111-111111111111';
+    const EXPERT_ID = '22222222-2222-4222-8222-222222222222';
+
+    it('listActiveSafetyExpertsForPartner calls RPC with p_partner_id and rejects invalid UUID', async () => {
+      await expect(listActiveSafetyExpertsForPartner('bad-id')).rejects.toThrow(
+        'Érvénytelen partner azonosító.'
+      );
+
+      rpcMock.mockResolvedValueOnce({
+        data: [{ user_id: EXPERT_ID, full_name: 'Teszt Szakértő' }],
+        error: null,
+      });
+      const res = await listActiveSafetyExpertsForPartner(PARTNER_ID);
+      expect(rpcMock).toHaveBeenCalledWith('list_active_safety_experts_for_partner', {
+        p_partner_id: PARTNER_ID,
+      });
+      expect(res).toEqual([{ user_id: EXPERT_ID, full_name: 'Teszt Szakértő' }]);
+    });
+
+    it('requestExpertPartnerCollaboration calls RPC and never writes table directly', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: {
+          partner_id: PARTNER_ID,
+          expert_user_id: EXPERT_ID,
+          status: 'pending',
+          initiated_by_side: 'expert',
+        },
+        error: null,
+      });
+
+      const res = await requestExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'expert');
+      expect(rpcMock).toHaveBeenCalledWith('request_expert_partner_collaboration', {
+        p_partner_id: PARTNER_ID,
+        p_expert_user_id: EXPERT_ID,
+        p_requester_side: 'expert',
+      });
+      expect(fromMock).not.toHaveBeenCalled();
+      expect(res.status).toBe('pending');
+    });
+
+    it('acceptExpertPartnerCollaboration and rejectExpertPartnerCollaboration pass p_accept flag', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: { partner_id: PARTNER_ID, expert_user_id: EXPERT_ID, status: 'active' },
+        error: null,
+      });
+      const accepted = await acceptExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'partner');
+      expect(rpcMock).toHaveBeenCalledWith('respond_expert_partner_collaboration', {
+        p_partner_id: PARTNER_ID,
+        p_expert_user_id: EXPERT_ID,
+        p_responder_side: 'partner',
+        p_accept: true,
+      });
+      expect(accepted.status).toBe('active');
+
+      rpcMock.mockResolvedValueOnce({
+        data: { partner_id: PARTNER_ID, expert_user_id: EXPERT_ID, status: 'rejected' },
+        error: null,
+      });
+      const rejected = await rejectExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'expert');
+      expect(rpcMock).toHaveBeenCalledWith('respond_expert_partner_collaboration', {
+        p_partner_id: PARTNER_ID,
+        p_expert_user_id: EXPERT_ID,
+        p_responder_side: 'expert',
+        p_accept: false,
+      });
+      expect(rejected.status).toBe('rejected');
+    });
+
+    it('terminateExpertPartnerCollaboration calls RPC and surfaces 42501 permission error', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: { partner_id: PARTNER_ID, expert_user_id: EXPERT_ID, status: 'revoked' },
+        error: null,
+      });
+      const terminated = await terminateExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'partner');
+      expect(rpcMock).toHaveBeenCalledWith('terminate_expert_partner_collaboration', {
+        p_partner_id: PARTNER_ID,
+        p_expert_user_id: EXPERT_ID,
+        p_actor_side: 'partner',
+      });
+      expect(terminated.status).toBe('revoked');
+
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: { code: '42501', message: 'Nincs jogosultság.' },
+      });
+      await expect(
+        terminateExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'expert')
+      ).rejects.toThrow('Nincs jogosultság.');
+    });
+
+    it('listOwnExpertPartnerCollaborations and listPartnerExpertCollaborations query safety_expert_partner_assignments', async () => {
+      const orderMock = vi.fn().mockResolvedValue({ data: [{ partner_id: PARTNER_ID, expert_user_id: EXPERT_ID, status: 'active' }], error: null });
+      const eqMock = vi.fn(() => ({ order: orderMock }));
+      const selectMock = vi.fn(() => ({ eq: eqMock }));
+      fromMock.mockReturnValue({ select: selectMock });
+
+      const own = await listOwnExpertPartnerCollaborations(EXPERT_ID);
+      expect(fromMock).toHaveBeenCalledWith('safety_expert_partner_assignments');
+      expect(eqMock).toHaveBeenCalledWith('expert_user_id', EXPERT_ID);
+      expect(own).toHaveLength(1);
+
+      const partner = await listPartnerExpertCollaborations(PARTNER_ID);
+      expect(eqMock).toHaveBeenCalledWith('partner_id', PARTNER_ID);
+      expect(partner).toHaveLength(1);
+    });
+
+    it('surfaces 42501 error on self-response or missing initiator and allows valid opposite-side acceptance', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '42501',
+          message: 'A saját kezdeményezésű felkérés nem fogadható el és nem utasítható el.',
+        },
+      });
+      await expect(
+        acceptExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'partner')
+      ).rejects.toThrow('A saját kezdeményezésű felkérés nem fogadható el és nem utasítható el.');
+
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '42501',
+          message: 'A saját kezdeményezésű felkérés nem fogadható el és nem utasítható el.',
+        },
+      });
+      await expect(
+        rejectExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'expert')
+      ).rejects.toThrow('A saját kezdeményezésű felkérés nem fogadható el és nem utasítható el.');
+
+      rpcMock.mockResolvedValueOnce({
+        data: {
+          partner_id: PARTNER_ID,
+          expert_user_id: EXPERT_ID,
+          status: 'active',
+          responded_by_user_id: '33333333-3333-4333-8333-333333333333',
+        },
+        error: null,
+      });
+      const acceptedByOtherPartnerAdmin = await acceptExpertPartnerCollaboration(
+        PARTNER_ID,
+        EXPERT_ID,
+        'partner'
+      );
+      expect(acceptedByOtherPartnerAdmin.status).toBe('active');
+    });
+
+    it('migration SQL enforces NULL-safe sides, anti-self-response, audit initiated_by_user_id, and REVOKE/GRANT matrix', () => {
+      const sql = readFileSync(
+        resolve(process.cwd(), 'supabase/migrations/20261210183500_mutual_expert_partner_collaboration.sql'),
+        'utf8'
+      );
+
+      // 1-2. Same user & NULL initiated_by_user_id blocked with 42501
+      expect(sql).toContain("IF v_row.initiated_by_user_id IS NULL OR v_row.initiated_by_user_id = v_uid THEN");
+      expect(sql).toContain("USING ERRCODE = '42501';");
+
+      // 3-4. Opposite-side authorization: partner admin vs target active expert only
+      expect(sql).toContain("IF p_responder_side IS DISTINCT FROM 'partner' OR public.is_partner_admin(p_partner_id) IS NOT TRUE THEN");
+      expect(sql).toContain("p_expert_user_id IS DISTINCT FROM v_uid");
+
+      // NULL-safe side checks preserved
+      expect(sql).toContain("IF p_requester_side IS NULL OR p_requester_side NOT IN ('expert', 'partner') THEN");
+      expect(sql).toContain("IF p_responder_side IS NULL OR p_responder_side NOT IN ('expert', 'partner') THEN");
+      expect(sql).toContain("IF p_actor_side IS NULL OR p_actor_side NOT IN ('expert', 'partner') THEN");
+
+      // 5. UPDATE audit log includes initiated_by_user_id
+      expect(sql).toMatch(/'old_status',\s*OLD\.status[\s\S]*'initiated_by_user_id',\s*NEW\.initiated_by_user_id/);
+
+      // 6. REVOKE/GRANT matrix for all 4 RPCs
+      const expectedGrants = [
+        'public.list_active_safety_experts_for_partner(uuid)',
+        'public.request_expert_partner_collaboration(uuid, uuid, text)',
+        'public.respond_expert_partner_collaboration(uuid, uuid, text, boolean)',
+        'public.terminate_expert_partner_collaboration(uuid, uuid, text)',
+      ];
+      for (const sig of expectedGrants) {
+        expect(sql).toContain(`REVOKE ALL ON FUNCTION ${sig} FROM PUBLIC, anon, service_role;`);
+        expect(sql).toContain(`GRANT EXECUTE ON FUNCTION ${sig} TO authenticated;`);
+      }
+
+      // 7. Partner admin cannot list or select themselves as expert
+      expect(sql).toContain('AND se.user_id <> v_uid');
+      expect(sql).toContain('IF p_expert_user_id IS NOT DISTINCT FROM v_uid THEN');
+      expect(sql).toContain('A partneradminisztrátor nem választhatja ki saját magát szakértőként.');
+    });
+
+    it('surfaces 42501 error when partner admin tries to request themselves as expert', async () => {
+      rpcMock.mockResolvedValueOnce({
+        data: null,
+        error: {
+          code: '42501',
+          message: 'A partneradminisztrátor nem választhatja ki saját magát szakértőként.',
+        },
+      });
+      await expect(
+        requestExpertPartnerCollaboration(PARTNER_ID, EXPERT_ID, 'partner')
+      ).rejects.toThrow('A partneradminisztrátor nem választhatja ki saját magát szakértőként.');
+    });
   });
 });

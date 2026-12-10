@@ -2,6 +2,28 @@ import { supabase } from '../lib/supabase';
 import type { SafetyCardLegalSource } from '../data/safetyCardsData';
 
 export type SafetyExpertStatus = 'active' | 'revoked';
+export type CollaborationStatus = 'pending' | 'active' | 'rejected' | 'revoked';
+export type CollaborationSide = 'expert' | 'partner';
+
+export interface ExpertPartnerCollaborationRecord {
+  partner_id: string;
+  expert_user_id: string;
+  status: CollaborationStatus;
+  assigned_by: string | null;
+  initiated_by_side: CollaborationSide | null;
+  initiated_by_user_id: string | null;
+  responded_by_user_id: string | null;
+  responded_at: string | null;
+  terminated_by_user_id: string | null;
+  terminated_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ActiveSafetyExpertSummary {
+  user_id: string;
+  full_name: string;
+}
 export type SafetyRuleStatus = 'draft' | 'active' | 'archived';
 export type SafetyRuleConfidence = 'magas' | 'közepes' | 'alacsony';
 export type SafetyRuleTargetAudience = 'munkavállaló' | 'szakember';
@@ -418,4 +440,184 @@ export async function listSafetyRuleVersions(
     throw toReadableStudioError(error, 'Nem sikerült betölteni a szabály verziótörténetét.');
   }
   return (data ?? []) as unknown as SafetyStudioRuleVersion[];
+}
+
+// =============================================================================
+// SZAKÉRTŐ–PARTNER KÖLCSÖNÖS EGYÜTTMŰKÖDÉS (RPC-K ÉS RLS-VÉDETT LEKÉRDEZÉSEK)
+// =============================================================================
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function assertCollaborationUuid(value: string, label: string): string {
+  const clean = typeof value === 'string' ? value.trim() : '';
+  if (!UUID_PATTERN.test(clean)) {
+    throw new Error(`Érvénytelen ${label} azonosító.`);
+  }
+  return clean;
+}
+
+function assertCollaborationSide(side: CollaborationSide): CollaborationSide {
+  if (side !== 'expert' && side !== 'partner') {
+    throw new Error('Érvénytelen szereplői oldal.');
+  }
+  return side;
+}
+
+const COLLABORATION_SELECT_COLUMNS =
+  'partner_id, expert_user_id, status, assigned_by, initiated_by_side, initiated_by_user_id, responded_by_user_id, responded_at, terminated_by_user_id, terminated_at, created_at, updated_at';
+
+/**
+ * Lists active safety experts visible to a partner admin for mutual collaboration selection.
+ */
+export async function listActiveSafetyExpertsForPartner(
+  partnerId: string
+): Promise<ActiveSafetyExpertSummary[]> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+
+  const { data, error } = await supabase.rpc('list_active_safety_experts_for_partner', {
+    p_partner_id: cleanPartnerId,
+  });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült betölteni az aktív munkavédelmi szakértőket.');
+  }
+  return (data ?? []) as unknown as ActiveSafetyExpertSummary[];
+}
+
+/**
+ * Lists collaboration records (pending, active, rejected, revoked) for the given expert.
+ */
+export async function listOwnExpertPartnerCollaborations(
+  expertUserId: string
+): Promise<ExpertPartnerCollaborationRecord[]> {
+  const cleanExpertId = assertCollaborationUuid(expertUserId, 'szakértő');
+
+  const { data, error } = await supabase
+    .from('safety_expert_partner_assignments')
+    .select(COLLABORATION_SELECT_COLUMNS)
+    .eq('expert_user_id', cleanExpertId)
+    .order('updated_at', { ascending: false });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült betölteni a partneri együttműködéseket.');
+  }
+  return (data ?? []) as unknown as ExpertPartnerCollaborationRecord[];
+}
+
+/**
+ * Lists collaboration records (pending, active, rejected, revoked) for the given partner.
+ */
+export async function listPartnerExpertCollaborations(
+  partnerId: string
+): Promise<ExpertPartnerCollaborationRecord[]> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+
+  const { data, error } = await supabase
+    .from('safety_expert_partner_assignments')
+    .select(COLLABORATION_SELECT_COLUMNS)
+    .eq('partner_id', cleanPartnerId)
+    .order('updated_at', { ascending: false });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült betölteni a szakértői együttműködéseket.');
+  }
+  return (data ?? []) as unknown as ExpertPartnerCollaborationRecord[];
+}
+
+/**
+ * Initiates a mutual collaboration request (`pending`) from either expert or partner side.
+ */
+export async function requestExpertPartnerCollaboration(
+  partnerId: string,
+  expertUserId: string,
+  requesterSide: CollaborationSide
+): Promise<ExpertPartnerCollaborationRecord> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+  const cleanExpertId = assertCollaborationUuid(expertUserId, 'szakértő');
+  const cleanSide = assertCollaborationSide(requesterSide);
+
+  const { data, error } = await supabase.rpc('request_expert_partner_collaboration', {
+    p_partner_id: cleanPartnerId,
+    p_expert_user_id: cleanExpertId,
+    p_requester_side: cleanSide,
+  });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült elküldeni az együttműködési felkérést.');
+  }
+  return data as unknown as ExpertPartnerCollaborationRecord;
+}
+
+/**
+ * Accepts a pending collaboration request (`active`) as the receiving side.
+ */
+export async function acceptExpertPartnerCollaboration(
+  partnerId: string,
+  expertUserId: string,
+  responderSide: CollaborationSide
+): Promise<ExpertPartnerCollaborationRecord> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+  const cleanExpertId = assertCollaborationUuid(expertUserId, 'szakértő');
+  const cleanSide = assertCollaborationSide(responderSide);
+
+  const { data, error } = await supabase.rpc('respond_expert_partner_collaboration', {
+    p_partner_id: cleanPartnerId,
+    p_expert_user_id: cleanExpertId,
+    p_responder_side: cleanSide,
+    p_accept: true,
+  });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült elfogadni az együttműködési felkérést.');
+  }
+  return data as unknown as ExpertPartnerCollaborationRecord;
+}
+
+/**
+ * Rejects a pending collaboration request (`rejected`) as the receiving side.
+ */
+export async function rejectExpertPartnerCollaboration(
+  partnerId: string,
+  expertUserId: string,
+  responderSide: CollaborationSide
+): Promise<ExpertPartnerCollaborationRecord> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+  const cleanExpertId = assertCollaborationUuid(expertUserId, 'szakértő');
+  const cleanSide = assertCollaborationSide(responderSide);
+
+  const { data, error } = await supabase.rpc('respond_expert_partner_collaboration', {
+    p_partner_id: cleanPartnerId,
+    p_expert_user_id: cleanExpertId,
+    p_responder_side: cleanSide,
+    p_accept: false,
+  });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült elutasítani az együttműködési felkérést.');
+  }
+  return data as unknown as ExpertPartnerCollaborationRecord;
+}
+
+/**
+ * Terminates an active collaboration (`revoked`) by either participating side.
+ */
+export async function terminateExpertPartnerCollaboration(
+  partnerId: string,
+  expertUserId: string,
+  actorSide: CollaborationSide
+): Promise<ExpertPartnerCollaborationRecord> {
+  const cleanPartnerId = assertCollaborationUuid(partnerId, 'partner');
+  const cleanExpertId = assertCollaborationUuid(expertUserId, 'szakértő');
+  const cleanSide = assertCollaborationSide(actorSide);
+
+  const { data, error } = await supabase.rpc('terminate_expert_partner_collaboration', {
+    p_partner_id: cleanPartnerId,
+    p_expert_user_id: cleanExpertId,
+    p_actor_side: cleanSide,
+  });
+
+  if (error) {
+    throw toReadableStudioError(error, 'Nem sikerült megszüntetni az együttműködést.');
+  }
+  return data as unknown as ExpertPartnerCollaborationRecord;
 }

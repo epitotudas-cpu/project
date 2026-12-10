@@ -1,5 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw, ShieldCheck, Ban } from 'lucide-react';
+import {
+  listActiveSafetyExpertsForPartner,
+  listPartnerExpertCollaborations,
+  requestExpertPartnerCollaboration,
+  acceptExpertPartnerCollaboration,
+  rejectExpertPartnerCollaboration,
+  terminateExpertPartnerCollaboration,
+  type ActiveSafetyExpertSummary,
+  type ExpertPartnerCollaborationRecord,
+} from '../services/safetyStudioService';
 import {
   getSafetyTrainingDocumentUrl,
   type SafetyTrainingDocumentType,
@@ -263,8 +273,9 @@ export default function PartnerLearningPage({
     };
   }, [propPartnerId, profilePartnerId, profile?.id]);
 
-  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events' | 'my_trainings'>('courses');
+  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events' | 'my_trainings' | 'safety_experts'>('courses');
   const [isPartnerAdminUser, setIsPartnerAdminUser] = useState<boolean>(() => isAdmin(profile));
+  const [isActualPartnerAdmin, setIsActualPartnerAdmin] = useState<boolean>(false);
 
   // Partneradmin oktatási események és résztvevők állapota
   const [trainingEvents, setTrainingEvents] = useState<PartnerAdminTrainingEvent[]>([]);
@@ -297,6 +308,14 @@ export default function PartnerLearningPage({
   const [myTrainingsError, setMyTrainingsError] = useState<string | null>(null);
   const [myTrainingsPartialWarning, setMyTrainingsPartialWarning] = useState<string | null>(null);
   const myTrainingsReqIdRef = useRef(0);
+
+  // Kölcsönös szakértő–partner együttműködések (kizárólag tényleges partneradmin számára)
+  const [activeSafetyExpertsList, setActiveSafetyExpertsList] = useState<ActiveSafetyExpertSummary[]>([]);
+  const [partnerCollaborations, setPartnerCollaborations] = useState<ExpertPartnerCollaborationRecord[]>([]);
+  const [partnerCollabLoading, setPartnerCollabLoading] = useState(false);
+  const [partnerCollabError, setPartnerCollabError] = useState<string | null>(null);
+  const [partnerCollabActionKey, setPartnerCollabActionKey] = useState<string | null>(null);
+  const partnerCollabReqIdRef = useRef(0);
   const [courses, setCourses] = useState<LearningCourse[]>([]);
   const [quizzes, setQuizzes] = useState<Quiz[]>([]);
   const [confirmState, setConfirmState] = useState<{
@@ -342,12 +361,9 @@ export default function PartnerLearningPage({
   }, [loadData]);
 
   useEffect(() => {
-    if (isAdmin(profile)) {
-      setIsPartnerAdminUser(true);
-      return;
-    }
     if (!profile?.id || !currentPartnerId) {
-      setIsPartnerAdminUser(false);
+      setIsPartnerAdminUser(isAdmin(profile));
+      setIsActualPartnerAdmin(false);
       return;
     }
     let active = true;
@@ -360,17 +376,122 @@ export default function PartnerLearningPage({
       .then(({ data }) => {
         if (!active) return;
         const row = data as { member_role?: string | null; role?: string | null } | null;
-        setIsPartnerAdminUser(
-          Boolean(
-            (row?.member_role && PARTNER_ADMIN_ROLES.has(row.member_role)) ||
-              (row?.role && PARTNER_ADMIN_ROLES.has(row.role))
-          )
+        const partnerAdminMatch = Boolean(
+          (row?.member_role && PARTNER_ADMIN_ROLES.has(row.member_role)) ||
+            (row?.role && PARTNER_ADMIN_ROLES.has(row.role))
         );
+        setIsActualPartnerAdmin(partnerAdminMatch);
+        setIsPartnerAdminUser(isAdmin(profile) || partnerAdminMatch);
       });
     return () => {
       active = false;
     };
   }, [profile, currentPartnerId]);
+
+  const loadPartnerSafetyCollaborations = useCallback(async () => {
+    const reqId = ++partnerCollabReqIdRef.current;
+    if (!isActualPartnerAdmin || !currentPartnerId) {
+      setActiveSafetyExpertsList([]);
+      setPartnerCollaborations([]);
+      setPartnerCollabError(null);
+      return;
+    }
+    setPartnerCollabLoading(true);
+    setPartnerCollabError(null);
+    try {
+      const [expertsList, collabList] = await Promise.all([
+        listActiveSafetyExpertsForPartner(currentPartnerId),
+        listPartnerExpertCollaborations(currentPartnerId),
+      ]);
+      if (partnerCollabReqIdRef.current !== reqId) return;
+      setActiveSafetyExpertsList(expertsList);
+      setPartnerCollaborations(collabList);
+    } catch (err) {
+      if (partnerCollabReqIdRef.current !== reqId) return;
+      setPartnerCollabError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni a munkavédelmi szakértőket.'
+      );
+    } finally {
+      if (partnerCollabReqIdRef.current === reqId) {
+        setPartnerCollabLoading(false);
+      }
+    }
+  }, [isActualPartnerAdmin, currentPartnerId]);
+
+  useEffect(() => {
+    if (activeTab === 'safety_experts') {
+      if (isActualPartnerAdmin && currentPartnerId) {
+        void loadPartnerSafetyCollaborations();
+      } else {
+        setActiveTab('courses');
+      }
+    }
+  }, [activeTab, isActualPartnerAdmin, currentPartnerId, loadPartnerSafetyCollaborations]);
+
+  const handleRequestExpertCollab = async (expertUserId: string) => {
+    if (!currentPartnerId || !isActualPartnerAdmin || partnerCollabActionKey !== null) return;
+    setPartnerCollabActionKey(`request:${expertUserId}`);
+    try {
+      await requestExpertPartnerCollaboration(currentPartnerId, expertUserId, 'partner');
+      toast.success('Együttműködési felkérés elküldve a szakértőnek.');
+      await loadPartnerSafetyCollaborations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült elküldeni a felkérést.');
+    } finally {
+      setPartnerCollabActionKey(null);
+    }
+  };
+
+  const handleRespondExpertCollab = async (
+    record: ExpertPartnerCollaborationRecord,
+    accept: boolean
+  ) => {
+    if (!currentPartnerId || !isActualPartnerAdmin || partnerCollabActionKey !== null) return;
+    setPartnerCollabActionKey(`respond:${record.expert_user_id}`);
+    try {
+      if (accept) {
+        await acceptExpertPartnerCollaboration(currentPartnerId, record.expert_user_id, 'partner');
+        toast.success('Szakértői felkérés elfogadva. Az együttműködés aktív.');
+      } else {
+        await rejectExpertPartnerCollaboration(currentPartnerId, record.expert_user_id, 'partner');
+        toast.success('Szakértői felkérés elutasítva.');
+      }
+      await loadPartnerSafetyCollaborations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült feldolgozni a felkérést.');
+    } finally {
+      setPartnerCollabActionKey(null);
+    }
+  };
+
+  const handleTerminateExpertCollab = (
+    record: ExpertPartnerCollaborationRecord,
+    expertName: string
+  ) => {
+    if (!currentPartnerId || !isActualPartnerAdmin || partnerCollabActionKey !== null) return;
+    setConfirmState({
+      title: 'Szakértői együttműködés megszüntetése',
+      message: `Biztosan megszünteted az aktív együttműködést a(z) "${expertName}" munkavédelmi szakértővel? Megszüntetés után a szakértő nem hozhat létre új oktatási eseményeket ehhez a partnerhez.`,
+      onConfirm: async () => {
+        setPartnerCollabActionKey(`terminate:${record.expert_user_id}`);
+        try {
+          await terminateExpertPartnerCollaboration(
+            currentPartnerId,
+            record.expert_user_id,
+            'partner'
+          );
+          toast.success('Szakértői együttműködés megszüntetve.');
+          await loadPartnerSafetyCollaborations();
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : 'Nem sikerült megszüntetni az együttműködést.'
+          );
+        } finally {
+          setPartnerCollabActionKey(null);
+        }
+      },
+    });
+  };
 
   useEffect(() => {
     trainingEventsReqIdRef.current += 1;
@@ -1485,6 +1606,236 @@ export default function PartnerLearningPage({
     });
   };
 
+  const renderPartnerSafetyExpertsSection = () => {
+    if (!isActualPartnerAdmin || !currentPartnerId) return null;
+
+    const expertNameById = new Map<string, string>();
+    for (const ex of activeSafetyExpertsList) {
+      expertNameById.set(ex.user_id, ex.full_name);
+    }
+    const collabByExpertId = new Map<string, ExpertPartnerCollaborationRecord>();
+    for (const rec of partnerCollaborations) {
+      collabByExpertId.set(rec.expert_user_id, rec);
+    }
+
+    const incomingExpertRequests = partnerCollaborations.filter(
+      (c) => c.status === 'pending' && c.initiated_by_side === 'expert'
+    );
+    const activeExperts = partnerCollaborations.filter((c) => c.status === 'active');
+    const outgoingPartnerRequests = partnerCollaborations.filter(
+      (c) =>
+        (c.status === 'pending' && c.initiated_by_side === 'partner') ||
+        c.status === 'rejected' ||
+        c.status === 'revoked'
+    );
+    const selectableExperts = activeSafetyExpertsList.filter((ex) => {
+      const existing = collabByExpertId.get(ex.user_id);
+      return !existing || (existing.status !== 'active' && existing.status !== 'pending');
+    });
+
+    const busy = partnerCollabActionKey !== null;
+
+    return (
+      <div className="space-y-5">
+        <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <ShieldCheck size={18} className="text-[#5ce1e6]" />
+              Munkavédelmi szakértők
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Válassz aktív munkavédelmi szakértőt, vagy bíráld el a beérkező együttműködési felkéréseket. A kapcsolat csak mindkét fél elfogadásával válik aktívvá.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadPartnerSafetyCollaborations()}
+            disabled={partnerCollabLoading || busy}
+            className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-[#93c5fd] border border-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 self-start sm:self-auto"
+          >
+            <RefreshCw size={13} className={partnerCollabLoading ? 'animate-spin' : ''} />
+            Frissítés
+          </button>
+        </div>
+
+        {partnerCollabError && (
+          <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/35 text-xs text-red-200 flex items-center gap-2">
+            <AlertCircle size={14} className="text-red-300 shrink-0" />
+            <span>{partnerCollabError}</span>
+          </div>
+        )}
+
+        {partnerCollabLoading ? (
+          <div className="p-8 text-center text-xs text-slate-400 bg-slate-900/50 border border-slate-800 rounded-2xl">
+            Munkavédelmi szakértők és együttműködések betöltése...
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {/* Beérkező szakértői felkérések */}
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-[#5ce1e6]">
+                Beérkező szakértői felkérések ({incomingExpertRequests.length})
+              </h3>
+              {incomingExpertRequests.length === 0 ? (
+                <p className="text-xs text-slate-400">Nincs beérkező, elbírálásra váró szakértői felkérés.</p>
+              ) : (
+                <div className="space-y-2">
+                  {incomingExpertRequests.map((rec) => {
+                    const name =
+                      expertNameById.get(rec.expert_user_id) ||
+                      `Szakértő (${rec.expert_user_id.slice(0, 8)})`;
+                    return (
+                      <div
+                        key={`in-${rec.expert_user_id}`}
+                        className="p-3 rounded-xl bg-slate-950/70 border border-[#2b3f6b] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-white">{name}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#162738] text-[#5ce1e6] border border-[#5ce1e6]/40">
+                            Függőben – Beérkező felkérés
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRespondExpertCollab(rec, true)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <Check size={13} /> Elfogadás
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRespondExpertCollab(rec, false)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                          >
+                            <XCircle size={13} /> Elutasítás
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Aktív szakértők */}
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                Aktív szakértők ({activeExperts.length})
+              </h3>
+              {activeExperts.length === 0 ? (
+                <p className="text-xs text-slate-400">Jelenleg nincs aktív munkavédelmi szakértői együttműködés.</p>
+              ) : (
+                <div className="space-y-2">
+                  {activeExperts.map((rec) => {
+                    const name =
+                      expertNameById.get(rec.expert_user_id) ||
+                      `Szakértő (${rec.expert_user_id.slice(0, 8)})`;
+                    return (
+                      <div
+                        key={`act-${rec.expert_user_id}`}
+                        className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-bold text-white">{name}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                            Aktív együttműködés
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleTerminateExpertCollab(rec, name)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40 self-start sm:self-auto"
+                        >
+                          <Ban size={13} /> Együttműködés megszüntetése
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Kimenő partneri felkérések és előzmények */}
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-[#c4b5fd]">
+                Kimenő partneri felkérések és előzmények ({outgoingPartnerRequests.length})
+              </h3>
+              {outgoingPartnerRequests.length === 0 ? (
+                <p className="text-xs text-slate-400">Nincs függőben lévő kimenő felkérés vagy lezárt előzmény.</p>
+              ) : (
+                <div className="space-y-2">
+                  {outgoingPartnerRequests.map((rec) => {
+                    const name =
+                      expertNameById.get(rec.expert_user_id) ||
+                      `Szakértő (${rec.expert_user_id.slice(0, 8)})`;
+                    const statusMeta =
+                      rec.status === 'pending'
+                        ? { label: 'Függőben (szakértő válaszára vár)', cls: 'bg-[#162033] text-[#93c5fd] border-[#2b3f6b]' }
+                        : rec.status === 'rejected'
+                        ? { label: 'Elutasítva', cls: 'bg-red-500/15 text-red-300 border-red-500/35' }
+                        : { label: 'Megszüntetve', cls: 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]' };
+                    return (
+                      <div
+                        key={`out-${rec.expert_user_id}`}
+                        className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <span className="text-xs font-bold text-white">{name}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusMeta.cls}`}>
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Aktív szakértők listája */}
+            <div className="bg-slate-900/70 border border-slate-800 rounded-2xl p-4 space-y-3">
+              <h3 className="text-xs font-black uppercase tracking-wider text-white">
+                Aktív munkavédelmi szakértők ({selectableExperts.length})
+              </h3>
+              {selectableExperts.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  Jelenleg nincs további választható aktív munkavédelmi szakértő.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {selectableExperts.map((expert) => {
+                    const prev = collabByExpertId.get(expert.user_id);
+                    return (
+                      <div
+                        key={expert.user_id}
+                        className="p-3 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-white truncate">{expert.full_name}</p>
+                          <p className="text-[11px] text-slate-400">Aktív munkavédelmi szakértő</p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRequestExpertCollab(expert.user_id)}
+                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#4165b4] hover:bg-[#365496] text-white shrink-0 cursor-pointer disabled:opacity-40"
+                        >
+                          {prev ? 'Újbóli felkérés' : 'Együttműködés kérése'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   if (!hasPartnerAccess) {
     if (isAdminTheme) {
       return (
@@ -1620,6 +1971,20 @@ export default function PartnerLearningPage({
                 className={`${activeTab === 'training_events' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
               >
                 <Calendar size={14} /> Oktatási események
+              </button>
+            )}
+            {isActualPartnerAdmin && currentPartnerId && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('safety_experts')}
+                style={
+                  activeTab === 'safety_experts'
+                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                    : { backgroundColor: inputBg, borderColor: cardBorder, color: textColor }
+                }
+                className={`${activeTab === 'safety_experts' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
+              >
+                <ShieldCheck size={14} /> Munkavédelmi szakértők
               </button>
             )}
             <button
@@ -1832,6 +2197,7 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'safety_experts' && renderPartnerSafetyExpertsSection()}
           {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
       ) : (
@@ -1914,6 +2280,19 @@ export default function PartnerLearningPage({
                 }`}
               >
                 <Calendar size={14} /> Oktatási események
+              </button>
+            )}
+            {isActualPartnerAdmin && currentPartnerId && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('safety_experts')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                  activeTab === 'safety_experts'
+                    ? 'bg-blue-500 text-slate-950 shadow-md'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                }`}
+              >
+                <ShieldCheck size={14} /> Munkavédelmi szakértők
               </button>
             )}
             <button
@@ -2102,6 +2481,7 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'safety_experts' && renderPartnerSafetyExpertsSection()}
           {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
       )}

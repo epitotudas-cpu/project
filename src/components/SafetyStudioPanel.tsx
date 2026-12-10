@@ -21,6 +21,10 @@ import {
   Package,
   Presentation,
   Calendar,
+  Handshake,
+  Check,
+  XCircle,
+  Ban,
 } from 'lucide-react';
 import {
   listOwnSafetyRules,
@@ -29,6 +33,12 @@ import {
   deleteSafetyRule,
   cloneOfficialSafetyCard,
   listSafetyRuleVersions,
+  checkIsActiveSafetyExpert,
+  listOwnExpertPartnerCollaborations,
+  requestExpertPartnerCollaboration,
+  acceptExpertPartnerCollaboration,
+  rejectExpertPartnerCollaboration,
+  terminateExpertPartnerCollaboration,
   SafetyRuleConflictError,
   type SafetyStudioRule,
   type SafetyStudioRuleVersion,
@@ -36,7 +46,12 @@ import {
   type SafetyRuleConfidence,
   type SafetyRuleTargetAudience,
   type SafetyStudioRuleCreateInput,
+  type ExpertPartnerCollaborationRecord,
 } from '../services/safetyStudioService';
+import {
+  listShareablePartners,
+  type ShareablePartner,
+} from '../services/safetyExpertSharesService';
 import {
   getSafetyCardsLocal,
   fetchSafetyCardsFromCloud,
@@ -51,7 +66,7 @@ import SafetyPackagesTab from './SafetyPackagesTab';
 import SafetyPresentationsTab from './SafetyPresentationsTab';
 import SafetyTrainingEventsTab from './SafetyTrainingEventsTab';
 
-type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'events' | 'clone' | 'history';
+type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'events' | 'collaborations' | 'clone' | 'history';
 type StatusFilter = 'all' | SafetyRuleStatus;
 
 const CARD_TYPE_OPTIONS = [
@@ -204,6 +219,16 @@ export default function SafetyStudioPanel() {
   const [historyRuleFilter, setHistoryRuleFilter] = useState<SafetyStudioRule | null>(null);
   const [expandedVersionId, setExpandedVersionId] = useState<string | null>(null);
 
+  // Mutual partner collaborations state
+  const [isActiveExpert, setIsActiveExpert] = useState(false);
+  const [collabPartners, setCollabPartners] = useState<ShareablePartner[]>([]);
+  const [collaborations, setCollaborations] = useState<ExpertPartnerCollaborationRecord[]>([]);
+  const [loadingCollaborations, setLoadingCollaborations] = useState(false);
+  const [collaborationsError, setCollaborationsError] = useState<string | null>(null);
+  const [collabSearch, setCollabSearch] = useState('');
+  const [collabActionKey, setCollabActionKey] = useState<string | null>(null);
+  const [terminateTarget, setTerminateTarget] = useState<ExpertPartnerCollaborationRecord | null>(null);
+
   const loadRules = useCallback(async () => {
     setLoadingRules(true);
     setRulesError(null);
@@ -255,6 +280,38 @@ export default function SafetyStudioPanel() {
     [user?.id]
   );
 
+  const loadCollaborations = useCallback(async () => {
+    if (!user?.id) {
+      setIsActiveExpert(false);
+      setCollabPartners([]);
+      setCollaborations([]);
+      return;
+    }
+    setLoadingCollaborations(true);
+    setCollaborationsError(null);
+    try {
+      const active = await checkIsActiveSafetyExpert();
+      setIsActiveExpert(active);
+      if (!active) {
+        setCollabPartners([]);
+        setCollaborations([]);
+        return;
+      }
+      const [partnersList, collabList] = await Promise.all([
+        listShareablePartners(),
+        listOwnExpertPartnerCollaborations(user.id),
+      ]);
+      setCollabPartners(partnersList);
+      setCollaborations(collabList);
+    } catch (err) {
+      setCollaborationsError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni a partneri együttműködéseket.'
+      );
+    } finally {
+      setLoadingCollaborations(false);
+    }
+  }, [user?.id]);
+
   useEffect(() => {
     void loadRules();
     void loadCentralCards();
@@ -265,6 +322,110 @@ export default function SafetyStudioPanel() {
       void loadVersions(historyRuleFilter);
     }
   }, [activeTab, historyRuleFilter, loadVersions]);
+
+  useEffect(() => {
+    if (activeTab === 'collaborations') {
+      void loadCollaborations();
+    }
+  }, [activeTab, loadCollaborations]);
+
+  const collabPartnersById = useMemo(() => {
+    const map = new Map<string, ShareablePartner>();
+    for (const p of collabPartners) map.set(p.id, p);
+    return map;
+  }, [collabPartners]);
+
+  const collabByPartnerId = useMemo(() => {
+    const map = new Map<string, ExpertPartnerCollaborationRecord>();
+    for (const c of collaborations) map.set(c.partner_id, c);
+    return map;
+  }, [collaborations]);
+
+  const incomingPartnerRequests = useMemo(
+    () => collaborations.filter((c) => c.status === 'pending' && c.initiated_by_side === 'partner'),
+    [collaborations]
+  );
+
+  const outgoingExpertRequests = useMemo(
+    () =>
+      collaborations.filter(
+        (c) =>
+          (c.status === 'pending' && c.initiated_by_side === 'expert') ||
+          c.status === 'rejected' ||
+          c.status === 'revoked'
+      ),
+    [collaborations]
+  );
+
+  const activeCollaborations = useMemo(
+    () => collaborations.filter((c) => c.status === 'active'),
+    [collaborations]
+  );
+
+  const selectablePartnersForCollab = useMemo(() => {
+    const q = collabSearch.trim().toLowerCase();
+    return collabPartners.filter((p) => {
+      const existing = collabByPartnerId.get(p.id);
+      if (existing && (existing.status === 'active' || existing.status === 'pending')) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        p.name.toLowerCase().includes(q) ||
+        (p.officialName && p.officialName.toLowerCase().includes(q))
+      );
+    });
+  }, [collabPartners, collabByPartnerId, collabSearch]);
+
+  const handleRequestPartnerCollab = async (partnerId: string) => {
+    if (!user?.id || collabActionKey !== null) return;
+    setCollabActionKey(`request:${partnerId}`);
+    try {
+      await requestExpertPartnerCollaboration(partnerId, user.id, 'expert');
+      toast.success('Együttműködési felkérés elküldve a partnernek.');
+      await loadCollaborations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült elküldeni a felkérést.');
+    } finally {
+      setCollabActionKey(null);
+    }
+  };
+
+  const handleRespondPartnerCollab = async (
+    record: ExpertPartnerCollaborationRecord,
+    accept: boolean
+  ) => {
+    if (!user?.id || collabActionKey !== null) return;
+    setCollabActionKey(`respond:${record.partner_id}`);
+    try {
+      if (accept) {
+        await acceptExpertPartnerCollaboration(record.partner_id, user.id, 'expert');
+        toast.success('Partneri felkérés elfogadva. Az együttműködés aktív.');
+      } else {
+        await rejectExpertPartnerCollaboration(record.partner_id, user.id, 'expert');
+        toast.success('Partneri felkérés elutasítva.');
+      }
+      await loadCollaborations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült feldolgozni a felkérést.');
+    } finally {
+      setCollabActionKey(null);
+    }
+  };
+
+  const handleConfirmTerminateCollab = async (record: ExpertPartnerCollaborationRecord) => {
+    if (!user?.id || collabActionKey !== null) return;
+    setCollabActionKey(`terminate:${record.partner_id}`);
+    try {
+      await terminateExpertPartnerCollaboration(record.partner_id, user.id, 'expert');
+      toast.success('Partneri együttműködés megszüntetve.');
+      await loadCollaborations();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült megszüntetni az együttműködést.');
+    } finally {
+      setCollabActionKey(null);
+    }
+  };
 
   const filteredRules = useMemo(() => {
     const q = ruleSearch.trim().toLowerCase();
@@ -527,6 +688,23 @@ export default function SafetyStudioPanel() {
 
         <button
           type="button"
+          onClick={() => setActiveTab('collaborations')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+            activeTab === 'collaborations'
+              ? 'bg-[#4165b4] text-white shadow-md'
+              : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+          }`}
+        >
+          <Handshake size={14} /> Partneri együttműködések
+          {incomingPartnerRequests.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-[#5ce1e6]/20 text-[#5ce1e6]">
+              {incomingPartnerRequests.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('clone')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
             activeTab === 'clone'
@@ -736,6 +914,238 @@ export default function SafetyStudioPanel() {
 
       {/* TAB: TRAINING EVENTS */}
       {activeTab === 'events' && <SafetyTrainingEventsTab />}
+
+      {/* TAB: MUTUAL PARTNER COLLABORATIONS */}
+      {activeTab === 'collaborations' && (
+        <div className="space-y-5">
+          <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Handshake size={16} className="text-[#5ce1e6]" />
+                Partneri együttműködések
+              </h3>
+              <p className="text-xs text-gray-400">
+                Az együttműködés kizárólag kétoldalú elfogadással válik aktívvá. Függőben lévő felkérés még nem jogosít oktatási események kezelésére.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void loadCollaborations()}
+              disabled={loadingCollaborations || collabActionKey !== null}
+              className="px-3 py-1.5 bg-[#1C1C1C] hover:bg-[#242424] text-[#93c5fd] border border-[#2b3f6b] rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 self-start sm:self-auto"
+            >
+              <RefreshCw size={13} className={loadingCollaborations ? 'animate-spin' : ''} />
+              Frissítés
+            </button>
+          </div>
+
+          {collaborationsError && (
+            <div className="p-3 rounded-xl bg-red-950/50 border border-red-500/35 text-xs text-red-200 flex items-center gap-2">
+              <AlertCircle size={14} className="text-red-300 shrink-0" />
+              <span>{collaborationsError}</span>
+            </div>
+          )}
+
+          {loadingCollaborations ? (
+            <div className="p-8 text-center text-xs text-gray-400 bg-[#141414] border border-[#262626] rounded-2xl">
+              Együttműködések betöltése...
+            </div>
+          ) : !isActiveExpert ? (
+            <div className="p-6 text-center text-xs text-red-200 bg-red-950/30 border border-red-500/30 rounded-2xl">
+              Ez a funkció kizárólag aktív munkavédelmi szakértői alapjogosultsággal érhető el.
+            </div>
+          ) : (
+            <div className="space-y-5">
+              {/* Beérkező partneri felkérések */}
+              <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4 space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-[#5ce1e6]">
+                  Beérkező partneri felkérések ({incomingPartnerRequests.length})
+                </h4>
+                {incomingPartnerRequests.length === 0 ? (
+                  <p className="text-xs text-gray-400">Nincs beérkező, elbírálásra váró partneri felkérés.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {incomingPartnerRequests.map((rec) => {
+                      const partner = collabPartnersById.get(rec.partner_id);
+                      const busy = collabActionKey !== null;
+                      return (
+                        <div
+                          key={`in-${rec.partner_id}`}
+                          className="p-3 rounded-xl bg-[#18181C] border border-[#2b3f6b] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-white">
+                                {partner?.name || rec.partner_id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#162738] text-[#5ce1e6] border border-[#5ce1e6]/40">
+                                Függőben – Beérkező felkérés
+                              </span>
+                            </div>
+                            {partner?.officialName && (
+                              <p className="text-[11px] text-gray-400">{partner.officialName}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRespondPartnerCollab(rec, true)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                            >
+                              <Check size={13} /> Elfogadás
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => void handleRespondPartnerCollab(rec, false)}
+                              className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                            >
+                              <XCircle size={13} /> Elutasítás
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Aktív együttműködések */}
+              <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4 space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-emerald-300">
+                  Aktív együttműködések ({activeCollaborations.length})
+                </h4>
+                {activeCollaborations.length === 0 ? (
+                  <p className="text-xs text-gray-400">Jelenleg nincs aktív partneri együttműködésed.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {activeCollaborations.map((rec) => {
+                      const partner = collabPartnersById.get(rec.partner_id);
+                      const busy = collabActionKey !== null;
+                      return (
+                        <div
+                          key={`act-${rec.partner_id}`}
+                          className="p-3 rounded-xl bg-[#18181C] border border-[#262626] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-bold text-white">
+                                {partner?.name || rec.partner_id}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                                Aktív
+                              </span>
+                            </div>
+                            {partner?.officialName && (
+                              <p className="text-[11px] text-gray-400">{partner.officialName}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setTerminateTarget(rec)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 flex items-center gap-1 cursor-pointer disabled:opacity-40 self-start sm:self-auto"
+                          >
+                            <Ban size={13} /> Együttműködés megszüntetése
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Kimenő felkérések és korábbi állapotok */}
+              <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4 space-y-3">
+                <h4 className="text-xs font-black uppercase tracking-wider text-[#c4b5fd]">
+                  Kimenő felkérések és előzmények ({outgoingExpertRequests.length})
+                </h4>
+                {outgoingExpertRequests.length === 0 ? (
+                  <p className="text-xs text-gray-400">Nincs függőben lévő kimenő felkérés vagy lezárt előzmény.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {outgoingExpertRequests.map((rec) => {
+                      const partner = collabPartnersById.get(rec.partner_id);
+                      const statusMeta =
+                        rec.status === 'pending'
+                          ? { label: 'Függőben (partner válaszára vár)', cls: 'bg-[#162033] text-[#93c5fd] border-[#2b3f6b]' }
+                          : rec.status === 'rejected'
+                          ? { label: 'Elutasítva', cls: 'bg-red-500/15 text-red-300 border-red-500/35' }
+                          : { label: 'Megszüntetve', cls: 'bg-[#221933] text-[#c4b5fd] border-[#3b2c59]' };
+                      return (
+                        <div
+                          key={`out-${rec.partner_id}`}
+                          className="p-3 rounded-xl bg-[#18181C] border border-[#262626] flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="text-xs font-bold text-white">
+                            {partner?.name || rec.partner_id}
+                          </span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusMeta.cls}`}>
+                            {statusMeta.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Partnerek keresése és kiválasztása */}
+              <div className="bg-[#141414] border border-[#262626] rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-white">
+                    Publikált partnerek kiválasztása ({selectablePartnersForCollab.length})
+                  </h4>
+                  <div className="relative w-full sm:w-64">
+                    <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                    <input
+                      type="text"
+                      value={collabSearch}
+                      onChange={(e) => setCollabSearch(e.target.value)}
+                      placeholder="Partner keresése..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-[#1C1C1C] border border-[#2F2F2F] rounded-xl text-xs text-white focus:outline-none focus:border-[#4165b4]"
+                    />
+                  </div>
+                </div>
+                {selectablePartnersForCollab.length === 0 ? (
+                  <p className="text-xs text-gray-400">
+                    Nincs további választható publikált partner (vagy már van aktív/függőben lévő kapcsolat).
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {selectablePartnersForCollab.map((partner) => {
+                      const prev = collabByPartnerId.get(partner.id);
+                      const busy = collabActionKey !== null;
+                      return (
+                        <div
+                          key={partner.id}
+                          className="p-3 rounded-xl bg-[#18181C] border border-[#262626] flex items-center justify-between gap-3"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">{partner.name}</p>
+                            {partner.officialName && (
+                              <p className="text-[11px] text-gray-400 truncate">{partner.officialName}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => void handleRequestPartnerCollab(partner.id)}
+                            className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#4165b4] hover:bg-[#365496] text-white shrink-0 cursor-pointer disabled:opacity-40"
+                          >
+                            {prev ? 'Újbóli felkérés' : 'Együttműködés kérése'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 2: CENTRAL OFFICIAL CARDS CLONE */}
       {activeTab === 'clone' && (
@@ -1297,6 +1707,27 @@ export default function SafetyStudioPanel() {
           </form>
         </div>
       )}
+
+      {/* TERMINATE COLLABORATION CONFIRM DIALOG */}
+      <ConfirmDialog
+        open={Boolean(terminateTarget)}
+        title="Partneri együttműködés megszüntetése"
+        message={
+          terminateTarget
+            ? `Biztosan megszünteted az aktív együttműködést a(z) "${
+                collabPartnersById.get(terminateTarget.partner_id)?.name || terminateTarget.partner_id
+              }" partnerrel? Megszüntetés után ehhez a partnerhez nem hozhatsz létre és nem kezelhetsz új oktatási eseményeket, de a korábbi adatok és a szakértői alapjogosultságod megmarad.`
+            : ''
+        }
+        confirmLabel="Megszüntetés"
+        destructive
+        onConfirm={async () => {
+          const target = terminateTarget;
+          setTerminateTarget(null);
+          if (target) await handleConfirmTerminateCollab(target);
+        }}
+        onCancel={() => setTerminateTarget(null)}
+      />
 
       {/* DELETE CONFIRM DIALOG */}
       <ConfirmDialog
