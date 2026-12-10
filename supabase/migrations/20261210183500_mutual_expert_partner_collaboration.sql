@@ -276,7 +276,7 @@ BEGIN
       RAISE EXCEPTION 'A partner és a szakértő között már aktív együttműködés áll fenn.'
         USING ERRCODE = '22023';
     END IF;
-    IF v_existing.status = 'pending' THEN
+    IF v_existing.status = 'pending' AND v_existing.initiated_by_user_id IS NOT NULL THEN
       RAISE EXCEPTION 'A partner és a szakértő között már van függőben lévő felkérés.'
         USING ERRCODE = '22023';
     END IF;

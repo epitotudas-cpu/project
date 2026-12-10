@@ -442,6 +442,10 @@ describe('safetyStudioService', () => {
       expect(sql).toContain('AND se.user_id <> v_uid');
       expect(sql).toContain('IF p_expert_user_id IS NOT DISTINCT FROM v_uid THEN');
       expect(sql).toContain('A partneradminisztrátor nem választhatja ki saját magát szakértőként.');
+
+      // 8. Orphaned pending row (initiated_by_user_id IS NULL) can be re-requested, valid pending & active still blocked
+      expect(sql).toContain("IF v_existing.status = 'active' THEN");
+      expect(sql).toContain("IF v_existing.status = 'pending' AND v_existing.initiated_by_user_id IS NOT NULL THEN");
     });
 
     it('surfaces 42501 error when partner admin tries to request themselves as expert', async () => {
