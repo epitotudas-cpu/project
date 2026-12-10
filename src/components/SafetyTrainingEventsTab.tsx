@@ -27,6 +27,7 @@ import {
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from './ToastProvider';
+import ConfirmDialog from './ConfirmDialog';
 import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
 import {
   uploadSafetyTrainingDocument,
@@ -342,6 +343,8 @@ export default function SafetyTrainingEventsTab() {
   const [correctAttendeeReason, setCorrectAttendeeReason] = useState('');
   const [correctAttendeeSaving, setCorrectAttendeeSaving] = useState(false);
   const [correctAttendeeError, setCorrectAttendeeError] = useState<string | null>(null);
+  const [deleteEventTarget, setDeleteEventTarget] = useState<SafetyTrainingEventRow | null>(null);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
 
   const isAdmin = profile?.role === 'admin';
   const canManageEvent = useCallback(
@@ -361,6 +364,75 @@ export default function SafetyTrainingEventsTab() {
     },
     [isAdmin, isActiveExpert, user?.id, assignments]
   );
+
+  const canDeleteEvent = useCallback(
+    (ev: SafetyTrainingEventRow | null): boolean => {
+      if (!ev) return false;
+      if (ev.status !== 'draft' && ev.status !== 'scheduled') return false;
+      return canManageEvent(ev);
+    },
+    [canManageEvent]
+  );
+
+  const handleDeleteEvent = async (ev: SafetyTrainingEventRow) => {
+    if (!canDeleteEvent(ev) || deletingEventId !== null) return;
+    setDeletingEventId(ev.id);
+    try {
+      const { count, error: docCheckError } = await supabase
+        .from('safety_training_documents')
+        .select('id', { count: 'exact', head: true })
+        .eq('event_id', ev.id);
+
+      if (docCheckError) {
+        throw new Error('Nem sikerült ellenőrizni az eseményhez tartozó dokumentumokat.');
+      }
+
+      if ((count ?? 0) > 0) {
+        toast.error(
+          'Az eseményhez már dokumentum tartozik, ezért a biztonságos törlés nem engedélyezett.'
+        );
+        return;
+      }
+
+      const { data: deletedRows, error: deleteError } = await supabase
+        .from('safety_training_events')
+        .delete()
+        .eq('id', ev.id)
+        .select('id');
+
+      if (deleteError) {
+        if (
+          deleteError.code === '23503' ||
+          /safety_training_documents|foreign key/i.test(deleteError.message)
+        ) {
+          toast.error(
+            'Az eseményhez már dokumentum tartozik, ezért a biztonságos törlés nem engedélyezett.'
+          );
+          return;
+        }
+        throw new Error(deleteError.message);
+      }
+
+      if (!deletedRows || deletedRows.length === 0) {
+        throw new Error(
+          'Az esemény törlése nem engedélyezett vagy az esemény már nem található.'
+        );
+      }
+
+      setEvents((prev) => prev.filter((item) => item.id !== ev.id));
+      if (selectedEvent?.id === ev.id) {
+        setSelectedEvent(null);
+      }
+      await fetchAll();
+      toast.success('Oktatási esemény törölve.');
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Nem sikerült törölni az oktatási eseményt.'
+      );
+    } finally {
+      setDeletingEventId(null);
+    }
+  };
 
   const canManageSelectedEvent = useMemo(
     () => canManageEvent(selectedEvent),
@@ -1372,6 +1444,18 @@ export default function SafetyTrainingEventsTab() {
                     >
                       <Edit2 size={13} />
                       {ev.status === 'closed' ? 'Helyesbítés' : 'Szerkesztés'}
+                    </button>
+                  )}
+
+                  {canDeleteEvent(ev) && (
+                    <button
+                      type="button"
+                      disabled={deletingEventId === ev.id}
+                      onClick={() => setDeleteEventTarget(ev)}
+                      className="px-3 py-2 bg-red-500/15 hover:bg-red-500/25 text-red-300 border border-red-500/35 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                    >
+                      <Trash2 size={13} />
+                      {deletingEventId === ev.id ? 'Törlés...' : 'Törlés'}
                     </button>
                   )}
                 </div>
@@ -2412,6 +2496,26 @@ export default function SafetyTrainingEventsTab() {
           </form>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(deleteEventTarget)}
+        title="Oktatási esemény végleges törlése"
+        message={
+          deleteEventTarget
+            ? `Biztosan véglegesen törlöd a(z) "${deleteEventTarget.title}" oktatási eseményt (partner: ${
+                partnerMap.get(deleteEventTarget.partner_id)?.name || deleteEventTarget.partner_id
+              })? Figyelem: az eseményhez tartozó résztvevői bejegyzések is véglegesen törlődnek.`
+            : ''
+        }
+        confirmLabel="Végleges törlés"
+        destructive
+        onConfirm={async () => {
+          const target = deleteEventTarget;
+          setDeleteEventTarget(null);
+          if (target) await handleDeleteEvent(target);
+        }}
+        onCancel={() => setDeleteEventTarget(null)}
+      />
     </div>
   );
 }
