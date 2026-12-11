@@ -280,6 +280,10 @@ describe('safetyTrainingCheckinService & QR check-in contract', () => {
       expect(correctBody).toContain(field);
     }
     expect(correctBody).not.toContain('checkin_token_hash');
+
+    // start_partner_training_event must qualify held_at to avoid PL/pgSQL OUT param ambiguity (42702)
+    expect(sql).toContain('held_at = COALESCE(v_event.held_at, clock_timestamp())');
+    expect(sql).not.toContain('COALESCE(held_at,');
   });
 
   it('verifies safety-training-checkin Edge Function security headers and fragment handling', () => {

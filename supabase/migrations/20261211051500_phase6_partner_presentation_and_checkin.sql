@@ -459,7 +459,7 @@ BEGIN
 
   UPDATE public.safety_training_events
   SET status = 'in_progress',
-      held_at = COALESCE(held_at, clock_timestamp()),
+      held_at = COALESCE(v_event.held_at, clock_timestamp()),
       updated_at = clock_timestamp()
   WHERE id = v_event.id
   RETURNING safety_training_events.status, safety_training_events.held_at
