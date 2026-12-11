@@ -23,11 +23,17 @@ import {
   Download,
   Lock,
   CheckCircle2,
+  QrCode,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { useToast } from './ToastProvider';
 import ConfirmDialog from './ConfirmDialog';
+import TrainingAttendeeQrModal from './TrainingAttendeeQrModal';
+import {
+  issueTrainingAttendeeCheckinToken,
+  type IssuedAttendeeCheckinToken,
+} from '../services/safetyTrainingCheckinService';
 import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
 import {
   uploadSafetyTrainingDocument,
@@ -102,12 +108,13 @@ interface SafetyTrainingAttendeeRow {
   full_name: string;
   job_title: string | null;
   attendance_status: AttendanceStatus;
+  verification_method?: 'manual' | 'qr_token' | null;
   created_at: string;
   updated_at: string;
 }
 
 const ATTENDEE_SELECT_COLUMNS =
-  'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, created_at, updated_at';
+  'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, created_at, updated_at';
 
 const DOCUMENT_SELECT_COLUMNS =
   'id, event_id, partner_id, document_type, original_filename, mime_type, size_bytes, delete_status, created_at';
@@ -345,6 +352,29 @@ export default function SafetyTrainingEventsTab() {
   const [correctAttendeeError, setCorrectAttendeeError] = useState<string | null>(null);
   const [deleteEventTarget, setDeleteEventTarget] = useState<SafetyTrainingEventRow | null>(null);
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+  const [issuingQrAttendeeId, setIssuingQrAttendeeId] = useState<string | null>(null);
+  const [qrModalState, setQrModalState] = useState<{
+    attendeeName: string;
+    eventTitle: string;
+    issued: IssuedAttendeeCheckinToken;
+  } | null>(null);
+
+  const handleIssueAttendeeQr = async (att: SafetyTrainingAttendeeRow) => {
+    if (!selectedEvent || issuingQrAttendeeId) return;
+    setIssuingQrAttendeeId(att.id);
+    try {
+      const issued = await issueTrainingAttendeeCheckinToken(att.id);
+      setQrModalState({
+        attendeeName: att.full_name,
+        eventTitle: selectedEvent.title,
+        issued,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült kiadni a QR jelenléti kódot.');
+    } finally {
+      setIssuingQrAttendeeId(null);
+    }
+  };
 
   const isAdmin = profile?.role === 'admin';
   const canManageEvent = useCallback(
@@ -1748,6 +1778,19 @@ export default function SafetyTrainingEventsTab() {
                                 >
                                   {stMeta.label}
                                 </span>
+                                {att.attendance_status === 'present' && att.verification_method && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      att.verification_method === 'qr_token'
+                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                        : 'bg-[#12161f] text-gray-300 border-[#2b3f6b]'
+                                    }`}
+                                  >
+                                    {att.verification_method === 'qr_token'
+                                      ? 'QR-igazolva'
+                                      : 'Kézi rögzítés'}
+                                  </span>
+                                )}
                                 <span className="px-2 py-0.5 rounded-md text-[10px] bg-[#12161f] text-gray-300 border border-[#2b3f6b]">
                                   {att.user_id ? 'Regisztrált tag' : 'Külső'}
                                 </span>
@@ -1759,6 +1802,20 @@ export default function SafetyTrainingEventsTab() {
 
                             {isMutable && (
                               <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                {canManageSelectedEvent &&
+                                  selectedEvent?.status === 'in_progress' &&
+                                  att.attendance_status === 'invited' && (
+                                    <button
+                                      type="button"
+                                      disabled={issuingQrAttendeeId === att.id}
+                                      onClick={() => void handleIssueAttendeeQr(att)}
+                                      className="px-2 py-1 rounded-lg bg-[#5ce1e6]/15 hover:bg-[#5ce1e6]/25 text-[#5ce1e6] border border-[#5ce1e6]/40 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                      title="QR jelenléti kód kiadása"
+                                    >
+                                      <QrCode size={12} />
+                                      {issuingQrAttendeeId === att.id ? 'Generálás...' : 'QR kód'}
+                                    </button>
+                                  )}
                                 <select
                                   disabled={attendeeSaving}
                                   value={att.attendance_status}
@@ -2515,6 +2572,14 @@ export default function SafetyTrainingEventsTab() {
           if (target) await handleDeleteEvent(target);
         }}
         onCancel={() => setDeleteEventTarget(null)}
+      />
+
+      <TrainingAttendeeQrModal
+        open={Boolean(qrModalState)}
+        attendeeName={qrModalState?.attendeeName || ''}
+        eventTitle={qrModalState?.eventTitle || ''}
+        issued={qrModalState?.issued || null}
+        onClose={() => setQrModalState(null)}
       />
     </div>
   );

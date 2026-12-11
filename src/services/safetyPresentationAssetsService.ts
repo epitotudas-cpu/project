@@ -618,3 +618,51 @@ export async function downloadPartnerSharedPresentationImageBytes(
 
   return blob;
 }
+
+/**
+ * Generates a short-lived (<= 60s) R2 presigned GET URL for a training event's
+ * frozen presentation snapshot (`mode: 'training_event'`).
+ */
+export async function getTrainingEventPresentationImageUrl(
+  storagePath: string,
+  eventId?: string
+): Promise<PartnerSignedPresentationImageUrl> {
+  await requireAuthenticatedUserId();
+  const { cleanPath } = validateSafePresentationStoragePath(storagePath);
+
+  const cleanEventId = typeof eventId === 'string' ? eventId.trim() : '';
+  if (!cleanEventId || !UUID_SEGMENT_RE.test(cleanEventId)) {
+    throw new SafetyAssetValidationError(
+      'Oktatási esemény képeléréshez érvényes eseményazonosító (event_id) kötelező.'
+    );
+  }
+
+  const res = await invokePresentationImagesFunction<{
+    signed_url?: string;
+    expires_in?: number;
+  }>(
+    {
+      action: 'create-read-url',
+      mode: 'training_event',
+      object_key: cleanPath,
+      event_id: cleanEventId,
+    },
+    'Nem sikerült az oktatási esemény prezentációs képének R2 URL-jét előállítani.'
+  );
+
+  const signedUrl = typeof res.signed_url === 'string' ? res.signed_url.trim() : '';
+  if (!signedUrl) {
+    throw new SafetyAssetStorageError('A szerver nem adott vissza aláírt R2 URL-t.');
+  }
+
+  const expiresIn =
+    typeof res.expires_in === 'number' && res.expires_in > 0
+      ? res.expires_in
+      : PARTNER_SIGNED_URL_EXPIRES_IN_SECONDS;
+
+  return {
+    signedUrl,
+    expiresIn,
+    expiresAt: Date.now() + expiresIn * 1000,
+  };
+}

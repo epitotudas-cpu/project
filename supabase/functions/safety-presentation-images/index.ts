@@ -751,9 +751,51 @@ Deno.serve(async (req: Request): Promise<Response> => {
         });
       }
 
+      if (mode === 'training_event') {
+        const eventId = String((body as { event_id?: unknown }).event_id || '').trim();
+        if (!UUID_REGEX.test(eventId)) {
+          return jsonResponse(corsHeaders, 400, {
+            success: false,
+            error: 'Oktatási eseményhez érvényes event_id szükséges.',
+          });
+        }
+
+        const { data: eventRows, error: eventErr } = await userClient.rpc(
+          'get_partner_training_event_presentation',
+          { p_event_id: eventId }
+        );
+
+        const eventRow = Array.isArray(eventRows) ? eventRows[0] : eventRows;
+        if (eventErr || !eventRow) {
+          return jsonResponse(corsHeaders, 403, {
+            success: false,
+            error: 'Az oktatási esemény prezentációja nem érhető el vagy nincs jogosultsága.',
+          });
+        }
+
+        if (!snapshotReferencesObjectKey(eventRow.presentation_snapshot, parsed.cleanKey)) {
+          return jsonResponse(corsHeaders, 403, {
+            success: false,
+            error: 'A kért kép nem szerepel az oktatási esemény prezentációs pillanatképében.',
+          });
+        }
+
+        const signedUrl = await createPresignedR2Url(
+          r2Config,
+          'GET',
+          parsed.cleanKey,
+          PARTNER_READ_URL_EXPIRES_SECONDS
+        );
+        return jsonResponse(corsHeaders, 200, {
+          success: true,
+          signed_url: signedUrl,
+          expires_in: PARTNER_READ_URL_EXPIRES_SECONDS,
+        });
+      }
+
       return jsonResponse(corsHeaders, 400, {
         success: false,
-        error: 'Érvénytelen olvasási mód (expert vagy partner).',
+        error: 'Érvénytelen olvasási mód (expert, partner vagy training_event).',
       });
     }
 

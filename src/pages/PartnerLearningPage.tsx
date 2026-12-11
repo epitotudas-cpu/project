@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw, ShieldCheck, Ban } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
 import {
   listActiveSafetyExpertsForPartner,
   listPartnerExpertCollaborations,
@@ -29,6 +29,16 @@ import EditCourseModal from '../components/EditCourseModal';
 import EditQuizModal from '../components/EditQuizModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import PartnerSharedPresentationsTab from '../components/PartnerSharedPresentationsTab';
+import SafetyPresentationPlayerModal, {
+  type TrainingEventPresentationPlayerSource,
+} from '../components/SafetyPresentationPlayerModal';
+import TrainingAttendeeQrModal from '../components/TrainingAttendeeQrModal';
+import {
+  getPartnerTrainingEventPresentation,
+  startPartnerTrainingEvent,
+  issueTrainingAttendeeCheckinToken,
+  type IssuedAttendeeCheckinToken,
+} from '../services/safetyTrainingCheckinService';
 import { useToast } from '../components/ToastProvider';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { useAdminTheme } from '../components/admin/adminTheme';
@@ -78,6 +88,7 @@ interface PartnerTrainingAttendee {
   full_name: string;
   job_title: string | null;
   attendance_status: PartnerAttendanceStatus;
+  verification_method?: 'manual' | 'qr_token' | null;
   created_at: string;
   updated_at: string;
 }
@@ -299,6 +310,14 @@ export default function PartnerLearningPage({
   const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
   const [eventDocuments, setEventDocuments] = useState<PartnerTrainingDocumentItem[]>([]);
   const [docActionId, setDocActionId] = useState<string | null>(null);
+  const [eventPlayerSource, setEventPlayerSource] = useState<TrainingEventPresentationPlayerSource | null>(null);
+  const [launchingEventPresentation, setLaunchingEventPresentation] = useState(false);
+  const [issuingQrAttendeeId, setIssuingQrAttendeeId] = useState<string | null>(null);
+  const [qrModalState, setQrModalState] = useState<{
+    attendeeName: string;
+    eventTitle: string;
+    issued: IssuedAttendeeCheckinToken;
+  } | null>(null);
   const trainingEventsReqIdRef = useRef(0);
   const attendeesReqIdRef = useRef(0);
 
@@ -573,7 +592,7 @@ export default function PartnerLearningPage({
           supabase
             .from('safety_training_attendees')
             .select(
-              'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, created_at, updated_at'
+              'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, created_at, updated_at'
             )
             .eq('event_id', ev.event_id)
             .order('created_at', { ascending: true }),
@@ -970,6 +989,57 @@ export default function PartnerLearningPage({
     }
   };
 
+  const handleLaunchPartnerEventPresentation = async (ev: PartnerAdminTrainingEvent) => {
+    if (launchingEventPresentation || ev.status === 'cancelled' || ev.status === 'draft') return;
+    setLaunchingEventPresentation(true);
+    try {
+      if (ev.status === 'scheduled') {
+        const started = await startPartnerTrainingEvent(ev.event_id);
+        setTrainingEvents((prev) =>
+          prev.map((item) =>
+            item.event_id === ev.event_id
+              ? { ...item, status: started.status, held_at: started.held_at }
+              : item
+          )
+        );
+        setSelectedTrainingEvent((prev) =>
+          prev && prev.event_id === ev.event_id
+            ? { ...prev, status: started.status, held_at: started.held_at }
+            : prev
+        );
+      }
+
+      const pres = await getPartnerTrainingEventPresentation(ev.event_id);
+      setEventPlayerSource({
+        eventId: pres.event_id,
+        versionSnapshot: pres.presentation_snapshot,
+      });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Nem sikerült elindítani az esemény prezentációját.'
+      );
+    } finally {
+      setLaunchingEventPresentation(false);
+    }
+  };
+
+  const handleIssuePartnerAttendeeQr = async (att: PartnerTrainingAttendee) => {
+    if (!selectedTrainingEvent || issuingQrAttendeeId) return;
+    setIssuingQrAttendeeId(att.id);
+    try {
+      const issued = await issueTrainingAttendeeCheckinToken(att.id);
+      setQrModalState({
+        attendeeName: att.full_name,
+        eventTitle: selectedTrainingEvent.title,
+        issued,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült kiadni a QR jelenléti kódot.');
+    } finally {
+      setIssuingQrAttendeeId(null);
+    }
+  };
+
   const renderPartnerTrainingEventsSection = () => {
     if (!isPartnerAdminUser || !currentPartnerId) return null;
     const isSelectedMutable = Boolean(
@@ -1044,11 +1114,33 @@ export default function PartnerLearningPage({
                           selectedTrainingEvent.status}
                       </p>
                     </div>
-                    {!isSelectedMutable && (
-                      <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-1 rounded-full">
-                        Írásvédett eseményállapot
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {selectedTrainingEvent.status !== 'cancelled' &&
+                        selectedTrainingEvent.status !== 'draft' && (
+                          <button
+                            type="button"
+                            disabled={launchingEventPresentation}
+                            onClick={() =>
+                              void handleLaunchPartnerEventPresentation(selectedTrainingEvent)
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#5ce1e6] hover:bg-[#49cdd2] text-slate-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <Play size={13} />
+                            {launchingEventPresentation
+                              ? 'Betöltés...'
+                              : selectedTrainingEvent.status === 'scheduled'
+                              ? 'Oktatás indítása és lejátszása'
+                              : selectedTrainingEvent.status === 'in_progress'
+                              ? 'Prezentáció lejátszása'
+                              : 'Prezentáció visszanézése'}
+                          </button>
+                        )}
+                      {!isSelectedMutable && (
+                        <span className="text-[11px] text-[#c4b5fd] bg-[#221933] border border-[#3b2c59] px-2.5 py-1 rounded-full">
+                          Írásvédett eseményállapot
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {isSelectedMutable && (
@@ -1269,6 +1361,19 @@ export default function PartnerLearningPage({
                                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#4165b4]/20 text-[#93c5fd] border border-[#4165b4]/40">
                                       {PARTNER_ATTENDEE_STATUS_LABELS[att.attendance_status]}
                                     </span>
+                                    {att.attendance_status === 'present' && att.verification_method && (
+                                      <span
+                                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                          att.verification_method === 'qr_token'
+                                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                            : 'bg-slate-800 text-slate-300 border-slate-700'
+                                        }`}
+                                      >
+                                        {att.verification_method === 'qr_token'
+                                          ? 'QR-igazolva'
+                                          : 'Kézi rögzítés'}
+                                      </span>
+                                    )}
                                     <span className="px-2 py-0.5 rounded-md text-[10px] bg-slate-800 text-slate-300 border border-slate-700">
                                       {att.user_id ? 'Regisztrált tag' : 'Külső'}
                                     </span>
@@ -1282,6 +1387,19 @@ export default function PartnerLearningPage({
 
                                 {isSelectedMutable && (
                                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    {selectedTrainingEvent?.status === 'in_progress' &&
+                                      att.attendance_status === 'invited' && (
+                                        <button
+                                          type="button"
+                                          disabled={issuingQrAttendeeId === att.id}
+                                          onClick={() => void handleIssuePartnerAttendeeQr(att)}
+                                          className="px-2 py-1 rounded-lg bg-[#5ce1e6]/15 hover:bg-[#5ce1e6]/25 text-[#5ce1e6] border border-[#5ce1e6]/40 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                          title="QR jelenléti kód kiadása"
+                                        >
+                                          <QrCode size={12} />
+                                          {issuingQrAttendeeId === att.id ? 'Generálás...' : 'QR kód'}
+                                        </button>
+                                      )}
                                     <select
                                       disabled={attendeeSaving}
                                       value={att.attendance_status}
@@ -2522,6 +2640,20 @@ export default function PartnerLearningPage({
           }
         }}
         onCancel={() => setConfirmState(null)}
+      />
+
+      <SafetyPresentationPlayerModal
+        open={Boolean(eventPlayerSource)}
+        trainingEvent={eventPlayerSource}
+        onClose={() => setEventPlayerSource(null)}
+      />
+
+      <TrainingAttendeeQrModal
+        open={Boolean(qrModalState)}
+        attendeeName={qrModalState?.attendeeName || ''}
+        eventTitle={qrModalState?.eventTitle || ''}
+        issued={qrModalState?.issued || null}
+        onClose={() => setQrModalState(null)}
       />
 
     </div>

@@ -34,8 +34,14 @@ import {
 import {
   getSafetyPresentationImageUrl,
   getPartnerSharedPresentationImageUrl,
+  getTrainingEventPresentationImageUrl,
   SafetyAssetBucketNotConfiguredError,
 } from '../services/safetyPresentationAssetsService';
+
+export interface TrainingEventPresentationPlayerSource {
+  eventId: string;
+  versionSnapshot: SafetyPresentationVersionSnapshot;
+}
 
 export interface PartnerSharedPresentationPlayerSource {
   shareId: string;
@@ -50,6 +56,7 @@ export interface SafetyPresentationPlayerModalProps {
   open: boolean;
   presentationId?: string | null;
   partnerShare?: PartnerSharedPresentationPlayerSource | null;
+  trainingEvent?: TrainingEventPresentationPlayerSource | null;
   onClose: () => void;
 }
 
@@ -151,11 +158,13 @@ export default function SafetyPresentationPlayerModal({
   open,
   presentationId = null,
   partnerShare = null,
+  trainingEvent = null,
   onClose,
 }: SafetyPresentationPlayerModalProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const inFlightPathsRef = useRef<Set<string>>(new Set());
   const isPartnerMode = Boolean(partnerShare);
+  const isTrainingEventMode = Boolean(trainingEvent);
 
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -230,6 +239,32 @@ export default function SafetyPresentationPlayerModal({
     setLoading(false);
   }, []);
 
+  const loadTrainingEventSnapshot = useCallback((source: TrainingEventPresentationPlayerSource) => {
+    setLoading(true);
+    setLoadError(null);
+    setPresentation(null);
+    setSlides([]);
+
+    const snapshot = source.versionSnapshot;
+    if (
+      !snapshot ||
+      typeof snapshot !== 'object' ||
+      !snapshot.presentation ||
+      typeof snapshot.presentation !== 'object' ||
+      !Array.isArray(snapshot.slides)
+    ) {
+      setLoadError('Az oktatási esemény prezentációs pillanatképe érvénytelen vagy hiányos.');
+      setLoading(false);
+      return;
+    }
+
+    const sortedSlides = [...snapshot.slides].sort((a, b) => a.position - b.position);
+    setPresentation(snapshot.presentation);
+    setSlides(sortedSlides);
+    setCurrentIndex(0);
+    setLoading(false);
+  }, []);
+
   const loadData = useCallback(async (targetId: string) => {
     setLoading(true);
     setLoadError(null);
@@ -268,16 +303,18 @@ export default function SafetyPresentationPlayerModal({
 
     if (partnerShare) {
       loadPartnerSnapshot(partnerShare);
+    } else if (trainingEvent) {
+      loadTrainingEventSnapshot(trainingEvent);
     } else if (presentationId) {
       void loadData(presentationId);
     }
-  }, [open, presentationId, partnerShare, loadData, loadPartnerSnapshot]);
+  }, [open, presentationId, partnerShare, trainingEvent, loadData, loadPartnerSnapshot, loadTrainingEventSnapshot]);
 
   useEffect(() => {
     inFlightPathsRef.current.clear();
     setSignedUrlCache({});
     setSignedUrlErrors({});
-  }, [partnerShare?.shareId]);
+  }, [partnerShare?.shareId, trainingEvent?.eventId]);
 
   useEffect(() => {
     const handleFsChange = () => {
@@ -332,6 +369,11 @@ export default function SafetyPresentationPlayerModal({
       inFlightPaths.add(path);
       const request = isPartnerMode
         ? getPartnerSharedPresentationImageUrl(path, partnerShare?.shareId, 'view').then((res) => ({
+            signedUrl: res.signedUrl,
+            expiresAt: res.expiresAt,
+          }))
+        : isTrainingEventMode
+        ? getTrainingEventPresentationImageUrl(path, trainingEvent?.eventId).then((res) => ({
             signedUrl: res.signedUrl,
             expiresAt: res.expiresAt,
           }))
@@ -411,6 +453,8 @@ export default function SafetyPresentationPlayerModal({
     loadError,
     isPartnerMode,
     partnerShare?.shareId,
+    isTrainingEventMode,
+    trainingEvent?.eventId,
     signedUrlCache,
     signedUrlErrors,
   ]);
@@ -915,6 +959,8 @@ export default function SafetyPresentationPlayerModal({
               onClick={() => {
                 if (partnerShare) {
                   loadPartnerSnapshot(partnerShare);
+                } else if (trainingEvent) {
+                  loadTrainingEventSnapshot(trainingEvent);
                 } else if (presentationId) {
                   void loadData(presentationId);
                 }

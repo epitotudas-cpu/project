@@ -1,0 +1,302 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const { mockRpc, mockGetUser, mockInvoke } = vi.hoisted(() => ({
+  mockRpc: vi.fn(),
+  mockGetUser: vi.fn(),
+  mockInvoke: vi.fn(),
+}));
+
+vi.mock('../lib/supabase', () => ({
+  supabase: {
+    rpc: mockRpc,
+    auth: {
+      getUser: mockGetUser,
+    },
+    functions: {
+      invoke: mockInvoke,
+    },
+  },
+}));
+
+import {
+  buildSafetyTrainingCheckinUrl,
+  getPartnerTrainingEventPresentation,
+  startPartnerTrainingEvent,
+  issueTrainingAttendeeCheckinToken,
+} from './safetyTrainingCheckinService';
+import {
+  getTrainingEventPresentationImageUrl,
+  SafetyAssetValidationError,
+} from './safetyPresentationAssetsService';
+import {
+  generateQrCodeMatrix,
+  generateQrCodeSvg,
+  generateQrCodeDataUrl,
+} from '../lib/qrCodeSvg';
+
+const EVENT_ID = '11111111-1111-4111-8111-111111111111';
+const ATTENDEE_ID = '22222222-2222-4222-8222-222222222222';
+const OWNER_ID = '33333333-3333-4333-8333-333333333333';
+const PRES_ID = '44444444-4444-4444-8444-444444444444';
+
+describe('safetyTrainingCheckinService & QR check-in contract', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('builds checkin URL with #token= fragment and never query param', () => {
+    const url = buildSafetyTrainingCheckinUrl('abcdef0123456789abcdef0123456789');
+    expect(url).toContain('/functions/v1/safety-training-checkin#token=abcdef0123456789abcdef0123456789');
+    expect(url).not.toContain('?token=');
+  });
+
+  it('generates deterministic local QR SVG and data URL for long checkin URLs', () => {
+    const url = buildSafetyTrainingCheckinUrl('a'.repeat(64));
+    const matrix1 = generateQrCodeMatrix(url);
+    const matrix2 = generateQrCodeMatrix(url);
+    expect(matrix1.size).toBeGreaterThanOrEqual(21);
+    expect(Array.from(matrix1.modules)).toEqual(Array.from(matrix2.modules));
+
+    const svg = generateQrCodeSvg(url);
+    expect(svg.startsWith('<svg ')).toBe(true);
+    expect(svg).toContain('viewBox=');
+    expect(svg).toContain('<path d=');
+
+    const dataUrl = generateQrCodeDataUrl(url);
+    expect(dataUrl.startsWith('data:image/svg+xml;utf8,')).toBe(true);
+  });
+
+  it('calls get_partner_training_event_presentation RPC and returns snapshot row', async () => {
+    const mockRow = {
+      event_id: EVENT_ID,
+      partner_id: '55555555-5555-4555-8555-555555555555',
+      title: 'Tűzvédelmi oktatás',
+      status: 'in_progress',
+      held_at: '2026-12-11T08:00:00Z',
+      presentation_id: PRES_ID,
+      presentation_version_id: '66666666-6666-4666-8666-666666666666',
+      presentation_version: 2,
+      presentation_snapshot: {
+        presentation: { id: PRES_ID, title: 'Tűzvédelem' },
+        slides: [],
+      },
+    };
+    mockRpc.mockResolvedValueOnce({ data: [mockRow], error: null });
+
+    const res = await getPartnerTrainingEventPresentation(EVENT_ID);
+    expect(mockRpc).toHaveBeenCalledWith('get_partner_training_event_presentation', {
+      p_event_id: EVENT_ID,
+    });
+    expect(res.event_id).toBe(EVENT_ID);
+    expect(res.presentation_snapshot.presentation.title).toBe('Tűzvédelem');
+  });
+
+  it('calls start_partner_training_event RPC and throws on error', async () => {
+    mockRpc.mockResolvedValueOnce({
+      data: [{ event_id: EVENT_ID, status: 'in_progress', held_at: '2026-12-11T08:00:00Z' }],
+      error: null,
+    });
+
+    const started = await startPartnerTrainingEvent(EVENT_ID);
+    expect(mockRpc).toHaveBeenCalledWith('start_partner_training_event', {
+      p_event_id: EVENT_ID,
+    });
+    expect(started.status).toBe('in_progress');
+
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'Nincs jogosultsága az oktatási esemény elindításához.' },
+    });
+    await expect(startPartnerTrainingEvent(EVENT_ID)).rejects.toThrow(
+      'Nincs jogosultsága az oktatási esemény elindításához.'
+    );
+  });
+
+  it('issues attendee QR token and builds fragment URL', async () => {
+    const rawToken = 'f'.repeat(64);
+    mockRpc.mockResolvedValueOnce({
+      data: [
+        {
+          attendee_id: ATTENDEE_ID,
+          event_id: EVENT_ID,
+          raw_token: rawToken,
+          expires_at: '2026-12-11T12:00:00Z',
+        },
+      ],
+      error: null,
+    });
+
+    const issued = await issueTrainingAttendeeCheckinToken(ATTENDEE_ID);
+    expect(mockRpc).toHaveBeenCalledWith('issue_training_attendee_checkin_token', {
+      p_attendee_id: ATTENDEE_ID,
+    });
+    expect(issued.raw_token).toBe(rawToken);
+    expect(issued.checkin_url).toContain(`#token=${rawToken}`);
+  });
+
+  it('requests training_event signed R2 URL and rejects invalid eventId', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: OWNER_ID } }, error: null });
+    await expect(
+      getTrainingEventPresentationImageUrl(`${OWNER_ID}/${PRES_ID}/slide.png`, 'bad-id')
+    ).rejects.toBeInstanceOf(SafetyAssetValidationError);
+
+    mockInvoke.mockResolvedValueOnce({
+      data: { success: true, signed_url: 'https://r2.example/signed.png', expires_in: 60 },
+      error: null,
+    });
+
+    const signed = await getTrainingEventPresentationImageUrl(
+      `${OWNER_ID}/${PRES_ID}/slide.png`,
+      EVENT_ID
+    );
+    expect(mockInvoke).toHaveBeenCalledWith('safety-presentation-images', {
+      body: {
+        action: 'create-read-url',
+        mode: 'training_event',
+        object_key: `${OWNER_ID}/${PRES_ID}/slide.png`,
+        event_id: EVENT_ID,
+      },
+    });
+    expect(signed.signedUrl).toBe('https://r2.example/signed.png');
+  });
+
+  it('verifies SQL migration static security & locking invariants', () => {
+    const sqlPath = resolve(
+      process.cwd(),
+      'supabase/migrations/20261211051500_phase6_partner_presentation_and_checkin.sql'
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    // Preserves all existing op_types + adds event_start and qr_checkin
+    for (const op of [
+      "'close'::text",
+      "'correct'::text",
+      "'upload'::text",
+      "'doc_delete'::text",
+      "'assignment_write'::text",
+      "'event_start'::text",
+      "'qr_checkin'::text",
+      "'token_issue'::text",
+    ]) {
+      expect(sql).toContain(op);
+    }
+
+    // QR redemption sets recorded_by := NULL and never uses auth.uid() or user_id as recorded_by
+    expect(sql).toContain('NEW.recorded_by := NULL;');
+    expect(sql).toContain("NEW.verification_method := 'qr_token';");
+
+    // Manual status change clears all 5 token fields including checkin_token_used_at
+    expect(sql).toContain('NEW.checkin_token_hash := NULL;');
+    expect(sql).toContain('NEW.checkin_token_issued_by := NULL;');
+    expect(sql).toContain('NEW.checkin_token_issued_at := NULL;');
+    expect(sql).toContain('NEW.checkin_token_expires_at := NULL;');
+    expect(sql).toContain('NEW.checkin_token_used_at := NULL;');
+
+    // Direct UPDATE without status change preserves OLD token fields
+    expect(sql).toContain('NEW.checkin_token_hash := OLD.checkin_token_hash;');
+    expect(sql).toContain('NEW.checkin_token_issued_by := OLD.checkin_token_issued_by;');
+    expect(sql).toContain('NEW.checkin_token_issued_at := OLD.checkin_token_issued_at;');
+    expect(sql).toContain('NEW.checkin_token_expires_at := OLD.checkin_token_expires_at;');
+    expect(sql).toContain('NEW.checkin_token_used_at := OLD.checkin_token_used_at;');
+
+    // Audit includes old_checkin_token_issued_at and old_checkin_token_expires_at
+    expect(sql).toContain("'old_checkin_token_issued_at', OLD.checkin_token_issued_at");
+    expect(sql).toContain("'old_checkin_token_expires_at', OLD.checkin_token_expires_at");
+
+    // authenticated-only RPCs explicitly revoke service_role
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.get_partner_training_event_presentation(uuid) FROM PUBLIC, anon, service_role;'
+    );
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.start_partner_training_event(uuid) FROM PUBLIC, anon, service_role;'
+    );
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.issue_training_attendee_checkin_token(uuid) FROM PUBLIC, anon, service_role;'
+    );
+
+    // service_role-only privileges for preview & verify RPCs
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.preview_training_attendee_checkin_token(text) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(sql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.preview_training_attendee_checkin_token(text) TO service_role;'
+    );
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.verify_training_attendee_checkin_token(text) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(sql).toContain(
+      'GRANT EXECUTE ON FUNCTION public.verify_training_attendee_checkin_token(text) TO service_role;'
+    );
+
+    // Unified lock order matching direct UPDATE + guard trigger:
+    // safety_training_attendees FOR UPDATE before safety_training_events FOR UPDATE
+    const issueIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.issue_training_attendee_checkin_token');
+    const previewIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.preview_training_attendee_checkin_token');
+    const verifyIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.verify_training_attendee_checkin_token');
+    const correctIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.correct_closed_training_attendee');
+    const issueBody = sql.slice(issueIdx, previewIdx);
+    const verifyBody = sql.slice(verifyIdx, correctIdx);
+    const correctBody = sql.slice(correctIdx);
+
+    expect(issueBody.indexOf('FROM public.safety_training_attendees a')).toBeLessThan(
+      issueBody.indexOf('FROM public.safety_training_events e')
+    );
+    expect(verifyBody.indexOf('FROM public.safety_training_attendees a')).toBeLessThan(
+      verifyBody.indexOf('FROM public.safety_training_events e')
+    );
+    expect(correctBody.indexOf('FROM public.safety_training_attendees')).toBeLessThan(
+      correctBody.indexOf('FROM public.safety_training_events')
+    );
+
+    // Cleanup of all 3 new safety_training_internal_ops records after UPDATE
+    expect(sql).toContain(
+      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'event_start';"
+    );
+    expect(sql).toContain(
+      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'token_issue';"
+    );
+    expect(sql).toContain(
+      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'qr_checkin';"
+    );
+    expect(sql).toContain(
+      'REVOKE ALL ON FUNCTION public.correct_closed_training_attendee(uuid, uuid, text, text, text, text) FROM PUBLIC, anon, service_role;'
+    );
+
+    // correct_closed_training_attendee explicit audit preserves QR provenance fields (no raw token/hash)
+    for (const field of [
+      "'old_verification_method', v_old.verification_method",
+      "'new_verification_method', v_new.verification_method",
+      "'old_recorded_by', v_old.recorded_by",
+      "'new_recorded_by', v_new.recorded_by",
+      "'old_recorded_at', v_old.recorded_at",
+      "'new_recorded_at', v_new.recorded_at",
+      "'old_checkin_token_issued_by', v_old.checkin_token_issued_by",
+      "'old_checkin_token_issued_at', v_old.checkin_token_issued_at",
+      "'old_checkin_token_expires_at', v_old.checkin_token_expires_at",
+      "'old_checkin_token_used_at', v_old.checkin_token_used_at",
+    ]) {
+      expect(correctBody).toContain(field);
+    }
+    expect(correctBody).not.toContain('checkin_token_hash');
+  });
+
+  it('verifies safety-training-checkin Edge Function security headers and fragment handling', () => {
+    const fnPath = resolve(
+      process.cwd(),
+      'supabase/functions/safety-training-checkin/index.ts'
+    );
+    const fnCode = readFileSync(fnPath, 'utf8');
+
+    expect(fnCode).toContain('no-store');
+    expect(fnCode).toContain('no-referrer');
+    expect(fnCode).toContain('window.location.hash');
+    expect(fnCode).toContain('window.history.replaceState');
+    expect(fnCode).toContain("action === 'preview'");
+    expect(fnCode).toContain("action === 'confirm'");
+    expect(fnCode).toContain("adminClient.rpc('preview_training_attendee_checkin_token'");
+    expect(fnCode).toContain("adminClient.rpc('verify_training_attendee_checkin_token'");
+    expect(fnCode).not.toContain('full_name');
+  });
+});
