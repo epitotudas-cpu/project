@@ -457,16 +457,16 @@ BEGIN
   VALUES (v_txid, v_event.id, 'event_start')
   ON CONFLICT DO NOTHING;
 
-  UPDATE public.safety_training_events
+  UPDATE public.safety_training_events AS ste
   SET status = 'in_progress',
-      held_at = COALESCE(v_event.held_at, clock_timestamp()),
+      held_at = COALESCE(ste.held_at, clock_timestamp()),
       updated_at = clock_timestamp()
-  WHERE id = v_event.id
-  RETURNING safety_training_events.status, safety_training_events.held_at
+  WHERE ste.id = v_event.id
+  RETURNING ste.status, ste.held_at
     INTO v_new_status, v_new_held_at;
 
-  DELETE FROM public.safety_training_internal_ops
-  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'event_start';
+  DELETE FROM public.safety_training_internal_ops AS ops
+  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'event_start';
 
   INSERT INTO public.audit_logs (actor_email, action, target_module, details)
   VALUES (
@@ -570,17 +570,17 @@ BEGIN
   VALUES (v_txid, v_event.id, 'token_issue')
   ON CONFLICT DO NOTHING;
 
-  UPDATE public.safety_training_attendees
+  UPDATE public.safety_training_attendees AS sta
   SET checkin_token_hash = v_token_hash,
       checkin_token_issued_by = v_uid,
       checkin_token_issued_at = clock_timestamp(),
       checkin_token_expires_at = v_expires_at,
       checkin_token_used_at = NULL,
       updated_at = clock_timestamp()
-  WHERE id = v_attendee.id;
+  WHERE sta.id = v_attendee.id;
 
-  DELETE FROM public.safety_training_internal_ops
-  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'token_issue';
+  DELETE FROM public.safety_training_internal_ops AS ops
+  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'token_issue';
 
   INSERT INTO public.audit_logs (actor_email, action, target_module, details)
   VALUES (
@@ -780,18 +780,18 @@ BEGIN
   VALUES (v_txid, v_event.id, 'qr_checkin')
   ON CONFLICT DO NOTHING;
 
-  UPDATE public.safety_training_attendees
+  UPDATE public.safety_training_attendees AS sta
   SET attendance_status = 'present',
       verification_method = 'qr_token',
       checkin_token_used_at = clock_timestamp(),
       recorded_by = NULL,
       recorded_at = clock_timestamp(),
       updated_at = clock_timestamp()
-  WHERE id = v_attendee.id
-  RETURNING recorded_at INTO v_verified_at;
+  WHERE sta.id = v_attendee.id
+  RETURNING sta.recorded_at INTO v_verified_at;
 
-  DELETE FROM public.safety_training_internal_ops
-  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'qr_checkin';
+  DELETE FROM public.safety_training_internal_ops AS ops
+  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'qr_checkin';
 
   RETURN QUERY SELECT true, v_event.id, v_event.title, v_partner_name, v_verified_at, NULL::text;
 END;

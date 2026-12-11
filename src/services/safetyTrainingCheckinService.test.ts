@@ -250,15 +250,15 @@ describe('safetyTrainingCheckinService & QR check-in contract', () => {
       correctBody.indexOf('FROM public.safety_training_events')
     );
 
-    // Cleanup of all 3 new safety_training_internal_ops records after UPDATE
+    // Cleanup of all 3 new safety_training_internal_ops records after UPDATE (aliased to avoid OUT param ambiguity)
     expect(sql).toContain(
-      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'event_start';"
+      "DELETE FROM public.safety_training_internal_ops AS ops\n  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'event_start';"
     );
     expect(sql).toContain(
-      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'token_issue';"
+      "DELETE FROM public.safety_training_internal_ops AS ops\n  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'token_issue';"
     );
     expect(sql).toContain(
-      "DELETE FROM public.safety_training_internal_ops\n  WHERE txid = v_txid AND event_id = v_event.id AND op_type = 'qr_checkin';"
+      "DELETE FROM public.safety_training_internal_ops AS ops\n  WHERE ops.txid = v_txid AND ops.event_id = v_event.id AND ops.op_type = 'qr_checkin';"
     );
     expect(sql).toContain(
       'REVOKE ALL ON FUNCTION public.correct_closed_training_attendee(uuid, uuid, text, text, text, text) FROM PUBLIC, anon, service_role;'
@@ -281,8 +281,8 @@ describe('safetyTrainingCheckinService & QR check-in contract', () => {
     }
     expect(correctBody).not.toContain('checkin_token_hash');
 
-    // start_partner_training_event must qualify held_at to avoid PL/pgSQL OUT param ambiguity (42702)
-    expect(sql).toContain('held_at = COALESCE(v_event.held_at, clock_timestamp())');
+    // start_partner_training_event must qualify held_at and event_id to avoid PL/pgSQL OUT param ambiguity (42702)
+    expect(sql).toContain('held_at = COALESCE(ste.held_at, clock_timestamp())');
     expect(sql).not.toContain('COALESCE(held_at,');
   });
 
