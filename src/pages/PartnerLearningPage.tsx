@@ -596,10 +596,9 @@ export default function PartnerLearningPage({
             )
             .eq('event_id', ev.event_id)
             .order('created_at', { ascending: true }),
-          supabase
-            .from('partner_users')
-            .select('user_id, member_role, profiles!partner_users_user_id_fkey(id, full_name)')
-            .eq('partner_id', currentPartnerId),
+          (supabase as any).rpc('list_partner_team_members', {
+            p_partner_id: currentPartnerId,
+          }),
           supabase
             .from('safety_training_documents')
             .select(
@@ -619,16 +618,16 @@ export default function PartnerLearningPage({
 
         if (!membersRes.error && Array.isArray(membersRes.data)) {
           const mapped: PartnerMemberOption[] = (
-            membersRes.data as unknown as Array<{
+            membersRes.data as Array<{
               user_id: string;
-              profiles: { id: string; full_name?: string | null } | null;
+              full_name?: string | null;
             }>
           ).map((m) => {
             const ownName = m.user_id === profile?.id ? profile.full_name?.trim() : '';
-            const profName = m.profiles?.full_name?.trim() || ownName || '';
+            const memberName = m.full_name?.trim() || ownName || '';
             return {
               userId: m.user_id,
-              fullName: profName || `Tag (${m.user_id.slice(0, 8)})`,
+              fullName: memberName || `Tag (${m.user_id.slice(0, 8)})`,
             };
           });
           setPartnerMembers(mapped);
