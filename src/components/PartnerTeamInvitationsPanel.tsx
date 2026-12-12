@@ -141,7 +141,7 @@ export default function PartnerTeamInvitationsPanel({
     } finally {
       setLoading(false);
     }
-  }, [partnerId]);
+  }, [partnerId, canManageInvitations]);
 
   useEffect(() => {
     void loadTeamAndInvitations();
