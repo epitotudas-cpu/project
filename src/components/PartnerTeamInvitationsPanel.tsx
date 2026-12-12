@@ -32,8 +32,9 @@ interface PartnerTeamMemberRow {
   user_id: string;
   member_role: string;
   created_at: string;
+  full_name: string | null;
+  email: string | null;
   profiles?: {
-    id: string;
     full_name: string | null;
     email: string | null;
   } | null;
@@ -106,11 +107,13 @@ export default function PartnerTeamInvitationsPanel({
     setLoadError(null);
     try {
       const [membersRes, invList] = await Promise.all([
-        supabase
-          .from('partner_users')
-          .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(id, full_name, email)')
-          .eq('partner_id', partnerId)
-          .order('created_at', { ascending: true }),
+        canManageInvitations
+          ? (supabase as any).rpc('list_partner_team_members', { p_partner_id: partnerId })
+          : supabase
+              .from('partner_users')
+              .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(full_name, email)')
+              .eq('partner_id', partnerId)
+              .order('created_at', { ascending: true }),
         listInvitations(partnerId),
       ]);
 
@@ -118,7 +121,16 @@ export default function PartnerTeamInvitationsPanel({
         throw new Error(membersRes.error.message || 'Nem sikerült betölteni a csapattagokat.');
       }
 
-      setMembers((membersRes.data ?? []) as unknown as PartnerTeamMemberRow[]);
+      setMembers(
+        (membersRes.data ?? []).map((member) => {
+          const row = member as PartnerTeamMemberRow;
+          return {
+            ...row,
+            full_name: row.full_name ?? row.profiles?.full_name ?? null,
+            email: row.email ?? row.profiles?.email ?? null,
+          };
+        })
+      );
       setInvitations(invList);
     } catch (err) {
       const msg =
@@ -129,7 +141,7 @@ export default function PartnerTeamInvitationsPanel({
     } finally {
       setLoading(false);
     }
-  }, [partnerId]);
+  }, [partnerId, canManageInvitations]);
 
   useEffect(() => {
     void loadTeamAndInvitations();
@@ -422,10 +434,10 @@ export default function PartnerTeamInvitationsPanel({
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-bold text-white truncate">
-                      {m.profiles?.full_name || m.profiles?.email || m.user_id}
+                      {m.full_name || m.email || 'Név nincs megadva'}
                     </div>
-                    {m.profiles?.email && (
-                      <div className="text-[11px] text-slate-400 truncate">{m.profiles.email}</div>
+                    {m.email && (
+                      <div className="text-[11px] text-slate-400 truncate">{m.email}</div>
                     )}
                   </div>
                   <span className="px-2.5 py-1 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-300 text-[11px] font-bold shrink-0">
