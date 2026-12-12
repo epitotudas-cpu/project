@@ -301,6 +301,65 @@ describe('safetyTrainingCheckinService & QR check-in contract', () => {
     expect(fnCode).toContain("action === 'confirm'");
     expect(fnCode).toContain("adminClient.rpc('preview_training_attendee_checkin_token'");
     expect(fnCode).toContain("adminClient.rpc('verify_training_attendee_checkin_token'");
-    expect(fnCode).not.toContain('full_name');
+    expect(fnCode).toContain('userClient.auth.getUser()');
+    expect(fnCode).toContain('p_caller_user_id: verifiedCallerUserId');
+    expect(fnCode).toContain('requires_auth');
+    expect(fnCode).toContain('attendee_full_name: row.ok ? (row.attendee_full_name ?? null) : null');
+    expect(fnCode).not.toContain('body.user_id');
+    expect(fnCode).not.toContain('localStorage');
+    expect(fnCode).not.toContain('sessionStorage');
+    // Account switch & success cleanup clear token/credentials from memory
+    expect(fnCode).toContain('switchAccountBtn');
+    expect(fnCode).toContain("accessToken = ''");
+    expect(fnCode).toContain("loginPasswordInput.value = ''");
+    expect(fnCode).toContain('verifiedCallerUserId\n        ? 403\n        : 401');
+  });
+
+  it('verifies registered attendee QR auth SQL migration invariants', () => {
+    const sqlPath = resolve(
+      process.cwd(),
+      'supabase/migrations/20261212124500_phase6_registered_attendee_qr_auth.sql'
+    );
+    const sql = readFileSync(sqlPath, 'utf8');
+
+    // Trigger enforces registered recorded_by = OLD.user_id, external recorded_by = NULL, and user_id immutability
+    expect(sql).toContain('OR NEW.user_id IS DISTINCT FROM OLD.user_id');
+    expect(sql).toContain('NEW.user_id := OLD.user_id;');
+    expect(sql).toContain('IF OLD.user_id IS NOT NULL THEN');
+    expect(sql).toContain('IF NEW.recorded_by IS DISTINCT FROM OLD.user_id THEN');
+    expect(sql).toContain('NEW.recorded_by := NULL;');
+
+    // Old 1-arg RPC signatures dropped before creating updated signatures
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.preview_training_attendee_checkin_token(text);');
+    expect(sql).toContain('DROP FUNCTION IF EXISTS public.verify_training_attendee_checkin_token(text);');
+
+    // Preview returns requires_auth without attendee full_name
+    const previewIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.preview_training_attendee_checkin_token');
+    const verifyIdx = sql.indexOf('CREATE OR REPLACE FUNCTION public.verify_training_attendee_checkin_token');
+    const previewBody = sql.slice(previewIdx, verifyIdx);
+    const verifyBody = sql.slice(verifyIdx);
+
+    expect(previewBody).toContain('requires_auth boolean');
+    expect(previewBody).not.toContain('full_name');
+
+    // Verify checks p_caller_user_id = v_attendee.user_id under FOR UPDATE and returns full_name only on success
+    expect(verifyBody).toContain('p_caller_user_id uuid DEFAULT NULL');
+    expect(verifyBody).toContain('IF p_caller_user_id IS NULL THEN');
+    expect(verifyBody).toContain('IF p_caller_user_id IS DISTINCT FROM v_attendee.user_id THEN');
+    // Failed auth returns BEFORE INSERT INTO safety_training_internal_ops / UPDATE (preserves single-use token)
+    expect(verifyBody.indexOf('IF p_caller_user_id IS DISTINCT FROM v_attendee.user_id THEN')).toBeLessThan(
+      verifyBody.indexOf('INSERT INTO public.safety_training_internal_ops')
+    );
+    // Single-use check preserved
+    expect(verifyBody).toContain('IF v_attendee.checkin_token_used_at IS NOT NULL THEN');
+    // External attendee (user_id IS NULL) skips user_id check and sets recorded_by = NULL
+    expect(verifyBody).toContain('recorded_by = CASE WHEN v_attendee.user_id IS NOT NULL THEN p_caller_user_id ELSE NULL END');
+    expect(verifyBody).toContain('v_attendee.full_name');
+    expect(verifyBody).toContain(
+      'REVOKE ALL ON FUNCTION public.verify_training_attendee_checkin_token(text, uuid) FROM PUBLIC, anon, authenticated;'
+    );
+    expect(verifyBody).toContain(
+      'GRANT EXECUTE ON FUNCTION public.verify_training_attendee_checkin_token(text, uuid) TO service_role;'
+    );
   });
 });

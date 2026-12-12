@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase';
-import type { PartnerSharedPresentationView } from './safetyPartnerPresentationsService';
+import type { SafetyPresentationVersionSnapshot } from './safetyPresentationsService';
 
 const DEFAULT_SUPABASE_URL = 'https://olmavxcmkvvcebgqxohe.supabase.co';
 
@@ -12,7 +12,7 @@ export interface TrainingEventPresentationResult {
   presentation_id: string;
   presentation_version_id: string;
   presentation_version: number;
-  presentation_snapshot: PartnerSharedPresentationView;
+  presentation_snapshot: SafetyPresentationVersionSnapshot;
 }
 
 export interface StartPartnerTrainingEventResult {
