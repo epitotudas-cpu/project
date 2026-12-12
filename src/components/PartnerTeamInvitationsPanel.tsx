@@ -108,7 +108,7 @@ export default function PartnerTeamInvitationsPanel({
     try {
       const [membersRes, invList] = await Promise.all([
         canManageInvitations
-          ? supabase.rpc('list_partner_team_members', { p_partner_id: partnerId })
+          ? (supabase as any).rpc('list_partner_team_members', { p_partner_id: partnerId })
           : supabase
               .from('partner_users')
               .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(full_name, email)')
