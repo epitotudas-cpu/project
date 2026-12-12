@@ -34,6 +34,10 @@ interface PartnerTeamMemberRow {
   created_at: string;
   full_name: string | null;
   email: string | null;
+  profiles?: {
+    full_name: string | null;
+    email: string | null;
+  } | null;
 }
 
 interface PartnerTeamInvitationsPanelProps {
@@ -107,7 +111,7 @@ export default function PartnerTeamInvitationsPanel({
           ? supabase.rpc('list_partner_team_members', { p_partner_id: partnerId })
           : supabase
               .from('partner_users')
-              .select('partner_id, user_id, member_role, created_at')
+              .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(full_name, email)')
               .eq('partner_id', partnerId)
               .order('created_at', { ascending: true }),
         listInvitations(partnerId),
@@ -117,7 +121,16 @@ export default function PartnerTeamInvitationsPanel({
         throw new Error(membersRes.error.message || 'Nem sikerült betölteni a csapattagokat.');
       }
 
-      setMembers((membersRes.data ?? []) as PartnerTeamMemberRow[]);
+      setMembers(
+        (membersRes.data ?? []).map((member) => {
+          const row = member as PartnerTeamMemberRow;
+          return {
+            ...row,
+            full_name: row.full_name ?? row.profiles?.full_name ?? null,
+            email: row.email ?? row.profiles?.email ?? null,
+          };
+        })
+      );
       setInvitations(invList);
     } catch (err) {
       const msg =
