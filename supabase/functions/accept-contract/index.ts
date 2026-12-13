@@ -142,7 +142,14 @@ Deno.serve(async (req: Request) => {
     const isAdmin = callerProfile?.role === 'admin';
     let isAuthorizedPartnerSigner = false;
     if (!isAdmin) {
-      if (callerEmail && acceptedEmail !== callerEmail) {
+      if (!callerEmail) {
+        return new Response(
+          JSON.stringify({ error: 'A szerződés elfogadásához a bejelentkezett fiókhoz tartozó e-mail-cím szükséges.' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (acceptedEmail !== callerEmail) {
         return new Response(
           JSON.stringify({ error: 'Az elfogadó e-mail-címének meg kell egyeznie a bejelentkezett fiók e-mail-címével.' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
