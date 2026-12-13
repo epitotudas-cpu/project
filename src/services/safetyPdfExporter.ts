@@ -979,8 +979,9 @@ export async function generateTrainingAttendanceSheetPdf(
           doc.setFontSize(7.5);
           doc.setTextColor(100, 116, 139);
           doc.text(`Nem ír alá (${statusLabel})`, signX, y + 16);
+        } else {
+          doc.text(formatPdfRecordedAt(att.recordedAt), signX, y + 16);
         }
-        // Present external attendees leave the signature box blank for optional handwritten signature.
       } else {
         let cx = MARGIN + paperColW.num;
         doc.line(cx, y, cx, y + rowH);
