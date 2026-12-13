@@ -915,12 +915,24 @@ export async function listSchoolInstructors(
   return Object.values(instructorMap);
 }
 
+const STUDENT_INVITATION_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const STUDENT_INVITATION_CODE_RANDOM_LENGTH = 10;
+
 function generateClassCode(tradeId: string): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let rand = '';
-  for (let i = 0; i < 4; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi?.getRandomValues) {
+    throw new Error('A biztonságos meghívókód-generáláshoz kriptográfiai véletlengenerátor szükséges.');
   }
+
+  // The alphabet contains exactly 32 symbols, so byte % alphabet.length is unbiased.
+  const randomBytes = cryptoApi.getRandomValues(
+    new Uint8Array(STUDENT_INVITATION_CODE_RANDOM_LENGTH)
+  );
+  const rand = Array.from(
+    randomBytes,
+    (byte) => STUDENT_INVITATION_CODE_CHARS.charAt(byte % STUDENT_INVITATION_CODE_CHARS.length)
+  ).join('');
+
   const tradePrefix = tradeId.toUpperCase().substring(0, 4);
   return `ET-${tradePrefix}-${rand}`;
 }
@@ -944,7 +956,18 @@ export async function generateStudentInvitationCode(payload: {
     throw new Error('Nincs bejelentkezett felhasználói munkamenet.');
   }
 
-  const generatedCode = payload.code?.trim().toUpperCase() || generateClassCode(payload.tradeId);
+  const customCode = payload.code?.trim().toUpperCase();
+  if (customCode) {
+    const randomPart = customCode.slice(customCode.lastIndexOf('-') + 1);
+    if (
+      randomPart.length < STUDENT_INVITATION_CODE_RANDOM_LENGTH ||
+      Array.from(randomPart).some((char) => !STUDENT_INVITATION_CODE_CHARS.includes(char))
+    ) {
+      throw new Error('Az egyedi meghívókód véletlen része legalább 10 engedélyezett karakterből álljon.');
+    }
+  }
+
+  const generatedCode = customCode || generateClassCode(payload.tradeId);
 
   const { data, error } = await supabase
     .from('student_invitation_codes')
