@@ -71,7 +71,6 @@ export async function createInvitation(payload: CreateInvitationPayload): Promis
     }
   }
 
-  const code = generateRandomCode();
   const expiresInDays = payload.expiresInDays || 14;
   const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
 
@@ -98,6 +97,7 @@ export async function createInvitation(payload: CreateInvitationPayload): Promis
     createdInv = rpcData as PartnerInvitation;
   } else {
     // 2. Direct insert fallback
+    const code = generateRandomCode();
     const { data, error } = await supabase
       .from('partner_invitations')
       .insert({
