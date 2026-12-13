@@ -15,6 +15,7 @@ import {
   Save,
   Eye,
   ShieldCheck,
+  UserCheck,
   ChevronDown,
   ChevronUp,
   Briefcase,
@@ -65,8 +66,9 @@ import SafetyRolesTab from './SafetyRolesTab';
 import SafetyPackagesTab from './SafetyPackagesTab';
 import SafetyPresentationsTab from './SafetyPresentationsTab';
 import SafetyTrainingEventsTab from './SafetyTrainingEventsTab';
+import SafetyTrainingReportsView from './SafetyTrainingReportsView';
 
-type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'events' | 'collaborations' | 'clone' | 'history';
+type StudioTab = 'rules' | 'roles' | 'packages' | 'presentations' | 'events' | 'reports' | 'collaborations' | 'clone' | 'history';
 type StatusFilter = 'all' | SafetyRuleStatus;
 
 const CARD_TYPE_OPTIONS = [
@@ -747,6 +749,20 @@ export default function SafetyStudioPanel({ verifiedExpertAccess }: SafetyStudio
           <Calendar size={14} /> Oktatási események
         </button>
 
+        {isExpertAllowed && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${
+              activeTab === 'reports'
+                ? 'bg-[#4165b4] text-white shadow-md'
+                : 'bg-[#141414] text-gray-400 hover:text-white border border-[#262626]'
+            }`}
+          >
+            <UserCheck size={14} /> Jelenléti kimutatások
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => setActiveTab('collaborations')}
@@ -975,6 +991,11 @@ export default function SafetyStudioPanel({ verifiedExpertAccess }: SafetyStudio
 
       {/* TAB: TRAINING EVENTS */}
       {activeTab === 'events' && <SafetyTrainingEventsTab />}
+
+      {/* TAB: ATTENDANCE REPORTS */}
+      {activeTab === 'reports' && isExpertAllowed && (
+        <SafetyTrainingReportsView scope="expert" />
+      )}
 
       {/* TAB: MUTUAL PARTNER COLLABORATIONS */}
       {activeTab === 'collaborations' && (

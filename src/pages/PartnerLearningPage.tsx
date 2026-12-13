@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, Upload, Camera, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, UserCheck, Trash2, Check, X, FileText, Download, Upload, Camera, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
 import {
   listActiveSafetyExpertsForPartner,
   listPartnerExpertCollaborations,
@@ -40,6 +40,7 @@ import SafetyPresentationPlayerModal, {
   type TrainingEventPresentationPlayerSource,
 } from '../components/SafetyPresentationPlayerModal';
 import TrainingAttendeeQrModal from '../components/TrainingAttendeeQrModal';
+import SafetyTrainingReportsView from '../components/SafetyTrainingReportsView';
 import {
   getPartnerTrainingEventPresentation,
   startPartnerTrainingEvent,
@@ -260,6 +261,7 @@ type PartnerLearningTab =
   | 'quizzes'
   | 'presentations'
   | 'training_events'
+  | 'attendance_reports'
   | 'my_trainings'
   | 'safety_experts';
 const VALID_PARTNER_LEARNING_TABS = new Set<PartnerLearningTab>([
@@ -267,6 +269,7 @@ const VALID_PARTNER_LEARNING_TABS = new Set<PartnerLearningTab>([
   'quizzes',
   'presentations',
   'training_events',
+  'attendance_reports',
   'my_trainings',
   'safety_experts',
 ]);
@@ -500,6 +503,12 @@ export default function PartnerLearningPage({
       }
     }
   }, [activeTab, isActualPartnerAdmin, currentPartnerId, loadPartnerSafetyCollaborations]);
+
+  useEffect(() => {
+    if (activeTab === 'attendance_reports' && (!isActualPartnerAdmin || !currentPartnerId)) {
+      setActiveTab('courses');
+    }
+  }, [activeTab, isActualPartnerAdmin, currentPartnerId]);
 
   const handleRequestExpertCollab = async (expertUserId: string) => {
     if (!currentPartnerId || !isActualPartnerAdmin || partnerCollabActionKey !== null) return;
@@ -2652,6 +2661,20 @@ export default function PartnerLearningPage({
             {isActualPartnerAdmin && currentPartnerId && (
               <button
                 type="button"
+                onClick={() => setActiveTab('attendance_reports')}
+                style={
+                  activeTab === 'attendance_reports'
+                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
+                    : { backgroundColor: inputBg, borderColor: cardBorder, color: textColor }
+                }
+                className={`${activeTab === 'attendance_reports' ? 'et-admin-btn-primary' : 'et-admin-btn-secondary border'} et-focus-ring px-4 py-2 text-xs`}
+              >
+                <UserCheck size={14} /> Jelenléti kimutatások
+              </button>
+            )}
+            {isActualPartnerAdmin && currentPartnerId && (
+              <button
+                type="button"
                 onClick={() => setActiveTab('safety_experts')}
                 style={
                   activeTab === 'safety_experts'
@@ -2873,6 +2896,9 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'attendance_reports' && isActualPartnerAdmin && currentPartnerId && (
+            <SafetyTrainingReportsView scope="partner" partnerId={currentPartnerId} />
+          )}
           {activeTab === 'safety_experts' && renderPartnerSafetyExpertsSection()}
           {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
@@ -2956,6 +2982,19 @@ export default function PartnerLearningPage({
                 }`}
               >
                 <Calendar size={14} /> Oktatási események
+              </button>
+            )}
+            {isActualPartnerAdmin && currentPartnerId && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('attendance_reports')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
+                  activeTab === 'attendance_reports'
+                    ? 'bg-blue-500 text-slate-950 shadow-md'
+                    : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+                }`}
+              >
+                <UserCheck size={14} /> Jelenléti kimutatások
               </button>
             )}
             {isActualPartnerAdmin && currentPartnerId && (
@@ -3157,6 +3196,9 @@ export default function PartnerLearningPage({
 
           {activeTab === 'presentations' && <PartnerSharedPresentationsTab />}
           {activeTab === 'training_events' && renderPartnerTrainingEventsSection()}
+          {activeTab === 'attendance_reports' && isActualPartnerAdmin && currentPartnerId && (
+            <SafetyTrainingReportsView scope="partner" partnerId={currentPartnerId} />
+          )}
           {activeTab === 'safety_experts' && renderPartnerSafetyExpertsSection()}
           {activeTab === 'my_trainings' && renderMyTrainingsSection()}
         </>
