@@ -22,6 +22,8 @@ vi.mock('../lib/supabase', () => ({
 
 import {
   buildSafetyTrainingCheckinUrl,
+  previewSafetyTrainingCheckinToken,
+  confirmSafetyTrainingCheckinToken,
   getPartnerTrainingEventPresentation,
   startPartnerTrainingEvent,
   issueTrainingAttendeeCheckinToken,
@@ -46,10 +48,81 @@ describe('safetyTrainingCheckinService & QR check-in contract', () => {
     vi.clearAllMocks();
   });
 
-  it('builds checkin URL with #token= fragment and never query param', () => {
+  it('builds checkin URL on epitotudas.hu with #token= fragment and never query param', () => {
     const url = buildSafetyTrainingCheckinUrl('abcdef0123456789abcdef0123456789');
-    expect(url).toContain('/functions/v1/safety-training-checkin#token=abcdef0123456789abcdef0123456789');
+    expect(url).toBe(
+      'https://www.epitotudas.hu/?safety_checkin=1#token=abcdef0123456789abcdef0123456789'
+    );
     expect(url).not.toContain('?token=');
+  });
+
+  it('calls safety-training-checkin JSON API for preview and confirm with optional JWT', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      fetchMock.mockResolvedValueOnce({
+        json: async () => ({
+          valid: true,
+          requires_auth: true,
+          event_id: EVENT_ID,
+          event_title: 'Munkavédelmi oktatás',
+          partner_name: 'Teszt Kft.',
+          reason: null,
+        }),
+      });
+
+      const prev = await previewSafetyTrainingCheckinToken('t'.repeat(32));
+      expect(prev.valid).toBe(true);
+      expect(prev.requires_auth).toBe(true);
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('/functions/v1/safety-training-checkin'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        })
+      );
+
+      fetchMock.mockResolvedValueOnce({
+        json: async () => ({
+          ok: true,
+          requires_auth: true,
+          auth_error: false,
+          event_id: EVENT_ID,
+          event_title: 'Munkavédelmi oktatás',
+          partner_name: 'Teszt Kft.',
+          attendee_full_name: 'Minta János',
+          verified_at: '2026-12-13T06:00:00Z',
+          reason: null,
+        }),
+      });
+
+      const conf = await confirmSafetyTrainingCheckinToken('t'.repeat(32), 'jwt-123');
+      expect(conf.ok).toBe(true);
+      expect(conf.attendee_full_name).toBe('Minta János');
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        expect.stringContaining('/functions/v1/safety-training-checkin'),
+        expect.objectContaining({
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer jwt-123',
+          },
+        })
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('verifies SafetyTrainingCheckinView keeps token in memory only and handles account mismatch', () => {
+    const viewPath = resolve(process.cwd(), 'src/components/SafetyTrainingCheckinView.tsx');
+    const viewCode = readFileSync(viewPath, 'utf8');
+
+    expect(viewCode).not.toContain('localStorage');
+    expect(viewCode).not.toContain('sessionStorage');
+    expect(viewCode).toContain("setToken('')");
+    expect(viewCode).toContain('Fiókütközés:');
+    expect(viewCode).toContain('Hiányzó vagy lejárt jelenléti kód');
   });
 
   it('generates deterministic local QR SVG and data URL for long checkin URLs', () => {

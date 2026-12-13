@@ -124,6 +124,7 @@ const PartnerMaterialsPage = lazy(() => import('./pages/PartnerMaterialsPage'));
 const PartnerArticlesPage = lazy(() => import('./pages/PartnerArticlesPage'));
 const PartnerEditorModal = lazy(() => import('./components/PartnerEditorModal'));
 const TeacherDashboardPage = lazy(() => import('./pages/TeacherDashboardPage'));
+const SafetyTrainingCheckinView = lazy(() => import('./components/SafetyTrainingCheckinView'));
 
 type PageKey =
   | 'home'
@@ -1306,6 +1307,25 @@ function PartnerPanelContent({ onNavigate }: { onNavigate: (page: string, params
 }
 
 function AppContent() {
+  const [isSafetyCheckin] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('safety_checkin') === '1';
+  });
+  const [safetyCheckinToken] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    if (new URLSearchParams(window.location.search).get('safety_checkin') !== '1') return '';
+    const rawHash = window.location.hash || '';
+    const hashParams = new URLSearchParams(rawHash.startsWith('#') ? rawHash.slice(1) : rawHash);
+    const extracted = (hashParams.get('token') || '').trim();
+    if (rawHash) {
+      try {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      } catch {
+        // Ignore history errors in restricted browser modes
+      }
+    }
+    return extracted;
+  });
   const { user, loading, authEvent } = useAuth();
   const [currentPage, setCurrentPage] = useState<PageKey>(getInitialPage);
   const [notFoundRoute, setNotFoundRoute] = useState<boolean>(isUnknownHashRoute);
@@ -1578,6 +1598,14 @@ function AppContent() {
 
   if (loading) {
     return <ConstructionLoader fullScreen />;
+  }
+
+  if (isSafetyCheckin) {
+    return (
+      <Suspense fallback={<PageFallback />}>
+        <SafetyTrainingCheckinView initialToken={safetyCheckinToken} />
+      </Suspense>
+    );
   }
 
   // Full-screen routes (no shared Header/Footer)
