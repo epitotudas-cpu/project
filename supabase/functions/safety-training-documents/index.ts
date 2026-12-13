@@ -310,13 +310,56 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle();
       const isAdmin = callerProfile?.role === 'admin';
       if (!isAdmin) {
-        if (event.owner_user_id !== userId) {
-          return reply(cors, 403, { success: false, error: 'Csak az esemény tulajdonos szakértője vagy adminisztrátor tölthet fel dokumentumot.' });
+        const isOwnerExpert = event.owner_user_id === userId;
+        if (isOwnerExpert) {
+          const { data: hasPartnerAccess, error: accessError } = await userClient
+            .rpc('can_current_expert_access_partner', { p_partner_id: event.partner_id });
+          if (accessError || hasPartnerAccess !== true) {
+            return reply(cors, 403, { success: false, error: 'Nincs aktív szakértő–partner jogosultság a feltöltéshez.' });
+          }
+        } else {
+          const canPartnerAdminUpload =
+            event.status !== 'closed' &&
+            ['attendance_sheet_pdf', 'signed_attendance_scan'].includes(documentType);
+          if (!canPartnerAdminUpload) {
+            return reply(cors, 403, {
+              success: false,
+              error: 'Partneradminisztrátor csak nyitott eseményhez tölthet fel jelenléti ívet vagy aláírt szkennt.',
+            });
+          }
+          const { data: isPartnerAdminForEvent, error: paErr } = await userClient.rpc(
+            'can_partner_admin_view_training_event',
+            { target_event_id: event.id, target_partner_id: event.partner_id }
+          );
+          if (paErr || isPartnerAdminForEvent !== true) {
+            return reply(cors, 403, {
+              success: false,
+              error: 'Csak az esemény tulajdonos szakértője, a partneradminisztrátor vagy adminisztrátor tölthet fel dokumentumot.',
+            });
+          }
         }
-        const { data: hasPartnerAccess, error: accessError } = await userClient
-          .rpc('can_current_expert_access_partner', { p_partner_id: event.partner_id });
-        if (accessError || hasPartnerAccess !== true) {
-          return reply(cors, 403, { success: false, error: 'Nincs aktív szakértő–partner jogosultság a feltöltéshez.' });
+      }
+
+      if (
+        !isClosedCorrection &&
+        ['attendance_sheet_pdf', 'signed_attendance_scan'].includes(documentType)
+      ) {
+        const { data: existingActiveDoc, error: existingErr } = await adminClient
+          .from('safety_training_documents')
+          .select('id')
+          .eq('event_id', event.id)
+          .eq('document_type', documentType)
+          .eq('delete_status', 'active')
+          .limit(1)
+          .maybeSingle();
+        if (existingErr) {
+          return reply(cors, 500, { success: false, error: 'Nem sikerült ellenőrizni a meglévő dokumentumokat.' });
+        }
+        if (existingActiveDoc) {
+          return reply(cors, 409, {
+            success: false,
+            error: 'Ehhez az eseményhez már létezik aktív jelenléti dokumentum ebben a típusban; észrevétlen felülírás nem engedélyezett.',
+          });
         }
       }
 

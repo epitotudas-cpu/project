@@ -602,11 +602,16 @@ export async function generateSafetyPresentationPdf(
 }
 
 export type TrainingAttendanceStatusValue = 'invited' | 'present' | 'absent' | 'excused';
+export type TrainingAttendancePdfMode = 'digital_summary' | 'paper_signature' | 'all';
+export type TrainingAttendeeGroupType = 'registered_only' | 'mixed' | 'external_only' | 'empty';
 
 export interface AttendanceSheetPdfAttendee {
   fullName: string;
   jobTitle?: string | null;
   attendanceStatus: TrainingAttendanceStatusValue;
+  userId?: string | null;
+  verificationMethod?: 'manual' | 'qr_token' | null;
+  recordedAt?: string | null;
 }
 
 export interface GenerateTrainingAttendanceSheetPdfInput {
@@ -618,6 +623,62 @@ export interface GenerateTrainingAttendanceSheetPdfInput {
   presentationTitle: string;
   presentationVersion: number;
   attendees: AttendanceSheetPdfAttendee[];
+  mode?: TrainingAttendancePdfMode;
+}
+
+export function classifyTrainingAttendeeGroup(
+  attendees: Array<{ userId?: string | null; user_id?: string | null }>
+): TrainingAttendeeGroupType {
+  if (!attendees || attendees.length === 0) return 'empty';
+  let hasRegistered = false;
+  let hasExternal = false;
+  for (const att of attendees) {
+    const uid = att.userId ?? att.user_id ?? null;
+    if (uid) {
+      hasRegistered = true;
+    } else {
+      hasExternal = true;
+    }
+    if (hasRegistered && hasExternal) return 'mixed';
+  }
+  return hasRegistered ? 'registered_only' : 'external_only';
+}
+
+export function areAllRegisteredAttendeesVerified(
+  attendees: Array<{
+    userId?: string | null;
+    user_id?: string | null;
+    attendanceStatus?: TrainingAttendanceStatusValue;
+    attendance_status?: TrainingAttendanceStatusValue;
+  }>
+): boolean {
+  const registered = (attendees || []).filter((att) => Boolean(att.userId ?? att.user_id));
+  if (registered.length === 0) return false;
+  let hasPresent = false;
+  for (const att of registered) {
+    const status = att.attendanceStatus ?? att.attendance_status;
+    if (!status || status === 'invited') return false;
+    if (status === 'present') hasPresent = true;
+  }
+  return hasPresent;
+}
+
+const VERIFICATION_METHOD_PDF_LABELS: Record<string, string> = {
+  qr_token: 'Digitális QR',
+  manual: 'Kézi rögzítés',
+};
+
+function formatPdfRecordedAt(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return '—';
+  return parsed.toLocaleString('hu-HU', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 const ATTENDANCE_STATUS_PDF_LABELS: Record<TrainingAttendanceStatusValue, string> = {
@@ -660,13 +721,45 @@ export async function generateTrainingAttendanceSheetPdf(
 
   await loadAndRegisterNotoSans(doc);
 
+  const mode: TrainingAttendancePdfMode = input.mode ?? 'all';
+  const isDigitalMode = mode === 'digital_summary';
+  const effectiveAttendees =
+    mode === 'digital_summary'
+      ? input.attendees.filter((att) => Boolean(att.userId))
+      : mode === 'paper_signature'
+      ? input.attendees.filter((att) => !att.userId)
+      : input.attendees;
+
+  const docTitleLabel =
+    mode === 'digital_summary'
+      ? 'DIGITÁLIS JELENLÉTI IGAZOLÁS'
+      : mode === 'paper_signature'
+      ? 'ALÁÍRÁSI JELENLÉTI ÍV (KÜLSŐ RÉSZTVEVŐK)'
+      : 'OKTATÁSI JELENLÉTI ÍV';
+
+  const continuationHeaderLabel =
+    mode === 'digital_summary'
+      ? 'ÉpítőTudás • Digitális jelenléti igazolás'
+      : mode === 'paper_signature'
+      ? 'ÉpítőTudás • Aláírási jelenléti ív (külső résztvevők)'
+      : 'ÉpítőTudás • Munkavédelmi oktatási jelenléti ív';
+
   doc.setProperties({
-    title: `Jelenléti ív – ${input.eventTitle}`,
+    title: `${docTitleLabel} – ${input.eventTitle}`,
     subject: 'Munkavédelmi oktatási jelenléti ív',
     creator: 'ÉpítőTudás',
   });
 
-  const colW = {
+  const digitalColW = {
+    num: 28,
+    name: 148,
+    job: 96,
+    status: 76,
+    method: 88,
+    recordedAt: CONTENT_W - 28 - 148 - 96 - 76 - 88,
+  };
+
+  const paperColW = {
     num: 28,
     name: 158,
     job: 122,
@@ -682,15 +775,29 @@ export async function generateTrainingAttendanceSheetPdf(
     doc.setTextColor(255, 255, 255);
 
     let cx = MARGIN;
-    doc.text('#', cx + 6, startY + 15);
-    cx += colW.num;
-    doc.text('Résztvevő teljes neve', cx + 6, startY + 15);
-    cx += colW.name;
-    doc.text('Munkakör', cx + 6, startY + 15);
-    cx += colW.job;
-    doc.text('Jelenléti állapot', cx + 6, startY + 15);
-    cx += colW.status;
-    doc.text('Aláírás', cx + 6, startY + 15);
+    if (isDigitalMode) {
+      doc.text('#', cx + 6, startY + 15);
+      cx += digitalColW.num;
+      doc.text('Résztvevő teljes neve', cx + 6, startY + 15);
+      cx += digitalColW.name;
+      doc.text('Munkakör', cx + 6, startY + 15);
+      cx += digitalColW.job;
+      doc.text('Jelenlét', cx + 6, startY + 15);
+      cx += digitalColW.status;
+      doc.text('Igazolás módja', cx + 6, startY + 15);
+      cx += digitalColW.method;
+      doc.text('Időpont', cx + 6, startY + 15);
+    } else {
+      doc.text('#', cx + 6, startY + 15);
+      cx += paperColW.num;
+      doc.text('Résztvevő teljes neve', cx + 6, startY + 15);
+      cx += paperColW.name;
+      doc.text('Munkakör', cx + 6, startY + 15);
+      cx += paperColW.job;
+      doc.text('Jelenléti állapot', cx + 6, startY + 15);
+      cx += paperColW.status;
+      doc.text('Aláírás', cx + 6, startY + 15);
+    }
 
     return startY + h;
   };
@@ -702,7 +809,7 @@ export async function generateTrainingAttendanceSheetPdf(
     doc.rect(MARGIN, MARGIN + 24, CONTENT_W, 2, 'F');
     doc.setFontSize(9);
     doc.setTextColor(248, 250, 252);
-    doc.text('ÉpítőTudás • Munkavédelmi oktatási jelenléti ív', MARGIN + 8, MARGIN + 15.5);
+    doc.text(continuationHeaderLabel, MARGIN + 8, MARGIN + 15.5);
 
     doc.setFontSize(8.5);
     doc.setTextColor(71, 85, 105);
@@ -721,9 +828,9 @@ export async function generateTrainingAttendanceSheetPdf(
   doc.setFontSize(9);
   doc.setTextColor(92, 225, 230);
   doc.text('ÉPÍTŐTUDÁS • MUNKAVÉDELMI STÚDIÓ', MARGIN + 12, MARGIN + 18);
-  doc.setFontSize(15);
+  doc.setFontSize(14);
   doc.setTextColor(248, 250, 252);
-  doc.text('OKTATÁSI JELENLÉTI ÍV', MARGIN + 12, MARGIN + 38);
+  doc.text(docTitleLabel, MARGIN + 12, MARGIN + 38);
 
   let y = MARGIN + 66;
   doc.setFontSize(12);
@@ -764,17 +871,25 @@ export async function generateTrainingAttendanceSheetPdf(
   y = metaStartY + metaBoxH + 14;
   y = drawTableHeader(y);
 
-  if (input.attendees.length === 0) {
+  if (effectiveAttendees.length === 0) {
     doc.setDrawColor(203, 213, 225);
     doc.rect(MARGIN, y, CONTENT_W, 28, 'D');
     doc.setFontSize(9);
     doc.setTextColor(100, 116, 139);
-    doc.text('Nincs rögzített résztvevő ehhez az oktatási eseményhez.', MARGIN + 10, y + 17);
+    const emptyMsg =
+      mode === 'digital_summary'
+        ? 'Nincs regisztrált résztvevő ehhez az oktatási eseményhez.'
+        : mode === 'paper_signature'
+        ? 'Nincs külső résztvevő ehhez az oktatási eseményhez.'
+        : 'Nincs rögzített résztvevő ehhez az oktatási eseményhez.';
+    doc.text(emptyMsg, MARGIN + 10, y + 17);
   } else {
-    for (let i = 0; i < input.attendees.length; i += 1) {
-      const att = input.attendees[i];
-      const nameLines = doc.splitTextToSize(att.fullName || '—', colW.name - 12);
-      const jobLines = doc.splitTextToSize(att.jobTitle?.trim() || '—', colW.job - 12);
+    for (let i = 0; i < effectiveAttendees.length; i += 1) {
+      const att = effectiveAttendees[i];
+      const nameColWidth = isDigitalMode ? digitalColW.name : paperColW.name;
+      const jobColWidth = isDigitalMode ? digitalColW.job : paperColW.job;
+      const nameLines = doc.splitTextToSize(att.fullName || '—', nameColWidth - 12);
+      const jobLines = doc.splitTextToSize(att.jobTitle?.trim() || '—', jobColWidth - 12);
       const maxLines = Math.max(nameLines.length, jobLines.length, 1);
       const rowH = Math.max(28, maxLines * 12 + 12);
 
@@ -791,28 +906,71 @@ export async function generateTrainingAttendanceSheetPdf(
       doc.setDrawColor(203, 213, 225);
       doc.rect(MARGIN, y, CONTENT_W, rowH, 'D');
 
-      let cx = MARGIN + colW.num;
-      doc.line(cx, y, cx, y + rowH);
-      cx += colW.name;
-      doc.line(cx, y, cx, y + rowH);
-      cx += colW.job;
-      doc.line(cx, y, cx, y + rowH);
-      cx += colW.status;
-      doc.line(cx, y, cx, y + rowH);
+      if (isDigitalMode) {
+        let cx = MARGIN + digitalColW.num;
+        doc.line(cx, y, cx, y + rowH);
+        cx += digitalColW.name;
+        doc.line(cx, y, cx, y + rowH);
+        cx += digitalColW.job;
+        doc.line(cx, y, cx, y + rowH);
+        cx += digitalColW.status;
+        doc.line(cx, y, cx, y + rowH);
+        cx += digitalColW.method;
+        doc.line(cx, y, cx, y + rowH);
 
-      doc.setFontSize(8.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text(`${i + 1}.`, MARGIN + 6, y + 16);
-      doc.text(nameLines, MARGIN + colW.num + 6, y + 16);
-      doc.setTextColor(71, 85, 105);
-      doc.text(jobLines, MARGIN + colW.num + colW.name + 6, y + 16);
-      doc.setTextColor(15, 23, 42);
-      doc.text(
-        ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
-        MARGIN + colW.num + colW.name + colW.job + 6,
-        y + 16
-      );
-      // Leave signature column blank for handwritten signature.
+        doc.setFontSize(8);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${i + 1}.`, MARGIN + 6, y + 16);
+        doc.text(nameLines, MARGIN + digitalColW.num + 6, y + 16);
+        doc.setTextColor(71, 85, 105);
+        doc.text(jobLines, MARGIN + digitalColW.num + digitalColW.name + 6, y + 16);
+        doc.setTextColor(15, 23, 42);
+        doc.text(
+          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
+          MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + 6,
+          y + 16
+        );
+        doc.setTextColor(71, 85, 105);
+        doc.text(
+          VERIFICATION_METHOD_PDF_LABELS[att.verificationMethod ?? ''] || '—',
+          MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + digitalColW.status + 6,
+          y + 16
+        );
+        doc.text(
+          formatPdfRecordedAt(att.recordedAt),
+          MARGIN +
+            digitalColW.num +
+            digitalColW.name +
+            digitalColW.job +
+            digitalColW.status +
+            digitalColW.method +
+            6,
+          y + 16
+        );
+      } else {
+        let cx = MARGIN + paperColW.num;
+        doc.line(cx, y, cx, y + rowH);
+        cx += paperColW.name;
+        doc.line(cx, y, cx, y + rowH);
+        cx += paperColW.job;
+        doc.line(cx, y, cx, y + rowH);
+        cx += paperColW.status;
+        doc.line(cx, y, cx, y + rowH);
+
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`${i + 1}.`, MARGIN + 6, y + 16);
+        doc.text(nameLines, MARGIN + paperColW.num + 6, y + 16);
+        doc.setTextColor(71, 85, 105);
+        doc.text(jobLines, MARGIN + paperColW.num + paperColW.name + 6, y + 16);
+        doc.setTextColor(15, 23, 42);
+        doc.text(
+          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
+          MARGIN + paperColW.num + paperColW.name + paperColW.job + 6,
+          y + 16
+        );
+        // Leave signature column blank for handwritten signature.
+      }
 
       y += rowH;
     }
@@ -843,9 +1001,17 @@ export async function generateTrainingAttendanceSheetPdf(
     throw new SafetyPdfExportError('A PDF generátor nem adott vissza érvényes Blob fájlt.');
   }
 
+  const baseFileName = buildAttendanceSheetFileName(input.eventTitle);
+  const fileName =
+    mode === 'digital_summary'
+      ? baseFileName.replace(/\.pdf$/i, '-digitalis.pdf')
+      : mode === 'paper_signature'
+      ? baseFileName.replace(/\.pdf$/i, '-alairasi-iv.pdf')
+      : baseFileName;
+
   return {
     blob: output,
-    fileName: buildAttendanceSheetFileName(input.eventTitle),
+    fileName,
     mimeType: PDF_MIME_TYPE,
   };
 }

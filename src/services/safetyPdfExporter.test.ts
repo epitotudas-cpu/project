@@ -25,6 +25,9 @@ const {
     splitTextToSize: ReturnType<typeof vi.fn>;
     addFileToVFS: ReturnType<typeof vi.fn>;
     addFont: ReturnType<typeof vi.fn>;
+    line: ReturnType<typeof vi.fn>;
+    getNumberOfPages: ReturnType<typeof vi.fn>;
+    setPage: ReturnType<typeof vi.fn>;
     output: ReturnType<typeof vi.fn>;
   }>,
   fetchMock: vi.fn(),
@@ -60,6 +63,9 @@ vi.mock('jspdf', () => {
     });
     addFileToVFS = addFileToVFSMock;
     addFont = addFontMock;
+    line = vi.fn();
+    getNumberOfPages = vi.fn(() => 1);
+    setPage = vi.fn();
     output = outputMock;
     options: unknown;
 
@@ -74,6 +80,9 @@ vi.mock('jspdf', () => {
 
 import {
   generateSafetyPresentationPdf,
+  generateTrainingAttendanceSheetPdf,
+  classifyTrainingAttendeeGroup,
+  areAllRegisteredAttendeesVerified,
   buildSafePdfFileName,
   PDF_MIME_TYPE,
   PDF_PAGE_WIDTH,
@@ -494,5 +503,134 @@ describe('safetyPdfExporter', () => {
         slides: [overflowingSlide],
       })
     ).rejects.toThrow(SafetyPdfOverflowError);
+  });
+});
+
+describe('Phase 2 attendance sheet PDF modes & group classification', () => {
+  beforeEach(() => {
+    createdDocs.length = 0;
+    outputMock.mockReturnValue(new Blob(['%PDF-1.4'], { type: PDF_MIME_TYPE }));
+    fetchMock.mockResolvedValue(
+      new Response(new Uint8Array([0, 1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Type': 'font/ttf' },
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  it('classifies registered_only, mixed, external_only, and empty groups', () => {
+    expect(classifyTrainingAttendeeGroup([])).toBe('empty');
+    expect(
+      classifyTrainingAttendeeGroup([{ userId: 'u1' }, { userId: 'u2' }])
+    ).toBe('registered_only');
+    expect(
+      classifyTrainingAttendeeGroup([{ userId: null }, { user_id: null }])
+    ).toBe('external_only');
+    expect(
+      classifyTrainingAttendeeGroup([{ userId: 'u1' }, { userId: null }])
+    ).toBe('mixed');
+  });
+
+  it('checks whether all registered attendees are verified with at least one present', () => {
+    expect(areAllRegisteredAttendeesVerified([])).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present' },
+        { userId: 'u2', attendanceStatus: 'invited' },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'absent' },
+        { userId: 'u2', attendanceStatus: 'excused' },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present' },
+        { userId: 'u2', attendanceStatus: 'absent' },
+      ])
+    ).toBe(true);
+  });
+
+  it('generates digital_summary PDF for registered workers only without signature column', async () => {
+    const res = await generateTrainingAttendanceSheetPdf({
+      eventTitle: 'Éves munkavédelmi oktatás',
+      partnerName: '78-as Építők Kft.',
+      location: 'Budapest',
+      eventDateText: '2026. 12. 13. 10:00',
+      trainerName: 'Teszt Oktató',
+      presentationTitle: 'Alapok',
+      presentationVersion: 2,
+      mode: 'digital_summary',
+      attendees: [
+        {
+          fullName: 'Regisztrált János',
+          jobTitle: 'Ács',
+          attendanceStatus: 'present',
+          userId: 'user-1',
+          verificationMethod: 'qr_token',
+          recordedAt: '2026-12-13T09:15:00.000Z',
+        },
+        {
+          fullName: 'Külsős Béla',
+          jobTitle: 'Segédmunkás',
+          attendanceStatus: 'invited',
+          userId: null,
+        },
+      ],
+    });
+
+    expect(res.fileName).toMatch(/-digitalis\.pdf$/);
+    const doc = createdDocs[createdDocs.length - 1];
+    const allTexts = doc.text.mock.calls.flatMap((c) =>
+      Array.isArray(c[0]) ? c[0] : [c[0]]
+    );
+    expect(allTexts).toContain('DIGITÁLIS JELENLÉTI IGAZOLÁS');
+    expect(allTexts).toContain('Igazolás módja');
+    expect(allTexts).toContain('Digitális QR');
+    expect(allTexts).toContain('Regisztrált János');
+    expect(allTexts).not.toContain('Külsős Béla');
+    expect(allTexts).not.toContain('Aláírás');
+  });
+
+  it('generates paper_signature PDF for external workers only with signature column', async () => {
+    const res = await generateTrainingAttendanceSheetPdf({
+      eventTitle: 'Éves munkavédelmi oktatás',
+      partnerName: '78-as Építők Kft.',
+      location: 'Budapest',
+      eventDateText: '2026. 12. 13. 10:00',
+      trainerName: 'Teszt Oktató',
+      presentationTitle: 'Alapok',
+      presentationVersion: 2,
+      mode: 'paper_signature',
+      attendees: [
+        {
+          fullName: 'Regisztrált János',
+          jobTitle: 'Ács',
+          attendanceStatus: 'present',
+          userId: 'user-1',
+          verificationMethod: 'qr_token',
+          recordedAt: '2026-12-13T09:15:00.000Z',
+        },
+        {
+          fullName: 'Külsős Béla',
+          jobTitle: 'Segédmunkás',
+          attendanceStatus: 'invited',
+          userId: null,
+        },
+      ],
+    });
+
+    expect(res.fileName).toMatch(/-alairasi-iv\.pdf$/);
+    const doc = createdDocs[createdDocs.length - 1];
+    const allTexts = doc.text.mock.calls.flatMap((c) =>
+      Array.isArray(c[0]) ? c[0] : [c[0]]
+    );
+    expect(allTexts).toContain('ALÁÍRÁSI JELENLÉTI ÍV (KÜLSŐ RÉSZTVEVŐK)');
+    expect(allTexts).toContain('Aláírás');
+    expect(allTexts).toContain('Külsős Béla');
+    expect(allTexts).not.toContain('Regisztrált János');
   });
 });

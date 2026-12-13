@@ -41,7 +41,11 @@ import {
   deleteSafetyTrainingDocument,
   type SafetyTrainingDocumentType,
 } from '../services/safetyTrainingDocumentsService';
-import { generateTrainingAttendanceSheetPdf } from '../services/safetyPdfExporter';
+import {
+  classifyTrainingAttendeeGroup,
+  generateTrainingAttendanceSheetPdf,
+  type TrainingAttendancePdfMode,
+} from '../services/safetyPdfExporter';
 import {
   listPartnerShareCandidateUsers,
   type PartnerShareCandidateUser,
@@ -109,12 +113,13 @@ interface SafetyTrainingAttendeeRow {
   job_title: string | null;
   attendance_status: AttendanceStatus;
   verification_method?: 'manual' | 'qr_token' | null;
+  recorded_at?: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const ATTENDEE_SELECT_COLUMNS =
-  'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, created_at, updated_at';
+  'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, recorded_at, created_at, updated_at';
 
 const DOCUMENT_SELECT_COLUMNS =
   'id, event_id, partner_id, document_type, original_filename, mime_type, size_bytes, delete_status, created_at';
@@ -864,7 +869,9 @@ export default function SafetyTrainingEventsTab() {
     return map;
   }, [presentations]);
 
-  const createAttendancePdfForSelectedEvent = async () => {
+  const createAttendancePdfForSelectedEvent = async (
+    mode: TrainingAttendancePdfMode = 'all'
+  ) => {
     if (!selectedEvent) {
       throw new Error('Nincs kiválasztott oktatási esemény.');
     }
@@ -886,19 +893,31 @@ export default function SafetyTrainingEventsTab() {
       trainerName: selectedEventTrainerName || 'Munkavédelmi oktató',
       presentationTitle,
       presentationVersion: selectedEvent.presentation_version,
+      mode,
       attendees: attendees.map((a) => ({
         fullName: a.full_name,
         jobTitle: a.job_title,
         attendanceStatus: a.attendance_status,
+        userId: a.user_id,
+        verificationMethod: a.verification_method ?? null,
+        recordedAt: a.recorded_at ?? null,
       })),
     });
   };
 
-  const handleDownloadAttendanceSheetPdf = async () => {
+  const handleDownloadAttendanceSheetPdf = async (mode?: TrainingAttendancePdfMode) => {
     if (!selectedEvent || attendeesLoading) return;
+    const groupType = classifyTrainingAttendeeGroup(attendees);
+    const effectiveMode: TrainingAttendancePdfMode =
+      mode ??
+      (groupType === 'registered_only'
+        ? 'digital_summary'
+        : groupType === 'external_only'
+        ? 'paper_signature'
+        : 'all');
     setAttendancePdfBusy('download');
     try {
-      const pdf = await createAttendancePdfForSelectedEvent();
+      const pdf = await createAttendancePdfForSelectedEvent(effectiveMode);
       const blobUrl = URL.createObjectURL(pdf.blob);
       const link = document.createElement('a');
       link.href = blobUrl;
@@ -917,7 +936,7 @@ export default function SafetyTrainingEventsTab() {
     }
   };
 
-  const handleArchiveAttendanceSheetPdf = async () => {
+  const handleArchiveAttendanceSheetPdf = async (mode?: TrainingAttendancePdfMode) => {
     if (!selectedEvent || attendeesLoading) return;
     if (selectedEvent.status === 'cancelled') {
       toast.error('Lemondott eseményhez nem menthető jelenléti ív.');
@@ -931,9 +950,18 @@ export default function SafetyTrainingEventsTab() {
       return;
     }
 
+    const groupType = classifyTrainingAttendeeGroup(attendees);
+    const effectiveMode: TrainingAttendancePdfMode =
+      mode ??
+      (groupType === 'registered_only'
+        ? 'digital_summary'
+        : groupType === 'external_only'
+        ? 'paper_signature'
+        : 'digital_summary');
+
     setAttendancePdfBusy('upload');
     try {
-      const pdf = await createAttendancePdfForSelectedEvent();
+      const pdf = await createAttendancePdfForSelectedEvent(effectiveMode);
       const pdfFile = new File([pdf.blob], pdf.fileName, { type: pdf.mimeType });
       await uploadSafetyTrainingDocument({
         eventId: selectedEvent.id,
@@ -1888,17 +1916,50 @@ export default function SafetyTrainingEventsTab() {
                   Dokumentumok ({documents.length})
                 </h5>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={attendeesLoading || attendancePdfBusy !== null}
-                    onClick={() => void handleDownloadAttendanceSheetPdf()}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/25 hover:bg-[#4165b4]/40 text-[#93c5fd] border border-[#4165b4]/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                  >
-                    <Download size={12} />
-                    {attendancePdfBusy === 'download'
-                      ? 'PDF készül...'
-                      : 'Jelenléti ív letöltése'}
-                  </button>
+                  {(() => {
+                    const groupType = classifyTrainingAttendeeGroup(attendees);
+                    if (groupType === 'mixed') {
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            disabled={attendeesLoading || attendancePdfBusy !== null}
+                            onClick={() => void handleDownloadAttendanceSheetPdf('digital_summary')}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/25 hover:bg-[#4165b4]/40 text-[#93c5fd] border border-[#4165b4]/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          >
+                            <Download size={12} />
+                            {attendancePdfBusy === 'download'
+                              ? 'PDF készül...'
+                              : 'Digitális jelenléti PDF'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={attendeesLoading || attendancePdfBusy !== null}
+                            onClick={() => void handleDownloadAttendanceSheetPdf('paper_signature')}
+                            className="px-2.5 py-1.5 rounded-lg bg-[#1d283a] hover:bg-[#27354d] text-[#cbd5e1] border border-[#334155] text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                          >
+                            <Download size={12} />
+                            Külső aláírási ív PDF
+                          </button>
+                        </>
+                      );
+                    }
+                    return (
+                      <button
+                        type="button"
+                        disabled={attendeesLoading || attendancePdfBusy !== null}
+                        onClick={() => void handleDownloadAttendanceSheetPdf()}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#4165b4]/25 hover:bg-[#4165b4]/40 text-[#93c5fd] border border-[#4165b4]/40 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                      >
+                        <Download size={12} />
+                        {attendancePdfBusy === 'download'
+                          ? 'PDF készül...'
+                          : groupType === 'registered_only'
+                          ? 'Digitális jelenléti PDF'
+                          : 'Jelenléti ív letöltése'}
+                      </button>
+                    );
+                  })()}
                   {selectedEvent.status !== 'cancelled' && (
                     <button
                       type="button"

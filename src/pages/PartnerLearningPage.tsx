@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, Upload, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
 import {
   listActiveSafetyExpertsForPartner,
   listPartnerExpertCollaborations,
@@ -12,8 +12,15 @@ import {
 } from '../services/safetyStudioService';
 import {
   getSafetyTrainingDocumentUrl,
+  uploadSafetyTrainingDocument,
   type SafetyTrainingDocumentType,
 } from '../services/safetyTrainingDocumentsService';
+import {
+  areAllRegisteredAttendeesVerified,
+  classifyTrainingAttendeeGroup,
+  generateTrainingAttendanceSheetPdf,
+  type TrainingAttendancePdfMode,
+} from '../services/safetyPdfExporter';
 import { useAuth } from '../contexts/AuthContext';
 import { isAdmin } from '../lib/permissions';
 import { supabase, type LearningCourse, type Quiz, type LearningStatus } from '../lib/supabase';
@@ -89,6 +96,7 @@ interface PartnerTrainingAttendee {
   job_title: string | null;
   attendance_status: PartnerAttendanceStatus;
   verification_method?: 'manual' | 'qr_token' | null;
+  recorded_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -344,6 +352,12 @@ export default function PartnerLearningPage({
   const [deletingAttendeeId, setDeletingAttendeeId] = useState<string | null>(null);
   const [eventDocuments, setEventDocuments] = useState<PartnerTrainingDocumentItem[]>([]);
   const [docActionId, setDocActionId] = useState<string | null>(null);
+  const [pdfGeneratingMode, setPdfGeneratingMode] = useState<TrainingAttendancePdfMode | null>(null);
+  const [autoPdfUploading, setAutoPdfUploading] = useState(false);
+  const [autoPdfError, setAutoPdfError] = useState<string | null>(null);
+  const [signedScanUploading, setSignedScanUploading] = useState(false);
+  const signedScanInputRef = useRef<HTMLInputElement | null>(null);
+  const autoPdfAttemptedKeyRef = useRef<string | null>(null);
   const [eventPlayerSource, setEventPlayerSource] = useState<TrainingEventPresentationPlayerSource | null>(null);
   const [launchingEventPresentation, setLaunchingEventPresentation] = useState(false);
   const [issuingQrAttendeeId, setIssuingQrAttendeeId] = useState<string | null>(null);
@@ -636,7 +650,7 @@ export default function PartnerLearningPage({
           supabase
             .from('safety_training_attendees')
             .select(
-              'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, created_at, updated_at'
+              'id, event_id, partner_id, user_id, full_name, job_title, attendance_status, verification_method, recorded_at, created_at, updated_at'
             )
             .eq('event_id', ev.event_id)
             .order('created_at', { ascending: true }),
@@ -1074,6 +1088,152 @@ export default function PartnerLearningPage({
       toast.error(err instanceof Error ? err.message : 'Nem sikerült megnyitni a dokumentumot.');
     } finally {
       setDocActionId(null);
+    }
+  };
+
+  const buildPartnerAttendancePdfInput = useCallback(
+    (
+      ev: PartnerAdminTrainingEvent,
+      attendees: PartnerTrainingAttendee[],
+      mode: TrainingAttendancePdfMode
+    ) => {
+      const dateRaw = ev.held_at || ev.scheduled_at;
+      const eventDateText = dateRaw ? new Date(dateRaw).toLocaleString('hu-HU') : 'Nincs megadva';
+      return {
+        eventTitle: ev.title,
+        partnerName: partnerName || 'Partnercég',
+        location: ev.location,
+        eventDateText,
+        trainerName: ev.trainer_name || 'Munkavédelmi oktató',
+        presentationTitle: ev.presentation_id
+          ? 'Csatolt munkavédelmi prezentáció'
+          : 'Nincs csatolt prezentáció',
+        presentationVersion: ev.presentation_version || 1,
+        mode,
+        attendees: attendees.map((a) => ({
+          fullName: a.full_name,
+          jobTitle: a.job_title,
+          attendanceStatus: a.attendance_status,
+          userId: a.user_id,
+          verificationMethod: a.verification_method ?? null,
+          recordedAt: a.recorded_at ?? null,
+        })),
+      };
+    },
+    [partnerName]
+  );
+
+  const handleAutoArchiveDigitalPdf = useCallback(
+    async (ev: PartnerAdminTrainingEvent, attendees: PartnerTrainingAttendee[]) => {
+      setAutoPdfUploading(true);
+      setAutoPdfError(null);
+      try {
+        const result = await generateTrainingAttendanceSheetPdf(
+          buildPartnerAttendancePdfInput(ev, attendees, 'digital_summary')
+        );
+        const file = new File([result.blob], result.fileName, { type: result.mimeType });
+        await uploadSafetyTrainingDocument({
+          eventId: ev.event_id,
+          documentType: 'attendance_sheet_pdf',
+          file,
+        });
+        toast.success('A digitális jelenléti PDF automatikusan archiválásra került.');
+        await loadPartnerEventAttendees(ev, { silent: true });
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'Nem sikerült automatikusan archiválni a digitális jelenléti PDF-et.';
+        setAutoPdfError(message);
+        toast.error(message);
+      } finally {
+        setAutoPdfUploading(false);
+      }
+    },
+    [buildPartnerAttendancePdfInput, loadPartnerEventAttendees, toast]
+  );
+
+  useEffect(() => {
+    setAutoPdfError(null);
+  }, [selectedTrainingEvent?.event_id]);
+
+  useEffect(() => {
+    if (activeTab !== 'training_events' || !selectedTrainingEvent) return;
+    if (
+      selectedTrainingEvent.status === 'closed' ||
+      selectedTrainingEvent.status === 'cancelled' ||
+      selectedTrainingEvent.status === 'draft'
+    ) {
+      return;
+    }
+    if (attendeesLoading || autoPdfUploading) return;
+    if (classifyTrainingAttendeeGroup(eventAttendees) !== 'registered_only') return;
+    if (!areAllRegisteredAttendeesVerified(eventAttendees)) return;
+
+    const hasActiveAttendancePdf = eventDocuments.some(
+      (doc) => doc.document_type === 'attendance_sheet_pdf' && doc.delete_status === 'active'
+    );
+    if (hasActiveAttendancePdf) return;
+
+    const attemptKey = `${selectedTrainingEvent.event_id}:${eventAttendees
+      .map((a) => `${a.id}:${a.attendance_status}:${a.recorded_at ?? ''}`)
+      .join('|')}`;
+    if (autoPdfAttemptedKeyRef.current === attemptKey) return;
+    autoPdfAttemptedKeyRef.current = attemptKey;
+
+    void handleAutoArchiveDigitalPdf(selectedTrainingEvent, eventAttendees);
+  }, [
+    activeTab,
+    selectedTrainingEvent,
+    eventAttendees,
+    eventDocuments,
+    attendeesLoading,
+    autoPdfUploading,
+    handleAutoArchiveDigitalPdf,
+  ]);
+
+  const handleManualDownloadAttendancePdf = async (mode: 'digital_summary' | 'paper_signature') => {
+    if (!selectedTrainingEvent || pdfGeneratingMode) return;
+    setPdfGeneratingMode(mode);
+    try {
+      const result = await generateTrainingAttendanceSheetPdf(
+        buildPartnerAttendancePdfInput(selectedTrainingEvent, eventAttendees, mode)
+      );
+      const url = URL.createObjectURL(result.blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = result.fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Nem sikerült legenerálni a jelenléti ívet.');
+    } finally {
+      setPdfGeneratingMode(null);
+    }
+  };
+
+  const handleUploadSignedAttendanceScan = async (file: File | undefined) => {
+    if (!file || !selectedTrainingEvent || signedScanUploading) return;
+    setSignedScanUploading(true);
+    try {
+      await uploadSafetyTrainingDocument({
+        eventId: selectedTrainingEvent.event_id,
+        documentType: 'signed_attendance_scan',
+        file,
+      });
+      toast.success('Az aláírt jelenléti ív feltöltése sikeres.');
+      await loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : 'Nem sikerült feltölteni az aláírt jelenléti ívet.'
+      );
+    } finally {
+      setSignedScanUploading(false);
+      if (signedScanInputRef.current) {
+        signedScanInputRef.current.value = '';
+      }
     }
   };
 
@@ -1542,12 +1702,162 @@ export default function PartnerLearningPage({
                     </div>
                   )}
 
-                  {/* Partneradmin dokumentumok (csak listázás és letöltés) */}
-                  <div className="pt-3 border-t border-slate-800 space-y-2">
-                    <h4 className="text-xs font-black text-slate-100 flex items-center gap-1.5">
-                      <FileText size={14} className="text-[#5ce1e6]" />
-                      Dokumentumok ({eventDocuments.length})
-                    </h4>
+                  {/* Partneradmin dokumentumok (listázás, letöltés, PDF generálás és aláírt ív feltöltés) */}
+                  <div className="pt-3 border-t border-slate-800 space-y-2.5">
+                    {(() => {
+                      const groupType = classifyTrainingAttendeeGroup(eventAttendees);
+                      const hasActiveAttendancePdf = eventDocuments.some(
+                        (doc) =>
+                          doc.document_type === 'attendance_sheet_pdf' &&
+                          doc.delete_status === 'active'
+                      );
+                      const hasActiveSignedScan = eventDocuments.some(
+                        (doc) =>
+                          doc.document_type === 'signed_attendance_scan' &&
+                          doc.delete_status === 'active'
+                      );
+                      const canManageEventDocs =
+                        selectedTrainingEvent.status !== 'cancelled' &&
+                        selectedTrainingEvent.status !== 'draft';
+                      const canUploadScan =
+                        canManageEventDocs && selectedTrainingEvent.status !== 'closed';
+                      const allRegVerified = areAllRegisteredAttendeesVerified(eventAttendees);
+
+                      return (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="text-xs font-black text-slate-100 flex items-center gap-1.5">
+                              <FileText size={14} className="text-[#5ce1e6]" />
+                              Dokumentumok ({eventDocuments.length})
+                            </h4>
+
+                            {canManageEventDocs && groupType !== 'empty' && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                {(groupType === 'registered_only' || groupType === 'mixed') && (
+                                  <button
+                                    type="button"
+                                    disabled={pdfGeneratingMode !== null}
+                                    onClick={() =>
+                                      void handleManualDownloadAttendancePdf('digital_summary')
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-200 border border-cyan-500/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                  >
+                                    <Download size={12} />
+                                    {pdfGeneratingMode === 'digital_summary'
+                                      ? 'Generálás...'
+                                      : 'Digitális jelenléti PDF'}
+                                  </button>
+                                )}
+
+                                {(groupType === 'external_only' || groupType === 'mixed') && (
+                                  <button
+                                    type="button"
+                                    disabled={pdfGeneratingMode !== null}
+                                    onClick={() =>
+                                      void handleManualDownloadAttendancePdf('paper_signature')
+                                    }
+                                    className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                  >
+                                    <Download size={12} />
+                                    {pdfGeneratingMode === 'paper_signature'
+                                      ? 'Generálás...'
+                                      : 'Külső aláírási ív PDF'}
+                                  </button>
+                                )}
+
+                                {(groupType === 'external_only' || groupType === 'mixed') &&
+                                  canUploadScan && (
+                                    <>
+                                      <input
+                                        ref={signedScanInputRef}
+                                        type="file"
+                                        accept=".pdf,image/jpeg,image/png,image/webp"
+                                        className="hidden"
+                                        onChange={(e) =>
+                                          void handleUploadSignedAttendanceScan(
+                                            e.target.files?.[0]
+                                          )
+                                        }
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={signedScanUploading || hasActiveSignedScan}
+                                        title={
+                                          hasActiveSignedScan
+                                            ? 'Már van aktív aláírt jelenléti ív feltöltve ehhez az eseményhez.'
+                                            : undefined
+                                        }
+                                        onClick={() => signedScanInputRef.current?.click()}
+                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-200 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Upload size={12} />
+                                        {signedScanUploading
+                                          ? 'Feltöltés...'
+                                          : hasActiveSignedScan
+                                          ? 'Aláírt ív feltöltve'
+                                          : 'Aláírt ív feltöltése'}
+                                      </button>
+                                    </>
+                                  )}
+                              </div>
+                            )}
+                          </div>
+
+                          {canManageEventDocs && groupType === 'registered_only' && (
+                            <div className="text-[11px] rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border-slate-800 text-slate-300">
+                              {hasActiveAttendancePdf ? (
+                                <span className="text-emerald-300 font-semibold">
+                                  A digitális jelenléti PDF automatikusan archiválásra került.
+                                </span>
+                              ) : autoPdfUploading ? (
+                                <span className="text-cyan-300 font-semibold">
+                                  Digitális jelenléti PDF automatikus generálása és archiválása...
+                                </span>
+                              ) : autoPdfError ? (
+                                <>
+                                  <span className="text-rose-300">
+                                    Automatikus archiválási hiba: {autoPdfError}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      autoPdfAttemptedKeyRef.current = null;
+                                      void handleAutoArchiveDigitalPdf(
+                                        selectedTrainingEvent,
+                                        eventAttendees
+                                      );
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 text-rose-200 border border-rose-500/40 font-bold cursor-pointer"
+                                  >
+                                    Újrapróbálás
+                                  </button>
+                                </>
+                              ) : allRegVerified ? (
+                                <span>
+                                  Minden regisztrált résztvevő igazolva – digitális jelenléti PDF előkészítése.
+                                </span>
+                              ) : (
+                                <span>
+                                  Minden regisztrált résztvevő jelenléti igazolása után a digitális jelenléti PDF automatikusan elkészül.
+                                </span>
+                              )}
+                            </div>
+                          )}
+
+                          {canManageEventDocs && groupType === 'mixed' && (
+                            <p className="text-[11px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded-xl px-3 py-2">
+                              Vegyes csoport: a regisztrált dolgozók digitális jelenléti PDF-je és a külső résztvevők aláírási íve külön kezelendő.
+                            </p>
+                          )}
+
+                          {canManageEventDocs && groupType === 'external_only' && (
+                            <p className="text-[11px] text-slate-300 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
+                              Külső résztvevők esetén töltsd le a papíralapú aláírási ívet, majd töltsd fel az aláírt jelenléti ívet.
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
                     {eventDocuments.length === 0 ? (
                       <p className="text-xs text-slate-400 italic">
                         Nincs elérhető dokumentum ehhez az eseményhez.
