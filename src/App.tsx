@@ -125,6 +125,7 @@ const PartnerArticlesPage = lazy(() => import('./pages/PartnerArticlesPage'));
 const PartnerEditorModal = lazy(() => import('./components/PartnerEditorModal'));
 const TeacherDashboardPage = lazy(() => import('./pages/TeacherDashboardPage'));
 const SafetyTrainingCheckinView = lazy(() => import('./components/SafetyTrainingCheckinView'));
+const SafetyStudioPanel = lazy(() => import('./components/SafetyStudioPanel'));
 
 type PageKey =
   | 'home'
@@ -371,27 +372,69 @@ function PageFallback() {
 }
 
 function EditorPanelContent({ onNavigate }: { onNavigate: (page: string) => void }) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const [editorView, setEditorView] = useState<EditorView>('dashboard');
+  const [isActiveSafetyExpert, setIsActiveSafetyExpert] = useState(false);
+  const [checkingSafetyExpert, setCheckingSafetyExpert] = useState(() => Boolean(user?.id));
   const role = profile?.role;
   const isAdmin = role === 'admin';
-  const canView = (moduleId: string) => canRoleAccessModule(role, moduleId);
+  const hasEditorRole = role === 'admin' || role === 'editor';
+  const canView = (moduleId: string) => hasEditorRole && canRoleAccessModule(role, moduleId);
+
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) {
+      setIsActiveSafetyExpert(false);
+      setCheckingSafetyExpert(false);
+      return;
+    }
+    let active = true;
+    setCheckingSafetyExpert(true);
+    import('./services/safetyStudioService')
+      .then(({ checkIsActiveSafetyExpert }) => checkIsActiveSafetyExpert())
+      .then((allowed) => {
+        if (active) setIsActiveSafetyExpert(allowed === true);
+      })
+      .catch(() => {
+        if (active) setIsActiveSafetyExpert(false);
+      })
+      .finally(() => {
+        if (active) setCheckingSafetyExpert(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  const effectiveView: EditorView =
+    !hasEditorRole && isActiveSafetyExpert
+      ? 'safety-studio'
+      : editorView === 'safety-studio' && !isActiveSafetyExpert
+      ? 'dashboard'
+      : editorView;
 
   return (
-    <EditorLayout onNavigate={onNavigate} activeView={editorView} onNavigateView={setEditorView}>
-      {editorView === 'dashboard' && <EditorDashboardPage onNavigateView={setEditorView} />}
-      {editorView === 'articles' && (canView('articles') ? <AdminArticlesPage onNavigateView={(view) => setEditorView(view as EditorView)} /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'utmutatok' && (canView('guides') ? <AdminGuidesPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'learning' && (isAdmin && canView('learning') ? <AdminLearningPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'categories' && (canView('categories') ? <AdminCategoriesPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'glossary' && (isAdmin && canView('glossary') ? <AdminGlossaryPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'safety' && (canView('safety') ? <AdminKnowledgeHubPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'materials' && (canView('catalog') ? <AdminMaterialsPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'tools' && (canView('catalog') ? <AdminToolsPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'software' && (canView('catalog') ? <AdminSoftwarePage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'books' && (canView('catalog') ? <AdminBooksPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'moderation' && (canView('moderation') ? <AdminModerationPage /> : <EditorDashboardPage onNavigateView={setEditorView} />)}
-      {editorView === 'settings' && <EditorSettingsPage />}
+    <EditorLayout
+      onNavigate={onNavigate}
+      activeView={effectiveView}
+      onNavigateView={setEditorView}
+      isActiveSafetyExpert={isActiveSafetyExpert}
+      checkingSafetyExpert={checkingSafetyExpert}
+    >
+      {hasEditorRole && effectiveView === 'dashboard' && <EditorDashboardPage onNavigateView={setEditorView} />}
+      {effectiveView === 'articles' && (canView('articles') ? <AdminArticlesPage onNavigateView={(view) => setEditorView(view as EditorView)} /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'utmutatok' && (canView('guides') ? <AdminGuidesPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'learning' && (isAdmin && canView('learning') ? <AdminLearningPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'categories' && (canView('categories') ? <AdminCategoriesPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'glossary' && (isAdmin && canView('glossary') ? <AdminGlossaryPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'safety' && (canView('safety') ? <AdminKnowledgeHubPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'safety-studio' && isActiveSafetyExpert && <SafetyStudioPanel verifiedExpertAccess={true} />}
+      {effectiveView === 'materials' && (canView('catalog') ? <AdminMaterialsPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'tools' && (canView('catalog') ? <AdminToolsPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'software' && (canView('catalog') ? <AdminSoftwarePage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'books' && (canView('catalog') ? <AdminBooksPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'moderation' && (canView('moderation') ? <AdminModerationPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {hasEditorRole && effectiveView === 'settings' && <EditorSettingsPage />}
     </EditorLayout>
   );
 }

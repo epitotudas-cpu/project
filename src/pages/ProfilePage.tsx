@@ -28,10 +28,7 @@ import {
   ChevronRight,
   LogOut,
   HelpCircle,
-  HardHat,
 } from 'lucide-react';
-import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
-import SafetyStudioPanel from '../components/SafetyStudioPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { isStudentDashboardUser } from '../lib/permissions';
 import { supabase } from '../lib/supabase';
@@ -60,7 +57,7 @@ interface ProfilePageProps {
   onNavigate?: (page: string, params?: { articleSlug?: string; slug?: string; quizId?: string; partnerSlug?: string }) => void;
 }
 
-type MainSection = 'overview' | 'materials' | 'flashcards' | 'my-class' | 'progress' | 'tests' | 'school-link' | 'safety-studio' | 'settings' | 'help';
+type MainSection = 'overview' | 'materials' | 'flashcards' | 'my-class' | 'progress' | 'tests' | 'school-link' | 'settings' | 'help';
 type SettingsSubTab = 'profile_data' | 'trade_profile' | 'notifications' | 'security' | 'appearance' | 'privacy';
 
 function parseProfileTabFromHash(): MainSection {
@@ -68,7 +65,7 @@ function parseProfileTabFromHash(): MainSection {
     const hash = window.location.hash;
     if (hash.includes('tab=')) {
       const tab = hash.split('tab=')[1].split('&')[0];
-      if (['overview', 'materials', 'flashcards', 'my-class', 'progress', 'tests', 'school-link', 'safety-studio', 'settings', 'help'].includes(tab)) {
+      if (['overview', 'materials', 'flashcards', 'my-class', 'progress', 'tests', 'school-link', 'settings', 'help'].includes(tab)) {
         return tab as MainSection;
       }
       if (tab === 'learning' || tab === 'saved') return 'materials';
@@ -231,8 +228,6 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   }, []);
 
   const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsSubTab>('profile_data');
-  const [isActiveSafetyExpert, setIsActiveSafetyExpert] = useState(false);
-  const [checkingSafetyExpert, setCheckingSafetyExpert] = useState(() => Boolean(user?.id));
 
   // School Link & Class Code State
   const [classCodeInput, setClassCodeInput] = useState('');
@@ -791,49 +786,11 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   }, [user, profile, isPartnerContact, isInstructor]);
 
   useEffect(() => {
-    let active = true;
-    const uid = user?.id;
-    if (!uid) {
-      setIsActiveSafetyExpert(false);
-      setCheckingSafetyExpert(false);
-      return;
-    }
-
-    setCheckingSafetyExpert(true);
-    checkIsActiveSafetyExpert()
-      .then((allowed) => {
-        if (active) {
-          setIsActiveSafetyExpert(allowed === true);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setIsActiveSafetyExpert(false);
-        }
-      })
-      .finally(() => {
-        if (active) {
-          setCheckingSafetyExpert(false);
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!checkingSafetyExpert && !isActiveSafetyExpert && activeMainSection === 'safety-studio') {
+    if (!isStudent && ['materials', 'flashcards', 'my-class', 'progress', 'tests', 'school-link'].includes(activeMainSection)) {
       setActiveMainSection('overview');
-      if (typeof window !== 'undefined' && window.location.hash.includes('tab=safety-studio')) {
+      if (typeof window !== 'undefined' && window.location.hash.includes('tab=')) {
         window.history.replaceState(null, '', '#profile');
       }
-    }
-  }, [checkingSafetyExpert, isActiveSafetyExpert, activeMainSection]);
-
-  useEffect(() => {
-    if (!isStudent && ['my-class', 'tests', 'school-link'].includes(activeMainSection)) {
-      setActiveMainSection('overview');
     }
   }, [isStudent, activeMainSection]);
 
@@ -879,14 +836,13 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
               </div>
               <h1 className="text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
                 {isStudent ? <GraduationCap className="w-8 h-8 text-[#60a5fa]" /> : <User className="w-8 h-8 text-[#60a5fa]" />}
-                {(activeMainSection === 'overview' || (activeMainSection === 'safety-studio' && !isActiveSafetyExpert)) &&
+                {activeMainSection === 'overview' &&
                   (isStudent ? 'Tanulói Vezérlőpult' : 'Saját Fiók Vezérlőpult')}
-                {activeMainSection === 'materials' && 'Tananyagaink Könyvtára'}
-                {activeMainSection === 'my-class' && 'Saját Osztályom'}
-                {activeMainSection === 'progress' && 'Tanulási Haladásom'}
-                {activeMainSection === 'tests' && 'Tesztek & Kvízek'}
-                {activeMainSection === 'school-link' && 'Iskolai Kapcsolat'}
-                {activeMainSection === 'safety-studio' && isActiveSafetyExpert && 'Munkavédelmi Stúdió'}
+                {activeMainSection === 'materials' && isStudent && 'Tananyagaink Könyvtára'}
+                {activeMainSection === 'my-class' && isStudent && 'Saját Osztályom'}
+                {activeMainSection === 'progress' && isStudent && 'Tanulási Haladásom'}
+                {activeMainSection === 'tests' && isStudent && 'Tesztek & Kvízek'}
+                {activeMainSection === 'school-link' && isStudent && 'Iskolai Kapcsolat'}
                 {activeMainSection === 'settings' && 'Fiók Beállítások'}
               </h1>
             </div>
@@ -945,25 +901,29 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
             <LayoutGrid size={15} /> Áttekintés
           </button>
 
-          <button
-            onClick={() => setActiveMainSection('materials')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'materials'
-              ? 'bg-[#4165b4] text-white shadow-md font-extrabold'
-              : 'text-gray-400 hover:text-white hover:bg-[#1F1F1F]'
-              }`}
-          >
-            <BookOpen size={15} /> Tananyagaink
-          </button>
+          {isStudent && (
+            <button
+              onClick={() => setActiveMainSection('materials')}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'materials'
+                ? 'bg-[#4165b4] text-white shadow-md font-extrabold'
+                : 'text-gray-400 hover:text-white hover:bg-[#1F1F1F]'
+                }`}
+            >
+              <BookOpen size={15} /> Tananyagaink
+            </button>
+          )}
 
-          <button
-            onClick={() => setActiveMainSection('flashcards')}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'flashcards'
-              ? 'bg-[#4165b4] text-white shadow-md font-extrabold'
-              : 'text-gray-400 hover:text-white hover:bg-[#1F1F1F]'
-              }`}
-          >
-            <Bookmark size={15} /> Tanulókártyáim ({flashcards.length})
-          </button>
+          {isStudent && (
+            <button
+              onClick={() => setActiveMainSection('flashcards')}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'flashcards'
+                ? 'bg-[#4165b4] text-white shadow-md font-extrabold'
+                : 'text-gray-400 hover:text-white hover:bg-[#1F1F1F]'
+                }`}
+            >
+              <Bookmark size={15} /> Tanulókártyáim ({flashcards.length})
+            </button>
+          )}
 
           {isStudent && (
             <button
@@ -977,7 +937,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
             </button>
           )}
 
-          {!isTeacher && (
+          {isStudent && (
             <button
               onClick={() => setActiveMainSection('progress')}
               className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'progress'
@@ -1010,18 +970,6 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
                 }`}
             >
               <School size={15} /> Iskolai kapcsolat
-            </button>
-          )}
-
-          {isActiveSafetyExpert && (
-            <button
-              onClick={() => setActiveMainSection('safety-studio')}
-              className={`px-4 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-2 ${activeMainSection === 'safety-studio'
-                ? 'bg-[#4165b4] text-white shadow-md font-extrabold'
-                : 'text-gray-400 hover:text-white hover:bg-[#1F1F1F]'
-                }`}
-            >
-              <HardHat size={15} /> Munkavédelmi Stúdió
             </button>
           )}
 
@@ -1281,7 +1229,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
         )}
 
         {/* VIEW 2: TANANYAGAINK */}
-        {activeMainSection === 'materials' && (
+        {activeMainSection === 'materials' && isStudent && (
           <div className="space-y-6">
             <div className="bg-[#141414] border border-[#262626] rounded-2xl p-6 md:p-8 space-y-6 shadow-lg">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1431,7 +1379,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
         )}
 
         {/* VIEW: TANULÓKÁRTYÁIM */}
-        {activeMainSection === 'flashcards' && (
+        {activeMainSection === 'flashcards' && isStudent && (
           <div className="space-y-6">
             <div className="bg-[#141414] border border-[#262626] rounded-2xl p-6 md:p-8 space-y-6 shadow-lg">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1660,7 +1608,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
         )}
 
         {/* VIEW 4: HALADÁSOM */}
-        {activeMainSection === 'progress' && (
+        {activeMainSection === 'progress' && isStudent && (
           <div className="space-y-6">
             <div className="bg-[#141414] border border-[#262626] rounded-2xl p-6 md:p-8 space-y-6 shadow-lg">
               <h3 className="text-xl font-black text-white flex items-center gap-2">
@@ -2024,11 +1972,6 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
               </div>
             </div>
           </div>
-        )}
-
-        {/* VIEW 6B: MUNKAVÉDELMI STÚDIÓ (aktív szakértőknek) */}
-        {activeMainSection === 'safety-studio' && isActiveSafetyExpert && (
-          <SafetyStudioPanel />
         )}
 
         {/* VIEW 7: BEÁLLÍTÁSOK */}

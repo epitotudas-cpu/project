@@ -34,6 +34,7 @@ export type EditorView =
   | 'categories'
   | 'glossary'
   | 'safety'
+  | 'safety-studio'
   | 'materials'
   | 'tools'
   | 'software'
@@ -47,6 +48,8 @@ interface EditorLayoutProps {
   onNavigate: (page: string) => void;
   activeView: EditorView;
   onNavigateView: (view: EditorView) => void;
+  isActiveSafetyExpert?: boolean;
+  checkingSafetyExpert?: boolean;
   children: React.ReactNode;
 }
 
@@ -58,6 +61,7 @@ const EDITOR_NAV_ITEMS: Array<{ id: EditorView; moduleId: string; label: string;
   { id: 'categories', moduleId: 'categories', label: 'Kategóriák', icon: FolderTree },
   { id: 'glossary', moduleId: 'glossary', label: 'Fogalomtár', icon: BookOpen },
   { id: 'safety', moduleId: 'safety', label: 'Munkavédelem', icon: HardHat },
+  { id: 'safety-studio', moduleId: 'safety_studio', label: 'Munkavédelmi Stúdió', icon: HardHat },
   { id: 'materials', moduleId: 'catalog', label: 'Építőipari Anyagok', icon: BrickWall },
   { id: 'tools', moduleId: 'catalog', label: 'Eszközök & gépek enciklopédiája', icon: Drill },
   { id: 'software', moduleId: 'catalog', label: 'Szoftverek', icon: Laptop },
@@ -66,12 +70,19 @@ const EDITOR_NAV_ITEMS: Array<{ id: EditorView; moduleId: string; label: string;
   { id: 'settings', moduleId: 'settings', label: 'Téma & Beállítások', icon: Settings },
 ];
 
-export default function EditorLayout({ onNavigate, activeView, onNavigateView, children }: EditorLayoutProps) {
+export default function EditorLayout({
+  onNavigate,
+  activeView,
+  onNavigateView,
+  isActiveSafetyExpert = false,
+  checkingSafetyExpert = false,
+  children,
+}: EditorLayoutProps) {
   const { user, profile, loading, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const theme = useEditorTheme();
 
-  if (loading) {
+  if (loading || checkingSafetyExpert) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
         <div className="inline-block h-8 w-8 animate-spin rounded-full border-4 border-solid border-amber-500 border-r-transparent" />
@@ -110,7 +121,9 @@ export default function EditorLayout({ onNavigate, activeView, onNavigateView, c
     );
   }
 
-  if (!canAccessEditorPanel(profile)) {
+  const hasEditorRole = canAccessEditorPanel(profile);
+
+  if (!hasEditorRole && !isActiveSafetyExpert) {
     return (
       <AccessDeniedPage
         userEmail={profile?.email || user?.email || null}
@@ -123,8 +136,10 @@ export default function EditorLayout({ onNavigate, activeView, onNavigateView, c
 
   const role = profile?.role || 'editor';
 
-  // Filter nav items based on admin permissions assigned to Editor
+  // Filter nav items: standalone safety experts see only Safety Studio; editors/admins see permitted modules + Safety Studio if active expert
   const availableNavItems = EDITOR_NAV_ITEMS.filter((item) => {
+    if (item.id === 'safety-studio') return Boolean(isActiveSafetyExpert);
+    if (!hasEditorRole) return false;
     if (item.id === 'dashboard' || item.id === 'settings') return true;
     return canRoleAccessModule(role, item.moduleId);
   });
@@ -199,7 +214,11 @@ export default function EditorLayout({ onNavigate, activeView, onNavigateView, c
           <div className="px-3 py-2 bg-slate-950/60 rounded-xl border border-slate-800/80 text-xs">
             <span className="text-slate-400 block truncate">{profile?.email}</span>
             <span className={`${theme.textAccent} font-bold uppercase text-[10px] tracking-wider`}>
-              {profile?.role === 'admin' ? 'Adminisztrátor' : 'Szerkesztő'}
+              {profile?.role === 'admin'
+                ? 'Adminisztrátor'
+                : hasEditorRole
+                ? 'Szerkesztő'
+                : 'Munkavédelmi szakértő'}
             </span>
           </div>
 

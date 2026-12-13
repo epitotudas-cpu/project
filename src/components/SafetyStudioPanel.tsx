@@ -181,9 +181,47 @@ function ruleToFormState(rule: SafetyStudioRule): RuleFormState {
   };
 }
 
-export default function SafetyStudioPanel() {
+interface SafetyStudioPanelProps {
+  verifiedExpertAccess?: boolean;
+}
+
+export default function SafetyStudioPanel({ verifiedExpertAccess }: SafetyStudioPanelProps) {
   const { user } = useAuth();
   const toast = useToast();
+
+  const [isExpertAllowed, setIsExpertAllowed] = useState<boolean>(() => verifiedExpertAccess === true);
+  const [checkingExpertAccess, setCheckingExpertAccess] = useState<boolean>(
+    () => verifiedExpertAccess === undefined && Boolean(user?.id)
+  );
+
+  useEffect(() => {
+    if (verifiedExpertAccess !== undefined) {
+      setIsExpertAllowed(verifiedExpertAccess === true);
+      setCheckingExpertAccess(false);
+      return;
+    }
+    const uid = user?.id;
+    if (!uid) {
+      setIsExpertAllowed(false);
+      setCheckingExpertAccess(false);
+      return;
+    }
+    let active = true;
+    setCheckingExpertAccess(true);
+    checkIsActiveSafetyExpert()
+      .then((allowed) => {
+        if (active) setIsExpertAllowed(allowed === true);
+      })
+      .catch(() => {
+        if (active) setIsExpertAllowed(false);
+      })
+      .finally(() => {
+        if (active) setCheckingExpertAccess(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [verifiedExpertAccess, user?.id]);
 
   const [activeTab, setActiveTab] = useState<StudioTab>('rules');
 
@@ -313,21 +351,24 @@ export default function SafetyStudioPanel() {
   }, [user?.id]);
 
   useEffect(() => {
+    if (checkingExpertAccess || !isExpertAllowed) return;
     void loadRules();
     void loadCentralCards();
-  }, [loadRules, loadCentralCards]);
+  }, [checkingExpertAccess, isExpertAllowed, loadRules, loadCentralCards]);
 
   useEffect(() => {
+    if (checkingExpertAccess || !isExpertAllowed) return;
     if (activeTab === 'history') {
       void loadVersions(historyRuleFilter);
     }
-  }, [activeTab, historyRuleFilter, loadVersions]);
+  }, [checkingExpertAccess, isExpertAllowed, activeTab, historyRuleFilter, loadVersions]);
 
   useEffect(() => {
+    if (checkingExpertAccess || !isExpertAllowed) return;
     if (activeTab === 'collaborations') {
       void loadCollaborations();
     }
-  }, [activeTab, loadCollaborations]);
+  }, [checkingExpertAccess, isExpertAllowed, activeTab, loadCollaborations]);
 
   const collabPartnersById = useMemo(() => {
     const map = new Map<string, ShareablePartner>();
@@ -597,6 +638,26 @@ export default function SafetyStudioPanel() {
         : [...prev.target_audience, aud];
       return { ...prev, target_audience: next };
     });
+  }
+
+  if (checkingExpertAccess) {
+    return (
+      <div className="bg-[#141414] border border-[#262626] rounded-2xl p-8 flex items-center justify-center">
+        <div className="inline-block h-7 w-7 animate-spin rounded-full border-4 border-solid border-emerald-400 border-r-transparent" />
+      </div>
+    );
+  }
+
+  if (!isExpertAllowed) {
+    return (
+      <div className="bg-[#141414] border border-red-900/40 rounded-2xl p-6 text-center space-y-2">
+        <AlertCircle className="w-7 h-7 text-red-400 mx-auto" />
+        <h3 className="text-sm font-bold text-white">Hozzáférés megtagadva</h3>
+        <p className="text-xs text-gray-400">
+          A Munkavédelmi Stúdió kizárólag aktív munkavédelmi szakértői jogosultsággal érhető el.
+        </p>
+      </div>
+    );
   }
 
   return (

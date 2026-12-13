@@ -122,10 +122,11 @@ export function isStudentDashboardUser(input: StudentClassificationInput): boole
   const r = input.role ?? undefined;
   const rawR = input.rawRole ?? undefined;
   const ut = input.userType ?? undefined;
+  const hasExplicitStudentMarker = ut === 'tanulo' || r === 'student' || r === 'tanulo';
 
   if (
     r === 'admin' ||
-    r === 'editor' ||
+    (r === 'editor' && !hasExplicitStudentMarker) ||
     r === 'partner' ||
     r === 'school' ||
     r === 'teacher' ||
@@ -142,7 +143,7 @@ export function isStudentDashboardUser(input: StudentClassificationInput): boole
   }
 
   if (input.requireExplicitStudentMarker) {
-    return ut === 'tanulo' || r === 'student' || r === 'tanulo';
+    return hasExplicitStudentMarker;
   }
 
   return true;

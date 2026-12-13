@@ -194,8 +194,23 @@ describe('permissions', () => {
     expect(canAccessPartnerPanel(makeProfile('school'), 'school_admin')).toBe(true);
     expect(canAccessPartnerPanel(makeProfile('teacher'), 'instructor')).toBe(true);
 
-    // 5. Admin & Editor -> not student
+    // 5. Admin & Editor -> not student unless editor has explicit student marker
     expect(isStudentDashboardUser({ hasUser: true, role: 'admin' })).toBe(false);
     expect(isStudentDashboardUser({ hasUser: true, role: 'editor' })).toBe(false);
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'editor',
+        userType: 'tanulo',
+        requireExplicitStudentMarker: true,
+      })
+    ).toBe(true);
+    expect(
+      isStudentDashboardUser({
+        hasUser: true,
+        role: 'user',
+        requireExplicitStudentMarker: true,
+      })
+    ).toBe(false);
   });
 });

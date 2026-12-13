@@ -23,6 +23,7 @@ import { searchAll, type GlobalSearchAllResult } from '../services/searchService
 import { getArticleBySlug } from '../services/articleService';
 import { resolveRedirect } from '../services/articleRedirectsService';
 import { isStudentDashboardUser } from '../lib/permissions';
+import { checkIsActiveSafetyExpert } from '../services/safetyStudioService';
 
 interface HeaderProps {
   onNavigate: (page: string, params?: { articleSlug?: string; partnerSlug?: string; slug?: string; quizId?: string }) => void;
@@ -171,6 +172,32 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
   };
 
   const [partnerMemberRole, setPartnerMemberRole] = useState<string | null>(null);
+  const [isActiveSafetyExpert, setIsActiveSafetyExpert] = useState(false);
+  const [checkingSafetyExpert, setCheckingSafetyExpert] = useState(() => Boolean(user?.id));
+
+  useEffect(() => {
+    const uid = user?.id;
+    if (!uid) {
+      setIsActiveSafetyExpert(false);
+      setCheckingSafetyExpert(false);
+      return;
+    }
+    let active = true;
+    setCheckingSafetyExpert(true);
+    checkIsActiveSafetyExpert()
+      .then((allowed) => {
+        if (active) setIsActiveSafetyExpert(allowed === true);
+      })
+      .catch(() => {
+        if (active) setIsActiveSafetyExpert(false);
+      })
+      .finally(() => {
+        if (active) setCheckingSafetyExpert(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user) {
@@ -247,7 +274,10 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
     partnerMemberRole,
     isPartnerMember,
     isInstructor: isInstructorRole,
+    requireExplicitStudentMarker: true,
   });
+
+  const canOpenEditorPanel = isEditor || (!checkingSafetyExpert && isActiveSafetyExpert);
 
   const isPartner = Boolean(user) && isPartnerMember && !isAdmin;
   const hasVerifiedSimpleMemberAccess =
@@ -661,7 +691,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
               </button>
             )}
 
-            {isEditor && (
+            {canOpenEditorPanel && (
               <button
                 onClick={() => onNavigate('szerkeszto')}
                 className="hidden lg:flex items-center px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white text-xs lg:text-sm font-extrabold rounded-xl transition-colors whitespace-nowrap shadow-sm"
@@ -731,7 +761,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                         {isStudent ? 'Tanuló panel' : 'Fiókom'}
                       </button>
 
-                      {!isTeacher && (
+                      {isStudent && (
                         <button
                           onClick={() => { setUserMenuOpen(false); onNavigate('profile?tab=learning'); }}
                           className="w-full px-4 py-2 text-left text-gray-300 hover:bg-white/10 hover:text-white transition-colors font-medium"
@@ -792,7 +822,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                       </div>
                     )}
 
-                    {isEditor && !isAdmin && (
+                    {canOpenEditorPanel && !isAdmin && (
                       <div className="py-1">
                         <button
                           onClick={() => { setUserMenuOpen(false); onNavigate('szerkeszto'); }}
@@ -1361,7 +1391,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                   >
                     Fiókom
                   </button>
-                  {!isTeacher && (
+                  {isStudent && (
                     <button
                       tabIndex={mobileOpen ? 0 : -1}
                       onClick={() => { onNavigate('profile?tab=learning'); setMobileOpen(false); }}
@@ -1395,7 +1425,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                       Admin panel
                     </button>
                   )}
-                  {isEditor && (
+                  {canOpenEditorPanel && (
                     <button
                       tabIndex={mobileOpen ? 0 : -1}
                       onClick={() => { onNavigate('szerkeszto'); setMobileOpen(false); }}
