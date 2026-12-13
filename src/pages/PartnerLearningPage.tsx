@@ -1248,7 +1248,11 @@ export default function PartnerLearningPage({
 
   const handleSelectSignedScanFile = (file: File | undefined, isCamera: boolean) => {
     if (!file || signedScanUploading) return;
-    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+    const isPreviewable =
+      file.type.startsWith('image/') ||
+      file.type === 'application/pdf' ||
+      file.name.toLowerCase().endsWith('.pdf');
+    const previewUrl = isPreviewable ? URL.createObjectURL(file) : null;
     setPendingSignedScan((prev) => {
       if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
       return { file, previewUrl, isCamera };
@@ -1933,15 +1937,35 @@ export default function PartnerLearningPage({
                                   {formatPartnerDocSize(pendingSignedScan.file.size)})
                                 </span>
                               </div>
-                              {pendingSignedScan.previewUrl ? (
+                              {pendingSignedScan.previewUrl &&
+                              pendingSignedScan.file.type.startsWith('image/') ? (
                                 <img
                                   src={pendingSignedScan.previewUrl}
                                   alt="Aláírt jelenléti ív előnézet"
                                   className="max-h-72 w-full object-contain rounded-lg border border-slate-800 bg-black/40"
                                 />
+                              ) : pendingSignedScan.previewUrl ? (
+                                <div className="space-y-1.5">
+                                  <iframe
+                                    src={pendingSignedScan.previewUrl}
+                                    title="Aláírt jelenléti ív PDF előnézet"
+                                    className="h-72 w-full rounded-lg border border-slate-800 bg-white"
+                                  />
+                                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                                    <span>PDF dokumentum: {pendingSignedScan.file.name}</span>
+                                    <a
+                                      href={pendingSignedScan.previewUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="text-cyan-300 hover:underline font-semibold"
+                                    >
+                                      Megnyitás új lapon
+                                    </a>
+                                  </div>
+                                </div>
                               ) : (
                                 <div className="p-3 rounded-lg border border-slate-800 bg-slate-900/70 text-xs text-slate-300">
-                                  PDF dokumentum kiválasztva: {pendingSignedScan.file.name}
+                                  Dokumentum kiválasztva: {pendingSignedScan.file.name}
                                 </div>
                               )}
                               <div className="flex flex-wrap items-center justify-end gap-2">

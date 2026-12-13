@@ -650,6 +650,8 @@ export function areAllRegisteredAttendeesVerified(
     user_id?: string | null;
     attendanceStatus?: TrainingAttendanceStatusValue;
     attendance_status?: TrainingAttendanceStatusValue;
+    verificationMethod?: 'manual' | 'qr_token' | null;
+    verification_method?: 'manual' | 'qr_token' | null;
   }>
 ): boolean {
   const registered = (attendees || []).filter((att) => Boolean(att.userId ?? att.user_id));
@@ -658,7 +660,11 @@ export function areAllRegisteredAttendeesVerified(
   for (const att of registered) {
     const status = att.attendanceStatus ?? att.attendance_status;
     if (!status || status === 'invited') return false;
-    if (status === 'present') hasPresent = true;
+    if (status === 'present') {
+      const method = att.verificationMethod ?? att.verification_method ?? null;
+      if (method !== 'qr_token') return false;
+      hasPresent = true;
+    }
   }
   return hasPresent;
 }

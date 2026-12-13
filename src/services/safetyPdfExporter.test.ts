@@ -532,11 +532,31 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
     ).toBe('mixed');
   });
 
-  it('checks whether all registered attendees are verified with at least one present', () => {
+  it('checks whether all registered attendees are verified with qr_token and at least one present', () => {
     expect(areAllRegisteredAttendeesVerified([])).toBe(false);
     expect(
       areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present', verificationMethod: 'qr_token' },
+      ])
+    ).toBe(true);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present', verificationMethod: 'manual' },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present', verificationMethod: null },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
         { userId: 'u1', attendanceStatus: 'present' },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u1', attendanceStatus: 'present', verificationMethod: 'qr_token' },
         { userId: 'u2', attendanceStatus: 'invited' },
       ])
     ).toBe(false);
@@ -548,7 +568,7 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
     ).toBe(false);
     expect(
       areAllRegisteredAttendeesVerified([
-        { userId: 'u1', attendanceStatus: 'present' },
+        { userId: 'u1', attendanceStatus: 'present', verificationMethod: 'qr_token' },
         { userId: 'u2', attendanceStatus: 'absent' },
       ])
     ).toBe(true);

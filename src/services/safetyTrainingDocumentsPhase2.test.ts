@@ -14,6 +14,13 @@ describe('Phase 2 partneradmin document upload permissions & contracts', () => {
     ),
     'utf8'
   );
+  const blockManualMigrationSql = readFileSync(
+    resolve(
+      process.cwd(),
+      'supabase/migrations/20261213103000_phase6_block_manual_registered_present.sql'
+    ),
+    'utf8'
+  );
   const edgeFnCode = readFileSync(
     resolve(process.cwd(), 'supabase/functions/safety-training-documents/index.ts'),
     'utf8'
@@ -45,7 +52,11 @@ describe('Phase 2 partneradmin document upload permissions & contracts', () => {
 
   it('handles all 3 attendee group compositions correctly for Phase 2 document rules', () => {
     const registeredOnly = [
-      { userId: 'u-1', attendanceStatus: 'present' as const },
+      {
+        userId: 'u-1',
+        attendanceStatus: 'present' as const,
+        verificationMethod: 'qr_token' as const,
+      },
       { userId: 'u-2', attendanceStatus: 'absent' as const },
     ];
     expect(classifyTrainingAttendeeGroup(registeredOnly)).toBe('registered_only');
@@ -70,5 +81,38 @@ describe('Phase 2 partneradmin document upload permissions & contracts', () => {
     ];
     expect(classifyTrainingAttendeeGroup(externalOnly)).toBe('external_only');
     expect(areAllRegisteredAttendeesVerified(externalOnly)).toBe(false);
+  });
+
+  it('SQL guard_safety_training_child_write blocks manual present for registered users while keeping qr_checkin and external paper flow', () => {
+    expect(blockManualMigrationSql).toContain(
+      'CREATE OR REPLACE FUNCTION public.guard_safety_training_child_write()'
+    );
+    expect(blockManualMigrationSql).toContain("AND op_type = 'qr_checkin'");
+    expect(blockManualMigrationSql).toContain('AND NEW.user_id IS NOT NULL');
+    expect(blockManualMigrationSql).toContain("AND NEW.attendance_status = 'present'");
+    expect(blockManualMigrationSql).toContain(
+      'Regisztrált dolgozó jelenléte kizárólag hitelesített QR-beváltással igazolható.'
+    );
+    expect(blockManualMigrationSql).toContain("NEW.verification_method := 'qr_token'");
+  });
+
+  it('rejects auto-archive eligibility when any registered attendee is present without qr_token', () => {
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u-1', attendanceStatus: 'present', verificationMethod: 'manual' },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u-1', attendanceStatus: 'present', verificationMethod: 'qr_token' },
+        { userId: 'u-2', attendanceStatus: 'present', verificationMethod: null },
+      ])
+    ).toBe(false);
+    expect(
+      areAllRegisteredAttendeesVerified([
+        { userId: 'u-1', attendanceStatus: 'present', verificationMethod: 'qr_token' },
+        { userId: 'u-2', attendanceStatus: 'absent' },
+      ])
+    ).toBe(true);
   });
 });
