@@ -289,7 +289,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return reply(cors, 400, { success: false, error: 'Lezárt esemény helyesbítéséhez legalább 5 karakteres indoklás szükséges.' });
       }
 
-      const { data: event, error: eventError } = await userClient
+      const { data: event, error: eventError } = await adminClient
         .from('safety_training_events')
         .select('id, partner_id, owner_user_id, status')
         .eq('id', eventId)
