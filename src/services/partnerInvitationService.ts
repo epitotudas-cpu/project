@@ -46,10 +46,15 @@ export interface CreateInvitationPayload {
 
 function generateRandomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let rand = '';
-  for (let i = 0; i < 6; i++) {
-    rand += chars.charAt(Math.floor(Math.random() * chars.length));
+  const cryptoApi = globalThis.crypto;
+
+  if (!cryptoApi?.getRandomValues) {
+    throw new Error('Biztonságos meghívókód-generálás nem érhető el ebben a böngészőben.');
   }
+
+  // 256 is divisible by 32, so byte % alphabet length has no modulo bias.
+  const randomBytes = cryptoApi.getRandomValues(new Uint8Array(10));
+  const rand = Array.from(randomBytes, (byte) => chars[byte % chars.length]).join('');
   return `ET-INV-${rand}`;
 }
 
