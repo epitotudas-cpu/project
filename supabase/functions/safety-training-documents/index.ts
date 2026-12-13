@@ -233,6 +233,15 @@ function asString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+function constantTimeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function requireUser(req: Request, supabaseUrl: string, anonKey: string) {
   const token = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
   if (!token) throw Object.assign(new Error('Hitelesített munkamenet szükséges.'), { status: 401 });
@@ -260,12 +269,130 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const anonKey = requiredEnv('SUPABASE_ANON_KEY');
     const serviceKey = requiredEnv('SUPABASE_SERVICE_ROLE_KEY');
     const r2 = getR2Config();
-    const { userId, userClient } = await requireUser(req, supabaseUrl, anonKey);
     const adminClient = createClient(supabaseUrl, serviceKey);
     const body = await req.json().catch(() => null) as JsonObject | null;
     if (!body || typeof body !== 'object') return reply(cors, 400, { success: false, error: 'Érvénytelen JSON.' });
 
     const action = asString(body.action);
+
+    if (action === 'run-scheduled-r2-purge') {
+      const cronSecret = (Deno.env.get('R2_PURGE_CRON_SECRET') || '').trim();
+      const providedSecret = (req.headers.get('x-purge-cron-secret') || '').trim();
+      const bearerToken = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+      if (
+        !cronSecret ||
+        !constantTimeEqual(providedSecret, cronSecret) ||
+        !constantTimeEqual(bearerToken, serviceKey)
+      ) {
+        return reply(cors, 401, {
+          success: false,
+          error: 'Jogosulatlan ütemezett R2-takarítási hívás.',
+        });
+      }
+
+      const rawLimit = Number(body.limit);
+      const batchLimit = Number.isSafeInteger(rawLimit)
+        ? Math.min(Math.max(rawLimit, 1), 50)
+        : 20;
+
+      const { data: enqueuedCount, error: enqueueErr } = await adminClient.rpc(
+        'service_enqueue_expired_r2_purges',
+        { p_retention_days: 7 }
+      );
+      if (enqueueErr) {
+        throw new Error(enqueueErr.message || 'Az ütemezett purge sorba állítása sikertelen.');
+      }
+
+      const { data: dueItems, error: dueErr } = await adminClient.rpc(
+        'service_list_due_r2_purges',
+        { p_limit: batchLimit }
+      );
+      if (dueErr) {
+        throw new Error(dueErr.message || 'Az esedékes purge tételek lekérdezése sikertelen.');
+      }
+
+      const items = (Array.isArray(dueItems) ? dueItems : []) as Array<{
+        id: string;
+        storage_path: string;
+      }>;
+
+      let purged = 0;
+      let skipped = 0;
+      let failed = 0;
+      const errors: Array<{ queue_id: string; error: string }> = [];
+
+      for (const item of items) {
+        try {
+          const { data: started, error: beginError } = await adminClient.rpc(
+            'service_begin_r2_purge',
+            { p_queue_id: item.id }
+          );
+          if (
+            beginError &&
+            (beginError.code === '55P03' ||
+              beginError.message?.includes('már folyamatban van'))
+          ) {
+            skipped += 1;
+            continue;
+          }
+          const intentRow = Array.isArray(started) ? started[0] : started;
+          if (beginError || !intentRow?.delete_intent_id || !intentRow?.storage_path) {
+            throw new Error(beginError?.message || 'A purge nem indítható.');
+          }
+
+          const deleteResp = await signedR2Request(r2, 'DELETE', intentRow.storage_path);
+          const wasDeleted = deleteResp.ok || deleteResp.status === 404;
+          const updatePayload = wasDeleted
+            ? { status: 'r2_deleted', r2_http_status: deleteResp.status || 204, error_detail: null }
+            : {
+                status: 'r2_failed',
+                r2_http_status: deleteResp.status,
+                error_detail: `R2 DELETE HTTP ${deleteResp.status}`,
+              };
+
+          const { error: updateError } = await adminClient
+            .from('safety_training_document_delete_intents')
+            .update(updatePayload)
+            .eq('id', intentRow.delete_intent_id)
+            .in('status', ['pending', 'r2_failed']);
+          if (updateError) {
+            throw new Error('Az R2 törlés eredményét nem sikerült rögzíteni.');
+          }
+
+          const { error: completeError } = await adminClient.rpc('service_complete_r2_purge', {
+            p_delete_intent_id: intentRow.delete_intent_id,
+          });
+          if (completeError) {
+            throw new Error(completeError.message);
+          }
+
+          if (wasDeleted) {
+            purged += 1;
+          } else {
+            failed += 1;
+            errors.push({ queue_id: item.id, error: `R2 DELETE HTTP ${deleteResp.status}` });
+          }
+        } catch (itemErr) {
+          failed += 1;
+          errors.push({
+            queue_id: item.id,
+            error: itemErr instanceof Error ? itemErr.message : 'Ismeretlen R2 takarítási hiba.',
+          });
+        }
+      }
+
+      return reply(cors, 200, {
+        success: true,
+        enqueued: Number(enqueuedCount ?? 0),
+        processed: items.length,
+        purged,
+        skipped,
+        failed,
+        errors,
+      });
+    }
+
+    const { userId, userClient } = await requireUser(req, supabaseUrl, anonKey);
 
     if (action === 'create-upload-url') {
       const eventId = body.event_id;
