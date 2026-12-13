@@ -117,7 +117,7 @@ const handler = async (req: Request): Promise<Response> => {
 
     if (invitationId) {
       const invRes = await fetch(
-        `${supabaseUrl}/rest/v1/partner_invitations?id=eq.${encodeURIComponent(invitationId)}&select=id,email,code,partner_id,organization_name,expires_at,created_by,partners(name)`,
+        `${supabaseUrl}/rest/v1/partner_invitations?id=eq.${encodeURIComponent(invitationId)}&select=id,email,code,partner_id,organization_name,expires_at,created_by,status,used_at,partners(name)`,
         {
           headers: {
             Authorization: `Bearer ${serviceRoleKey || token}`,
@@ -135,10 +135,24 @@ const handler = async (req: Request): Promise<Response> => {
         );
       }
 
-      let isAuthorized = role === 'admin' || role === 'editor' || inv.created_by === userId;
+      const expiresAt = Date.parse(String(inv.expires_at || ''));
+      if (
+        inv.status !== 'active' ||
+        inv.used_at != null ||
+        !Number.isFinite(expiresAt) ||
+        expiresAt <= Date.now()
+      ) {
+        return new Response(
+          JSON.stringify({ ok: false, error: 'Csak aktív, fel nem használt és le nem járt meghívó küldhető újra.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 409 }
+        );
+      }
+
+      // A creator flag alone is not authority: partner membership must still be active.
+      let isAuthorized = role === 'admin' || role === 'editor';
       if (!isAuthorized && inv.partner_id) {
         const memberRes = await fetch(
-          `${supabaseUrl}/rest/v1/partner_users?partner_id=eq.${encodeURIComponent(inv.partner_id)}&user_id=eq.${encodeURIComponent(userId)}&member_role=in.(owner,admin)&select=partner_id`,
+          `${supabaseUrl}/rest/v1/partner_users?partner_id=eq.${encodeURIComponent(inv.partner_id)}&user_id=eq.${encodeURIComponent(userId)}&or=${encodeURIComponent('(member_role.in.(owner,admin,school_admin,partner_admin),role.in.(owner,admin,school_admin,partner_admin))')}&select=partner_id`,
           {
             headers: {
               Authorization: `Bearer ${serviceRoleKey || token}`,
