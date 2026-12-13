@@ -1,4 +1,4 @@
-# ÉpítőTudás – Security migration source sync (phases 2–11)
+# ÉpítőTudás – Security migration source sync (phases 2–12)
 
 These migration files are the source/history copies of changes that have **already been applied** to the production Supabase project `olmavxcmkvvcebgqxohe` on 2026-12-13.
 
@@ -18,5 +18,6 @@ The SQL files live in `supabase/migrations/` and are intentionally kept as separ
 | 9 | `20261213174246_epitotudas_retire_unused_reference_staging_policies_phase9.sql` | Remove obsolete authenticated policies from the unused private staging bucket. |
 | 10 | `20261213174548_epitotudas_share_recipient_active_collaboration_scope_phase10.sql` | Limit individual recipient PII and selected-user shares to active expert–partner collaboration. |
 | 11 | `20261213175042_epitotudas_partner_invitation_code_entropy_phase11.sql` | Generate new partner invitation codes with 10 cryptographically random characters; existing codes remain valid. |
+| 12 | `20261213181727_epitotudas_finalize_reference_image_storage_metadata_guard_phase12.sql` | Require an existing final Storage object whose stored size and declared MIME match the upload intent before inserting the image record. This does not inspect magic bytes. |
 
 The companion frontend update for the fallback invitation-code generator is in `src/services/partnerInvitationService.ts`. It is not part of the SQL migrations.
