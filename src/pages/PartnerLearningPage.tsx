@@ -245,6 +245,24 @@ function formatPartnerDocSize(bytes: number): string {
 
 const PARTNER_ADMIN_ROLES = new Set(['owner', 'admin', 'school_admin', 'partner_admin']);
 
+const PARTNER_LEARNING_TAB_KEY = 'epitotudas_partner_learning_tab';
+const PARTNER_LEARNING_EVENT_KEY = 'epitotudas_partner_learning_event_id';
+type PartnerLearningTab =
+  | 'courses'
+  | 'quizzes'
+  | 'presentations'
+  | 'training_events'
+  | 'my_trainings'
+  | 'safety_experts';
+const VALID_PARTNER_LEARNING_TABS = new Set<PartnerLearningTab>([
+  'courses',
+  'quizzes',
+  'presentations',
+  'training_events',
+  'my_trainings',
+  'safety_experts',
+]);
+
 export default function PartnerLearningPage({
   partnerId: propPartnerId,
   partnerName,
@@ -284,7 +302,23 @@ export default function PartnerLearningPage({
     };
   }, [propPartnerId, profilePartnerId, profile?.id]);
 
-  const [activeTab, setActiveTab] = useState<'courses' | 'quizzes' | 'presentations' | 'training_events' | 'my_trainings' | 'safety_experts'>('courses');
+  const [activeTab, setActiveTab] = useState<PartnerLearningTab>(() => {
+    try {
+      const saved = sessionStorage.getItem(PARTNER_LEARNING_TAB_KEY) as PartnerLearningTab | null;
+      if (saved && VALID_PARTNER_LEARNING_TABS.has(saved)) return saved;
+    } catch {
+      // Ignore sessionStorage errors in restricted browser modes
+    }
+    return 'courses';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(PARTNER_LEARNING_TAB_KEY, activeTab);
+    } catch {
+      // Ignore sessionStorage errors in restricted browser modes
+    }
+  }, [activeTab]);
   const [isPartnerAdminUser, setIsPartnerAdminUser] = useState<boolean>(() => isAdmin(profile));
   const [isActualPartnerAdmin, setIsActualPartnerAdmin] = useState<boolean>(false);
 
@@ -561,9 +595,16 @@ export default function PartnerLearningPage({
         setEventAttendees([]);
         setPartnerMembers([]);
       } else {
-        setSelectedTrainingEvent((prev) =>
-          prev ? rows.find((r) => r.event_id === prev.event_id) || rows[0] || null : rows[0] || null
-        );
+        let savedEventId: string | null = null;
+        try {
+          savedEventId = sessionStorage.getItem(PARTNER_LEARNING_EVENT_KEY);
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        setSelectedTrainingEvent((prev) => {
+          const targetId = prev?.event_id || savedEventId;
+          return targetId ? rows.find((r) => r.event_id === targetId) || rows[0] || null : rows[0] || null;
+        });
       }
     } catch (err) {
       if (trainingEventsReqIdRef.current !== reqId) return;
@@ -582,11 +623,14 @@ export default function PartnerLearningPage({
   }, [isPartnerAdminUser, currentPartnerId]);
 
   const loadPartnerEventAttendees = useCallback(
-    async (ev: PartnerAdminTrainingEvent) => {
+    async (ev: PartnerAdminTrainingEvent, options?: { silent?: boolean }) => {
       if (!currentPartnerId) return;
+      const silent = options?.silent === true;
       const reqId = ++attendeesReqIdRef.current;
-      setAttendeesLoading(true);
-      setAttendeesError(null);
+      if (!silent) {
+        setAttendeesLoading(true);
+        setAttendeesError(null);
+      }
       try {
         const [attRes, membersRes, docsRes] = await Promise.all([
           supabase
@@ -636,12 +680,14 @@ export default function PartnerLearningPage({
         }
       } catch (err) {
         if (attendeesReqIdRef.current !== reqId) return;
-        setAttendeesError(
-          err instanceof Error ? err.message : 'Nem sikerült betölteni a résztvevőket.'
-        );
-        setEventAttendees([]);
+        if (!silent) {
+          setAttendeesError(
+            err instanceof Error ? err.message : 'Nem sikerült betölteni a résztvevőket.'
+          );
+          setEventAttendees([]);
+        }
       } finally {
-        if (attendeesReqIdRef.current === reqId) {
+        if (!silent && attendeesReqIdRef.current === reqId) {
           setAttendeesLoading(false);
         }
       }
@@ -668,6 +714,49 @@ export default function PartnerLearningPage({
     }
     void loadPartnerEventAttendees(selectedTrainingEvent);
   }, [activeTab, selectedTrainingEvent, loadPartnerEventAttendees]);
+
+  useEffect(() => {
+    if (!selectedTrainingEvent?.event_id) return;
+    try {
+      sessionStorage.setItem(PARTNER_LEARNING_EVENT_KEY, selectedTrainingEvent.event_id);
+    } catch {
+      // Ignore sessionStorage errors in restricted browser modes
+    }
+  }, [selectedTrainingEvent?.event_id]);
+
+  // Csendes automatikus résztvevőlista-frissítés folyamatban lévő esemény vagy nyitott QR-modal alatt
+  useEffect(() => {
+    if (
+      activeTab !== 'training_events' ||
+      !selectedTrainingEvent ||
+      (selectedTrainingEvent.status !== 'in_progress' && !qrModalState)
+    ) {
+      return;
+    }
+
+    const refreshQuietly = () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
+    };
+
+    const intervalId = window.setInterval(refreshQuietly, 4000);
+    const handleFocus = () => {
+      void loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [activeTab, selectedTrainingEvent, qrModalState, loadPartnerEventAttendees]);
 
   const loadMyTrainings = useCallback(async () => {
     if (!currentUserId || !currentPartnerId) {
@@ -2652,7 +2741,12 @@ export default function PartnerLearningPage({
         attendeeName={qrModalState?.attendeeName || ''}
         eventTitle={qrModalState?.eventTitle || ''}
         issued={qrModalState?.issued || null}
-        onClose={() => setQrModalState(null)}
+        onClose={() => {
+          setQrModalState(null);
+          if (selectedTrainingEvent) {
+            void loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
+          }
+        }}
       />
 
     </div>

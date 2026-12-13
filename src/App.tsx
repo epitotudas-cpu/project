@@ -396,10 +396,47 @@ function EditorPanelContent({ onNavigate }: { onNavigate: (page: string) => void
   );
 }
 
+const PARTNER_VIEW_STORAGE_KEY = 'epitotudas_partner_view';
+const VALID_PARTNER_VIEWS = new Set<PartnerView>([
+  'dashboard',
+  'classes',
+  'students',
+  'materials',
+  'package_builder',
+  'assigned_materials',
+  'tests',
+  'progress',
+  'settings',
+  'partner_profile',
+  'partner_offers',
+  'partner_products',
+  'partner_articles',
+  'partner_learning',
+  'categories',
+  'catalog',
+  'partner_stats',
+]);
+
 function PartnerPanelContent({ onNavigate }: { onNavigate: (page: string, params?: { partnerSlug?: string; slug?: string; articleSlug?: string }) => void }) {
   const { user, profile } = useAuth();
   const toast = useToast();
-  const [partnerView, setPartnerView] = useState<PartnerView>('dashboard');
+  const [partnerView, setPartnerView] = useState<PartnerView>(() => {
+    try {
+      const saved = sessionStorage.getItem(PARTNER_VIEW_STORAGE_KEY) as PartnerView | null;
+      if (saved && VALID_PARTNER_VIEWS.has(saved)) return saved;
+    } catch {
+      // Ignore sessionStorage errors in restricted browser modes
+    }
+    return 'dashboard';
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(PARTNER_VIEW_STORAGE_KEY, partnerView);
+    } catch {
+      // Ignore sessionStorage errors in restricted browser modes
+    }
+  }, [partnerView]);
   const [memberRole, setMemberRole] = useState<string | null>(null);
   const [isSchoolCategory, setIsSchoolCategory] = useState(false);
   const [currentPartner, setCurrentPartner] = useState<Partner | null>(null);
@@ -1564,6 +1601,9 @@ function AppContent() {
     } else if (authEvent === 'SIGNED_OUT') {
       try {
         sessionStorage.removeItem('epitotudas_active_page');
+        sessionStorage.removeItem(PARTNER_VIEW_STORAGE_KEY);
+        sessionStorage.removeItem('epitotudas_partner_learning_tab');
+        sessionStorage.removeItem('epitotudas_partner_learning_event_id');
       } catch {
         // ignore
       }
