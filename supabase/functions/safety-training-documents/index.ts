@@ -319,7 +319,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           }
         } else {
           const canPartnerAdminUpload =
-            event.status !== 'closed' &&
+            ['scheduled', 'in_progress', 'completed'].includes(event.status) &&
             ['attendance_sheet_pdf', 'signed_attendance_scan'].includes(documentType);
           if (!canPartnerAdminUpload) {
             return reply(cors, 403, {

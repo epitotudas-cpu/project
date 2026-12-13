@@ -633,4 +633,39 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
     expect(allTexts).toContain('Külsős Béla');
     expect(allTexts).not.toContain('Regisztrált János');
   });
+
+  it('separates present attendees from absent/non-present attendees and omits signature boxes for absent external workers', async () => {
+    await generateTrainingAttendanceSheetPdf({
+      eventTitle: 'Hiányzók tesztje',
+      partnerName: '78-as Építők Kft.',
+      location: 'Budapest',
+      eventDateText: '2026. 12. 13. 10:00',
+      trainerName: 'Teszt Oktató',
+      presentationTitle: 'Alapok',
+      presentationVersion: 2,
+      mode: 'paper_signature',
+      attendees: [
+        {
+          fullName: 'Jelenlévő Külsős',
+          jobTitle: 'Ács',
+          attendanceStatus: 'present',
+          userId: null,
+        },
+        {
+          fullName: 'Hiányzó Külsős',
+          jobTitle: 'Kőműves',
+          attendanceStatus: 'absent',
+          userId: null,
+        },
+      ],
+    });
+
+    const doc = createdDocs[createdDocs.length - 1];
+    const allTexts = doc.text.mock.calls.flatMap((c) =>
+      Array.isArray(c[0]) ? c[0] : [c[0]]
+    );
+    expect(allTexts).toContain('Jelenlévők (1)');
+    expect(allTexts).toContain('Hiányzók / távol lévők (1)');
+    expect(allTexts).toContain('Nem ír alá (Hiányzott)');
+  });
 });

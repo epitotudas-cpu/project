@@ -34,8 +34,9 @@ describe('Phase 2 partneradmin document upload permissions & contracts', () => {
     expect(migrationSql).toContain('észrevétlen felülírás nem engedélyezett');
   });
 
-  it('Edge Function create-upload-url enforces partneradmin role via RPC, doc type allowlist, closed block, and 409 overwrite guard', () => {
+  it('Edge Function create-upload-url enforces partneradmin role via RPC, doc type allowlist, open status check, and 409 overwrite guard', () => {
     expect(edgeFnCode).toContain('can_partner_admin_view_training_event');
+    expect(edgeFnCode).toContain("['scheduled', 'in_progress', 'completed'].includes(event.status)");
     expect(edgeFnCode).toContain("['attendance_sheet_pdf', 'signed_attendance_scan'].includes(documentType)");
     expect(edgeFnCode).toContain("event.status === 'closed'");
     expect(edgeFnCode).toContain("event.status === 'cancelled'");

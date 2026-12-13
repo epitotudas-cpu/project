@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, Upload, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
+import { Pencil, XCircle, Plus, BookOpen, HelpCircle, AlertCircle, Send, Presentation, Calendar, Users, UserPlus, Trash2, Check, X, FileText, Download, Upload, Camera, MapPin, Clock, RefreshCw, ShieldCheck, Ban, Play, QrCode } from 'lucide-react';
 import {
   listActiveSafetyExpertsForPartner,
   listPartnerExpertCollaborations,
@@ -356,7 +356,13 @@ export default function PartnerLearningPage({
   const [autoPdfUploading, setAutoPdfUploading] = useState(false);
   const [autoPdfError, setAutoPdfError] = useState<string | null>(null);
   const [signedScanUploading, setSignedScanUploading] = useState(false);
+  const [pendingSignedScan, setPendingSignedScan] = useState<{
+    file: File;
+    previewUrl: string | null;
+    isCamera: boolean;
+  } | null>(null);
   const signedScanInputRef = useRef<HTMLInputElement | null>(null);
+  const signedCameraInputRef = useRef<HTMLInputElement | null>(null);
   const autoPdfAttemptedKeyRef = useRef<string | null>(null);
   const [eventPlayerSource, setEventPlayerSource] = useState<TrainingEventPresentationPlayerSource | null>(null);
   const [launchingEventPresentation, setLaunchingEventPresentation] = useState(false);
@@ -946,6 +952,10 @@ export default function PartnerLearningPage({
         toast.error('Ez a regisztrált partnerfelhasználó már szerepel az esemény résztvevői között.');
         return;
       }
+      if (newAttendeeStatus === 'present') {
+        toast.error('Regisztrált dolgozó jelenléte kizárólag saját QR-hitelesítéssel igazolható.');
+        return;
+      }
     }
 
     setAttendeeSaving(true);
@@ -994,6 +1004,10 @@ export default function PartnerLearningPage({
       toast.error('A munkakör legfeljebb 120 karakter lehet.');
       return;
     }
+    if (row.user_id && editAttendeeStatus === 'present' && row.attendance_status !== 'present') {
+      toast.error('Regisztrált dolgozó jelenléte kizárólag saját QR-hitelesítéssel igazolható.');
+      return;
+    }
 
     setAttendeeSaving(true);
     try {
@@ -1022,6 +1036,10 @@ export default function PartnerLearningPage({
   ) => {
     if (!selectedTrainingEvent || !['scheduled', 'in_progress'].includes(selectedTrainingEvent.status)) {
       toast.error('Csak ütemezett vagy folyamatban lévő esemény résztvevői módosíthatók.');
+      return;
+    }
+    if (row.user_id && nextStatus === 'present' && row.attendance_status !== 'present') {
+      toast.error('Regisztrált dolgozó jelenléte kizárólag saját QR-hitelesítéssel igazolható.');
       return;
     }
     setAttendeeSaving(true);
@@ -1155,6 +1173,10 @@ export default function PartnerLearningPage({
 
   useEffect(() => {
     setAutoPdfError(null);
+    setPendingSignedScan((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
   }, [selectedTrainingEvent?.event_id]);
 
   useEffect(() => {
@@ -1167,7 +1189,8 @@ export default function PartnerLearningPage({
       return;
     }
     if (attendeesLoading || autoPdfUploading) return;
-    if (classifyTrainingAttendeeGroup(eventAttendees) !== 'registered_only') return;
+    const groupType = classifyTrainingAttendeeGroup(eventAttendees);
+    if (groupType !== 'registered_only' && groupType !== 'mixed') return;
     if (!areAllRegisteredAttendeesVerified(eventAttendees)) return;
 
     const hasActiveAttendancePdf = eventDocuments.some(
@@ -1214,16 +1237,35 @@ export default function PartnerLearningPage({
     }
   };
 
-  const handleUploadSignedAttendanceScan = async (file: File | undefined) => {
-    if (!file || !selectedTrainingEvent || signedScanUploading) return;
+  const handleCancelSignedScanPreview = useCallback(() => {
+    setPendingSignedScan((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return null;
+    });
+    if (signedScanInputRef.current) signedScanInputRef.current.value = '';
+    if (signedCameraInputRef.current) signedCameraInputRef.current.value = '';
+  }, []);
+
+  const handleSelectSignedScanFile = (file: File | undefined, isCamera: boolean) => {
+    if (!file || signedScanUploading) return;
+    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+    setPendingSignedScan((prev) => {
+      if (prev?.previewUrl) URL.revokeObjectURL(prev.previewUrl);
+      return { file, previewUrl, isCamera };
+    });
+  };
+
+  const handleConfirmSignedScanUpload = async () => {
+    if (!pendingSignedScan || !selectedTrainingEvent || signedScanUploading) return;
     setSignedScanUploading(true);
     try {
       await uploadSafetyTrainingDocument({
         eventId: selectedTrainingEvent.event_id,
         documentType: 'signed_attendance_scan',
-        file,
+        file: pendingSignedScan.file,
       });
       toast.success('Az aláírt jelenléti ív feltöltése sikeres.');
+      handleCancelSignedScanPreview();
       await loadPartnerEventAttendees(selectedTrainingEvent, { silent: true });
     } catch (err) {
       toast.error(
@@ -1231,9 +1273,6 @@ export default function PartnerLearningPage({
       );
     } finally {
       setSignedScanUploading(false);
-      if (signedScanInputRef.current) {
-        signedScanInputRef.current.value = '';
-      }
     }
   };
 
@@ -1505,11 +1544,13 @@ export default function PartnerLearningPage({
                               Object.keys(
                                 PARTNER_ATTENDEE_STATUS_LABELS
                               ) as PartnerAttendanceStatus[]
-                            ).map((st) => (
-                              <option key={st} value={st}>
-                                {PARTNER_ATTENDEE_STATUS_LABELS[st]}
-                              </option>
-                            ))}
+                            )
+                              .filter((st) => !(attendeeMode === 'registered' && st === 'present'))
+                              .map((st) => (
+                                <option key={st} value={st}>
+                                  {PARTNER_ATTENDEE_STATUS_LABELS[st]}
+                                </option>
+                              ))}
                           </select>
                         </div>
 
@@ -1575,7 +1616,15 @@ export default function PartnerLearningPage({
                                         PARTNER_ATTENDEE_STATUS_LABELS
                                       ) as PartnerAttendanceStatus[]
                                     ).map((st) => (
-                                      <option key={st} value={st}>
+                                      <option
+                                        key={st}
+                                        value={st}
+                                        disabled={
+                                          Boolean(att.user_id) &&
+                                          st === 'present' &&
+                                          att.attendance_status !== 'present'
+                                        }
+                                      >
                                         {PARTNER_ATTENDEE_STATUS_LABELS[st]}
                                       </option>
                                     ))}
@@ -1664,7 +1713,15 @@ export default function PartnerLearningPage({
                                           PARTNER_ATTENDEE_STATUS_LABELS
                                         ) as PartnerAttendanceStatus[]
                                       ).map((st) => (
-                                        <option key={st} value={st}>
+                                        <option
+                                          key={st}
+                                          value={st}
+                                          disabled={
+                                            Boolean(att.user_id) &&
+                                            st === 'present' &&
+                                            att.attendance_status !== 'present'
+                                          }
+                                        >
                                           {PARTNER_ATTENDEE_STATUS_LABELS[st]}
                                         </option>
                                       ))}
@@ -1769,14 +1826,38 @@ export default function PartnerLearningPage({
                                   canUploadScan && (
                                     <>
                                       <input
+                                        ref={signedCameraInputRef}
+                                        type="file"
+                                        accept="image/*"
+                                        capture="environment"
+                                        className="hidden"
+                                        onChange={(e) =>
+                                          handleSelectSignedScanFile(e.target.files?.[0], true)
+                                        }
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={signedScanUploading || hasActiveSignedScan}
+                                        title={
+                                          hasActiveSignedScan
+                                            ? 'Már van aktív aláírt jelenléti ív feltöltve ehhez az eseményhez.'
+                                            : 'Hátsó kamera megnyitása az aláírt ív lefényképezéséhez'
+                                        }
+                                        onClick={() => signedCameraInputRef.current?.click()}
+                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-200 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Camera size={12} />
+                                        {hasActiveSignedScan
+                                          ? 'Aláírt ív feltöltve'
+                                          : 'Aláírt jelenléti ív lefényképezése'}
+                                      </button>
+                                      <input
                                         ref={signedScanInputRef}
                                         type="file"
                                         accept=".pdf,image/jpeg,image/png,image/webp"
                                         className="hidden"
                                         onChange={(e) =>
-                                          void handleUploadSignedAttendanceScan(
-                                            e.target.files?.[0]
-                                          )
+                                          handleSelectSignedScanFile(e.target.files?.[0], false)
                                         }
                                       />
                                       <button
@@ -1788,14 +1869,10 @@ export default function PartnerLearningPage({
                                             : undefined
                                         }
                                         onClick={() => signedScanInputRef.current?.click()}
-                                        className="px-2.5 py-1.5 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-200 border border-emerald-500/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
                                       >
                                         <Upload size={12} />
-                                        {signedScanUploading
-                                          ? 'Feltöltés...'
-                                          : hasActiveSignedScan
-                                          ? 'Aláírt ív feltöltve'
-                                          : 'Aláírt ív feltöltése'}
+                                        Fájl kiválasztása
                                       </button>
                                     </>
                                   )}
@@ -1803,44 +1880,103 @@ export default function PartnerLearningPage({
                             )}
                           </div>
 
-                          {canManageEventDocs && groupType === 'registered_only' && (
-                            <div className="text-[11px] rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border-slate-800 text-slate-300">
-                              {hasActiveAttendancePdf ? (
-                                <span className="text-emerald-300 font-semibold">
-                                  A digitális jelenléti PDF automatikusan archiválásra került.
-                                </span>
-                              ) : autoPdfUploading ? (
-                                <span className="text-cyan-300 font-semibold">
-                                  Digitális jelenléti PDF automatikus generálása és archiválása...
-                                </span>
-                              ) : autoPdfError ? (
-                                <>
-                                  <span className="text-rose-300">
-                                    Automatikus archiválási hiba: {autoPdfError}
+                          {canManageEventDocs &&
+                            (groupType === 'registered_only' || groupType === 'mixed') && (
+                              <div className="text-[11px] rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border-slate-800 text-slate-300">
+                                {hasActiveAttendancePdf ? (
+                                  <span className="text-emerald-300 font-semibold">
+                                    A digitális jelenléti PDF automatikusan archiválásra került.
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      autoPdfAttemptedKeyRef.current = null;
-                                      void handleAutoArchiveDigitalPdf(
-                                        selectedTrainingEvent,
-                                        eventAttendees
-                                      );
-                                    }}
-                                    className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 text-rose-200 border border-rose-500/40 font-bold cursor-pointer"
-                                  >
-                                    Újrapróbálás
-                                  </button>
-                                </>
-                              ) : allRegVerified ? (
-                                <span>
-                                  Minden regisztrált résztvevő igazolva – digitális jelenléti PDF előkészítése.
+                                ) : autoPdfUploading ? (
+                                  <span className="text-cyan-300 font-semibold">
+                                    Digitális jelenléti PDF automatikus generálása és archiválása...
+                                  </span>
+                                ) : autoPdfError ? (
+                                  <>
+                                    <span className="text-rose-300">
+                                      Automatikus archiválási hiba: {autoPdfError}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        autoPdfAttemptedKeyRef.current = null;
+                                        void handleAutoArchiveDigitalPdf(
+                                          selectedTrainingEvent,
+                                          eventAttendees
+                                        );
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-rose-950/70 hover:bg-rose-900/70 text-rose-200 border border-rose-500/40 font-bold cursor-pointer"
+                                    >
+                                      Újrapróbálás
+                                    </button>
+                                  </>
+                                ) : allRegVerified ? (
+                                  <span>
+                                    Minden regisztrált résztvevő igazolva – digitális jelenléti PDF előkészítése.
+                                  </span>
+                                ) : (
+                                  <span>
+                                    Minden regisztrált résztvevő jelenléti igazolása után a digitális jelenléti PDF automatikusan elkészül.
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                          {pendingSignedScan && canUploadScan && (
+                            <div className="rounded-xl border border-emerald-500/40 bg-slate-950/90 p-3 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-bold text-emerald-300">
+                                  Aláírt jelenléti ív előnézete (jóváhagyás szükséges)
                                 </span>
+                                <span className="text-[11px] text-slate-400">
+                                  {pendingSignedScan.file.name} (
+                                  {formatPartnerDocSize(pendingSignedScan.file.size)})
+                                </span>
+                              </div>
+                              {pendingSignedScan.previewUrl ? (
+                                <img
+                                  src={pendingSignedScan.previewUrl}
+                                  alt="Aláírt jelenléti ív előnézet"
+                                  className="max-h-72 w-full object-contain rounded-lg border border-slate-800 bg-black/40"
+                                />
                               ) : (
-                                <span>
-                                  Minden regisztrált résztvevő jelenléti igazolása után a digitális jelenléti PDF automatikusan elkészül.
-                                </span>
+                                <div className="p-3 rounded-lg border border-slate-800 bg-slate-900/70 text-xs text-slate-300">
+                                  PDF dokumentum kiválasztva: {pendingSignedScan.file.name}
+                                </div>
                               )}
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                <button
+                                  type="button"
+                                  disabled={signedScanUploading}
+                                  onClick={() =>
+                                    pendingSignedScan.isCamera
+                                      ? signedCameraInputRef.current?.click()
+                                      : signedScanInputRef.current?.click()
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                                >
+                                  {pendingSignedScan.isCamera ? 'Újrafényképezés' : 'Másik fájl'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={signedScanUploading}
+                                  onClick={handleCancelSignedScanPreview}
+                                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[11px] font-bold cursor-pointer disabled:opacity-40"
+                                >
+                                  Mégse
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={signedScanUploading}
+                                  onClick={() => void handleConfirmSignedScanUpload()}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                                >
+                                  <Check size={12} />
+                                  {signedScanUploading
+                                    ? 'Feltöltés...'
+                                    : 'Jóváhagyás és feltöltés'}
+                                </button>
+                              </div>
                             </div>
                           )}
 

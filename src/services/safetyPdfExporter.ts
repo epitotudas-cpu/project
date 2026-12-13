@@ -868,24 +868,31 @@ export async function generateTrainingAttendanceSheetPdf(
     my += lineH;
   }
 
-  y = metaStartY + metaBoxH + 14;
-  y = drawTableHeader(y);
+  const presentAttendees = effectiveAttendees.filter(
+    (att) => att.attendanceStatus === 'present'
+  );
+  const nonPresentAttendees = effectiveAttendees.filter(
+    (att) => att.attendanceStatus !== 'present'
+  );
 
-  if (effectiveAttendees.length === 0) {
-    doc.setDrawColor(203, 213, 225);
-    doc.rect(MARGIN, y, CONTENT_W, 28, 'D');
-    doc.setFontSize(9);
-    doc.setTextColor(100, 116, 139);
-    const emptyMsg =
-      mode === 'digital_summary'
-        ? 'Nincs regisztrált résztvevő ehhez az oktatási eseményhez.'
-        : mode === 'paper_signature'
-        ? 'Nincs külső résztvevő ehhez az oktatási eseményhez.'
-        : 'Nincs rögzített résztvevő ehhez az oktatási eseményhez.';
-    doc.text(emptyMsg, MARGIN + 10, y + 17);
-  } else {
-    for (let i = 0; i < effectiveAttendees.length; i += 1) {
-      const att = effectiveAttendees[i];
+  const drawSectionBanner = (title: string, isAbsent: boolean) => {
+    if (y + 48 > MAX_CONTENT_Y) {
+      doc.addPage('a4', 'portrait');
+      y = drawContinuationHeader();
+    }
+    doc.setFillColor(isAbsent ? 254 : 241, isAbsent ? 242 : 245, isAbsent ? 242 : 249);
+    doc.setDrawColor(isAbsent ? 252 : 203, isAbsent ? 165 : 213, isAbsent ? 165 : 225);
+    doc.rect(MARGIN, y, CONTENT_W, 20, 'FD');
+    doc.setFontSize(8.5);
+    doc.setTextColor(isAbsent ? 153 : 15, isAbsent ? 27 : 23, isAbsent ? 27 : 42);
+    doc.text(title, MARGIN + 8, y + 13);
+    y += 22;
+    y = drawTableHeader(y);
+  };
+
+  const renderAttendeeRows = (rows: AttendanceSheetPdfAttendee[], isAbsentSection: boolean) => {
+    for (let i = 0; i < rows.length; i += 1) {
+      const att = rows[i];
       const nameColWidth = isDigitalMode ? digitalColW.name : paperColW.name;
       const jobColWidth = isDigitalMode ? digitalColW.job : paperColW.job;
       const nameLines = doc.splitTextToSize(att.fullName || '—', nameColWidth - 12);
@@ -924,7 +931,7 @@ export async function generateTrainingAttendanceSheetPdf(
         doc.text(nameLines, MARGIN + digitalColW.num + 6, y + 16);
         doc.setTextColor(71, 85, 105);
         doc.text(jobLines, MARGIN + digitalColW.num + digitalColW.name + 6, y + 16);
-        doc.setTextColor(15, 23, 42);
+        doc.setTextColor(isAbsentSection ? 153 : 15, isAbsentSection ? 27 : 23, isAbsentSection ? 27 : 42);
         doc.text(
           ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
           MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + 6,
@@ -963,16 +970,56 @@ export async function generateTrainingAttendanceSheetPdf(
         doc.text(nameLines, MARGIN + paperColW.num + 6, y + 16);
         doc.setTextColor(71, 85, 105);
         doc.text(jobLines, MARGIN + paperColW.num + paperColW.name + 6, y + 16);
-        doc.setTextColor(15, 23, 42);
+        doc.setTextColor(isAbsentSection ? 153 : 15, isAbsentSection ? 27 : 23, isAbsentSection ? 27 : 42);
+        const statusLabel =
+          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus;
         doc.text(
-          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
+          statusLabel,
           MARGIN + paperColW.num + paperColW.name + paperColW.job + 6,
           y + 16
         );
-        // Leave signature column blank for handwritten signature.
+        if (isAbsentSection) {
+          doc.setFontSize(7.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text(
+            `Nem ír alá (${statusLabel})`,
+            MARGIN + paperColW.num + paperColW.name + paperColW.job + paperColW.status + 6,
+            y + 16
+          );
+        }
+        // Present attendees leave signature column blank for handwritten signature.
       }
 
       y += rowH;
+    }
+  };
+
+  y = metaStartY + metaBoxH + 14;
+
+  if (effectiveAttendees.length === 0) {
+    y = drawTableHeader(y);
+    doc.setDrawColor(203, 213, 225);
+    doc.rect(MARGIN, y, CONTENT_W, 28, 'D');
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    const emptyMsg =
+      mode === 'digital_summary'
+        ? 'Nincs regisztrált résztvevő ehhez az oktatási eseményhez.'
+        : mode === 'paper_signature'
+        ? 'Nincs külső résztvevő ehhez az oktatási eseményhez.'
+        : 'Nincs rögzített résztvevő ehhez az oktatási eseményhez.';
+    doc.text(emptyMsg, MARGIN + 10, y + 17);
+  } else {
+    if (presentAttendees.length > 0) {
+      drawSectionBanner(`Jelenlévők (${presentAttendees.length})`, false);
+      renderAttendeeRows(presentAttendees, false);
+    }
+    if (nonPresentAttendees.length > 0) {
+      if (presentAttendees.length > 0) {
+        y += 10;
+      }
+      drawSectionBanner(`Hiányzók / távol lévők (${nonPresentAttendees.length})`, true);
+      renderAttendeeRows(nonPresentAttendees, true);
     }
   }
 
