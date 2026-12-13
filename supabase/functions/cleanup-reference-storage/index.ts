@@ -40,7 +40,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
-  const cronSecret = Deno.env.get('CRON_SECRET') || '';
+  // SHA-256 digest of the out-of-band Cloudflare Cron secret (raw value is never stored in source).
+  const cronSecretHash = '6f4272f202ec626e288d927a88ef6b7b161249f9221e58996cbeac517d0953b6';
 
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(JSON.stringify({ error: 'Konfiguráció hiányos.' }), {
@@ -64,7 +65,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const authHeader = req.headers.get('Authorization') || '';
   const requestCronSecret = req.headers.get('x-cron-secret') || '';
   const isAuthorizedService = timingSafeEqual(authHeader, `Bearer ${serviceRoleKey}`);
-  const isAuthorizedCron = Boolean(cronSecret) && timingSafeEqual(requestCronSecret, cronSecret);
+  const sha256Hex = async (value: string): Promise<string> => {
+    const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
+    return Array.from(new Uint8Array(digest))
+      .map((byte) => byte.toString(16).padStart(2, '0'))
+      .join('');
+  };
+  const isAuthorizedCron = Boolean(requestCronSecret)
+    && timingSafeEqual(await sha256Hex(requestCronSecret), cronSecretHash);
 
   if (!isAuthorizedService && !isAuthorizedCron) {
     return new Response(JSON.stringify({ error: 'Jogosulatlan hívás.' }), {
@@ -93,37 +101,50 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const taskList = Array.isArray(tasks) ? tasks : [];
     let deletedCount = 0;
+    let failedCount = 0;
 
     for (const task of taskList) {
       try {
-        const keysToRemove: string[] = [];
-        if (task.object_key) keysToRemove.push(task.object_key);
-        if (task.thumb_key) keysToRemove.push(task.thumb_key);
+        const originalKeys = [task.object_key, task.thumb_key]
+          .filter((key): key is string => typeof key === 'string' && key.length > 0);
+        // External image URLs are not objects in either Supabase Storage bucket.
+        const keysToRemove = [...new Set(originalKeys.filter((key) => !/^https?:\/\//i.test(key)))];
 
         if (keysToRemove.length > 0) {
-          // Ha staging fájl, a staging vödörből, egyébként a végleges vödörből törlünk
-          const isStaging = task.object_key?.startsWith('staging/');
+          const isStaging = (task.object_key || '').startsWith('staging/');
           const targetBucket = isStaging ? 'partner-references-staging' : 'partner-references';
+          const allowedPrefix = isStaging ? 'staging/uploads/' : 'partners/';
 
-          await adminClient.storage.from(targetBucket).remove(keysToRemove);
+          if (keysToRemove.some((key) => !key.startsWith(allowedPrefix) || key.includes('..'))) {
+            throw new Error('Nem engedélyezett Storage objektumkulcs a törlési sorban.');
+          }
+
+          const { error: removeError } = await adminClient.storage
+            .from(targetBucket)
+            .remove(keysToRemove);
+          if (removeError) throw removeError;
         }
 
-        // Feladat lezárása
-        await adminClient.rpc('complete_storage_deletion_task', {
-          p_task_id: task.task_id,
-          p_lock_token: task.lock_token,
-        });
+        // Feladat lezárása csak sikeres (vagy külső URL esetén nem szükséges) törlés után.
+        const { data: completed, error: completeError } = await adminClient.rpc(
+          'complete_storage_deletion_task',
+          { p_task_id: task.task_id, p_lock_token: task.lock_token }
+        );
+        if (completeError) throw completeError;
+        if (completed !== true) throw new Error('A törlési feladat lezárása nem sikerült.');
         deletedCount++;
       } catch (err: unknown) {
-        await adminClient.rpc('fail_storage_deletion_task', {
+        failedCount++;
+        const { error: failError } = await adminClient.rpc('fail_storage_deletion_task', {
           p_task_id: task.task_id,
           p_lock_token: task.lock_token,
           p_error_message: err instanceof Error ? err.message : 'Ismeretlen törlési hiba',
         });
+        if (failError) console.error('A törlési hiba queue-frissítése sem sikerült:', failError.message);
       }
     }
 
-    return new Response(JSON.stringify({ ok: true, processed: taskList.length, deleted: deletedCount }), {
+    return new Response(JSON.stringify({ ok: true, processed: taskList.length, completed: deletedCount, failed: failedCount }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
