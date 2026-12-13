@@ -67,8 +67,10 @@ export interface CreateApplicationPayload {
   category: PartnerCategory;
 }
 
-export async function submitPartnerApplication(payload: CreateApplicationPayload): Promise<PartnerApplication> {
-  const { data, error } = await supabase
+export async function submitPartnerApplication(
+  payload: CreateApplicationPayload
+): Promise<Pick<PartnerApplication, 'status'>> {
+  const { error } = await supabase
     .from('partner_applications')
     .insert({
       company_name: payload.company_name.trim(),
@@ -79,15 +81,15 @@ export async function submitPartnerApplication(payload: CreateApplicationPayload
       description: payload.description?.trim() || null,
       category: payload.category,
       status: 'pending',
-    })
-    .select('*')
-    .single();
+    });
 
   if (error) {
     throw new Error(error.message || 'Hiba történt a partneri jelentkezés beküldésekor.');
   }
 
-  return data as PartnerApplication;
+  // The public role may insert a validated application but cannot read it back.
+  // The caller only needs to know that the submission was accepted.
+  return { status: 'pending' };
 }
 
 export async function listPartnerApplications(
