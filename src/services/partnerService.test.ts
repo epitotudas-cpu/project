@@ -1,14 +1,18 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { fromMock, rpcMock } = vi.hoisted(() => ({
+const { fromMock, rpcMock, getSessionMock } = vi.hoisted(() => ({
   fromMock: vi.fn(),
   rpcMock: vi.fn(),
+  getSessionMock: vi.fn().mockResolvedValue({
+    data: { session: { user: { id: 'student-invitation-test-user' } } },
+  }),
 }));
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
     from: fromMock,
     rpc: rpcMock,
+    auth: { getSession: getSessionMock },
   },
 }));
 
@@ -21,6 +25,7 @@ import {
   incrementPartnerViews,
   incrementOfferViews,
   getPartnerAnalytics,
+  generateStudentInvitationCode,
 } from './partnerService';
 
 function createMemoryStorage() {
@@ -303,5 +308,59 @@ describe('partnerService (Phase 1 P0-P2)', () => {
       offersCount: 2,
       offerViewsSum: 10,
     });
+  });
+});
+
+
+describe('student invitation code security', () => {
+  const payload = {
+    schoolId: '11111111-1111-4111-8111-111111111111',
+    instructorId: '22222222-2222-4222-8222-222222222222',
+    tradeId: 'maso',
+    expiresAt: '2027-01-01T00:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getSessionMock.mockResolvedValue({
+      data: { session: { user: { id: 'student-invitation-test-user' } } },
+    });
+  });
+
+  it('generates a ten-character code suffix using the Web Crypto API', async () => {
+    const getRandomValues = vi.fn((bytes: Uint8Array) => {
+      bytes.fill(0);
+      return bytes;
+    });
+    vi.stubGlobal('crypto', { getRandomValues });
+
+    const savedRow = { id: 'inv-1', code: 'ET-MASO-AAAAAAAAAA' };
+    const single = vi.fn().mockResolvedValue({ data: savedRow, error: null });
+    const select = vi.fn().mockReturnValue({ single });
+    const insert = vi.fn().mockReturnValue({ select });
+    fromMock.mockReturnValue({ insert });
+
+    const result = await generateStudentInvitationCode(payload);
+
+    expect(result.code).toBe('ET-MASO-AAAAAAAAAA');
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+    expect(getRandomValues.mock.calls[0][0]).toHaveLength(10);
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'ET-MASO-AAAAAAAAAA' })
+    );
+  });
+
+  it('rejects custom codes that keep the old four-character random suffix', async () => {
+    await expect(
+      generateStudentInvitationCode({ ...payload, code: 'ET-MASO-ABCD' })
+    ).rejects.toThrow('legalább 10 engedélyezett karakterből');
+    expect(fromMock).not.toHaveBeenCalled();
+  });
+
+  it('rejects custom codes with characters outside the approved alphabet', async () => {
+    await expect(
+      generateStudentInvitationCode({ ...payload, code: 'ET-MASO-ABCD123456' })
+    ).rejects.toThrow('legalább 10 engedélyezett karakterből');
+    expect(fromMock).not.toHaveBeenCalled();
   });
 });
