@@ -730,9 +730,7 @@ export async function generateTrainingAttendanceSheetPdf(
   const mode: TrainingAttendancePdfMode = input.mode ?? 'all';
   const isDigitalMode = mode === 'digital_summary';
   const effectiveAttendees =
-    mode === 'digital_summary'
-      ? input.attendees.filter((att) => Boolean(att.userId))
-      : mode === 'paper_signature'
+    mode === 'paper_signature'
       ? input.attendees.filter((att) => !att.userId)
       : input.attendees;
 
@@ -757,12 +755,12 @@ export async function generateTrainingAttendanceSheetPdf(
   });
 
   const digitalColW = {
-    num: 28,
-    name: 148,
-    job: 96,
-    status: 76,
-    method: 88,
-    recordedAt: CONTENT_W - 28 - 148 - 96 - 76 - 88,
+    num: 24,
+    name: 118,
+    job: 76,
+    status: 66,
+    method: 118,
+    signOrTime: CONTENT_W - 24 - 118 - 76 - 66 - 118,
   };
 
   const paperColW = {
@@ -792,7 +790,7 @@ export async function generateTrainingAttendanceSheetPdf(
       cx += digitalColW.status;
       doc.text('Igazolás módja', cx + 6, startY + 15);
       cx += digitalColW.method;
-      doc.text('Időpont', cx + 6, startY + 15);
+      doc.text('Aláírás / Időpont', cx + 6, startY + 15);
     } else {
       doc.text('#', cx + 6, startY + 15);
       cx += paperColW.num;
@@ -896,6 +894,17 @@ export async function generateTrainingAttendanceSheetPdf(
     y = drawTableHeader(y);
   };
 
+  const getDigitalMethodLabel = (att: AttendanceSheetPdfAttendee): string => {
+    if (att.userId) {
+      if (att.attendanceStatus !== 'present') return '—';
+      return VERIFICATION_METHOD_PDF_LABELS[att.verificationMethod ?? ''] || '—';
+    }
+    if (att.attendanceStatus === 'present') {
+      return 'Papíron, saját kezű aláírással igazolta';
+    }
+    return '—';
+  };
+
   const renderAttendeeRows = (rows: AttendanceSheetPdfAttendee[], isAbsentSection: boolean) => {
     for (let i = 0; i < rows.length; i += 1) {
       const att = rows[i];
@@ -903,7 +912,10 @@ export async function generateTrainingAttendanceSheetPdf(
       const jobColWidth = isDigitalMode ? digitalColW.job : paperColW.job;
       const nameLines = doc.splitTextToSize(att.fullName || '—', nameColWidth - 12);
       const jobLines = doc.splitTextToSize(att.jobTitle?.trim() || '—', jobColWidth - 12);
-      const maxLines = Math.max(nameLines.length, jobLines.length, 1);
+      const methodLines = isDigitalMode
+        ? doc.splitTextToSize(getDigitalMethodLabel(att), digitalColW.method - 10)
+        : [];
+      const maxLines = Math.max(nameLines.length, jobLines.length, methodLines.length, 1);
       const rowH = Math.max(28, maxLines * 12 + 12);
 
       if (y + rowH > MAX_CONTENT_Y) {
@@ -931,6 +943,9 @@ export async function generateTrainingAttendanceSheetPdf(
         cx += digitalColW.method;
         doc.line(cx, y, cx, y + rowH);
 
+        const statusLabel =
+          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus;
+
         doc.setFontSize(8);
         doc.setTextColor(15, 23, 42);
         doc.text(`${i + 1}.`, MARGIN + 6, y + 16);
@@ -939,27 +954,33 @@ export async function generateTrainingAttendanceSheetPdf(
         doc.text(jobLines, MARGIN + digitalColW.num + digitalColW.name + 6, y + 16);
         doc.setTextColor(isAbsentSection ? 153 : 15, isAbsentSection ? 27 : 23, isAbsentSection ? 27 : 42);
         doc.text(
-          ATTENDANCE_STATUS_PDF_LABELS[att.attendanceStatus] || att.attendanceStatus,
+          statusLabel,
           MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + 6,
           y + 16
         );
         doc.setTextColor(71, 85, 105);
         doc.text(
-          VERIFICATION_METHOD_PDF_LABELS[att.verificationMethod ?? ''] || '—',
-          MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + digitalColW.status + 6,
+          methodLines,
+          MARGIN + digitalColW.num + digitalColW.name + digitalColW.job + digitalColW.status + 5,
           y + 16
         );
-        doc.text(
-          formatPdfRecordedAt(att.recordedAt),
+
+        const signX =
           MARGIN +
-            digitalColW.num +
-            digitalColW.name +
-            digitalColW.job +
-            digitalColW.status +
-            digitalColW.method +
-            6,
-          y + 16
-        );
+          digitalColW.num +
+          digitalColW.name +
+          digitalColW.job +
+          digitalColW.status +
+          digitalColW.method +
+          6;
+        if (att.userId) {
+          doc.text(formatPdfRecordedAt(att.recordedAt), signX, y + 16);
+        } else if (isAbsentSection || att.attendanceStatus !== 'present') {
+          doc.setFontSize(7.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text(`Nem ír alá (${statusLabel})`, signX, y + 16);
+        }
+        // Present external attendees leave the signature box blank for optional handwritten signature.
       } else {
         let cx = MARGIN + paperColW.num;
         doc.line(cx, y, cx, y + rowH);

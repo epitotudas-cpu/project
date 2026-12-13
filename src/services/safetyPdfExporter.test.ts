@@ -574,7 +574,7 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
     ).toBe(true);
   });
 
-  it('generates digital_summary PDF for registered workers only without signature column', async () => {
+  it('generates digital_summary PDF including registered, external, QR-verified, paper-signed, and absent/excused attendees', async () => {
     const res = await generateTrainingAttendanceSheetPdf({
       eventTitle: 'Éves munkavédelmi oktatás',
       partnerName: '78-as Építők Kft.',
@@ -594,9 +594,27 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
           recordedAt: '2026-12-13T09:15:00.000Z',
         },
         {
-          fullName: 'Külsős Béla',
+          fullName: 'Külsős Jelenlévő',
+          jobTitle: 'Kőműves',
+          attendanceStatus: 'present',
+          userId: null,
+        },
+        {
+          fullName: 'Regisztrált Hiányzó',
+          jobTitle: 'Villanyszerelő',
+          attendanceStatus: 'absent',
+          userId: 'user-2',
+        },
+        {
+          fullName: 'Külsős Hiányzó',
           jobTitle: 'Segédmunkás',
-          attendanceStatus: 'invited',
+          attendanceStatus: 'absent',
+          userId: null,
+        },
+        {
+          fullName: 'Külsős Igazolt',
+          jobTitle: 'Burkoló',
+          attendanceStatus: 'excused',
           userId: null,
         },
       ],
@@ -607,12 +625,21 @@ describe('Phase 2 attendance sheet PDF modes & group classification', () => {
     const allTexts = doc.text.mock.calls.flatMap((c) =>
       Array.isArray(c[0]) ? c[0] : [c[0]]
     );
+    const joinedText = allTexts.join(' ').replace(/\s+/g, ' ');
     expect(allTexts).toContain('DIGITÁLIS JELENLÉTI IGAZOLÁS');
     expect(allTexts).toContain('Igazolás módja');
+    expect(allTexts).toContain('Aláírás / Időpont');
     expect(allTexts).toContain('Digitális QR');
+    expect(joinedText).toContain('Papíron, saját kezű aláírással igazolta');
     expect(allTexts).toContain('Regisztrált János');
-    expect(allTexts).not.toContain('Külsős Béla');
-    expect(allTexts).not.toContain('Aláírás');
+    expect(allTexts).toContain('Külsős Jelenlévő');
+    expect(allTexts).toContain('Regisztrált Hiányzó');
+    expect(allTexts).toContain('Külsős Hiányzó');
+    expect(allTexts).toContain('Külsős Igazolt');
+    expect(allTexts).toContain('Hiányzott');
+    expect(allTexts).toContain('Igazoltan távol');
+    expect(allTexts).toContain('Nem ír alá (Hiányzott)');
+    expect(allTexts).toContain('Nem ír alá (Igazoltan távol)');
   });
 
   it('generates paper_signature PDF for external workers only with signature column', async () => {
