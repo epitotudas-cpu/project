@@ -41,7 +41,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   // SHA-256 digest of the out-of-band Cloudflare Cron secret (raw value is never stored in source).
-  const cronSecretHash = '6f4272f202ec626e288d927a88ef6b7b161249f9221e58996cbeac517d0953b6';
+  const cronSecretHash = 'a7ee3b0e5f0eb1c907531d5b47c914ead6df3114efee13004d91eb081a6a10b9';
 
   if (!supabaseUrl || !serviceRoleKey) {
     return new Response(JSON.stringify({ error: 'Konfiguráció hiányos.' }), {
