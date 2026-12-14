@@ -85,7 +85,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   try {
     // 1. Lejárt intentek megjelölése és bejegyzése a törlési queue-ba
-    await adminClient.rpc('cleanup_expired_upload_intents', { p_batch_size: 50 });
+    const { error: cleanupErr } = await adminClient.rpc('cleanup_expired_upload_intents', { p_batch_size: 50 });
+    if (cleanupErr) {
+      console.error('Lejárt feltöltési intentek takarítása sikertelen:', cleanupErr.message);
+      return new Response(JSON.stringify({ error: 'Lejárt feltöltési intentek takarítása sikertelen.' }), {
+        status: 500,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
 
     // 2. Feladatok foglalása a queue-ból
     const { data: tasks, error: claimErr } = await adminClient.rpc('claim_storage_deletion_tasks', {
