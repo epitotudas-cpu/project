@@ -1,7 +1,7 @@
 // Supabase Edge Function: partner-material-images
 // Biztonságos partneri termékkép-feltöltés és -törlés Cloudflare R2 S3-kompatibilis API-n keresztül.
 
-// @ts-ignore: Deno URL import
+// @ts-expect-error: Deno URL import
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.8';
 
 declare const Deno: {
