@@ -102,6 +102,23 @@ interface PartnerTrainingAttendee {
   updated_at: string;
 }
 
+interface PartnerTeamMemberRpcRow {
+  user_id: string;
+  full_name?: string | null;
+}
+
+interface PartnerTeamMembersRpcResponse {
+  data: PartnerTeamMemberRpcRow[] | null;
+  error: { message: string } | null;
+}
+
+const partnerTeamMembersRpc = supabase as unknown as {
+  rpc: (
+    functionName: 'list_partner_team_members',
+    args: { p_partner_id: string }
+  ) => Promise<PartnerTeamMembersRpcResponse>;
+};
+
 interface PartnerMemberOption {
   userId: string;
   fullName: string;
@@ -669,7 +686,7 @@ export default function PartnerLearningPage({
             )
             .eq('event_id', ev.event_id)
             .order('created_at', { ascending: true }),
-          (supabase as any).rpc('list_partner_team_members', {
+          partnerTeamMembersRpc.rpc('list_partner_team_members', {
             p_partner_id: currentPartnerId,
           }),
           supabase
@@ -690,12 +707,7 @@ export default function PartnerLearningPage({
         );
 
         if (!membersRes.error && Array.isArray(membersRes.data)) {
-          const mapped: PartnerMemberOption[] = (
-            membersRes.data as Array<{
-              user_id: string;
-              full_name?: string | null;
-            }>
-          ).map((m) => {
+          const mapped: PartnerMemberOption[] = (membersRes.data ?? []).map((m) => {
             const ownName = m.user_id === profile?.id ? profile.full_name?.trim() : '';
             const memberName = m.full_name?.trim() || ownName || '';
             return {
