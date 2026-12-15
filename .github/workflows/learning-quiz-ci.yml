@@ -51,6 +51,16 @@ jobs:
       - name: ESLint
         if: always()
         run: npm run lint
+      - name: ESLint learning quiz modules
+        if: always()
+        run: >-
+          npx eslint
+          src/components/EditQuizModal.tsx
+          src/lib/supabase.ts
+          src/pages/QuizPlayerPage.tsx
+          src/pages/ProfilePage.tsx
+          src/services/learningService.ts
+          src/services/learningService.test.ts
 
       - name: Production build
         if: always()

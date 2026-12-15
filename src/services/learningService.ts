@@ -39,9 +39,13 @@ export type LearningReadScope = 'public' | 'partner' | 'admin';
 export function stripQuizAnswerKey(quiz: Quiz): Quiz {
   return {
     ...quiz,
-    questions: (quiz.questions || []).map(
-      ({ correct_options: _co, explanation: _exp, correct_option_index: _coi, ...rest }) => rest
-    ),
+    questions: (quiz.questions || []).map((question) => {
+      const sanitizedQuestion = { ...question };
+      delete sanitizedQuestion.correct_options;
+      delete sanitizedQuestion.explanation;
+      delete sanitizedQuestion.correct_option_index;
+      return sanitizedQuestion;
+    }),
   };
 }
 
