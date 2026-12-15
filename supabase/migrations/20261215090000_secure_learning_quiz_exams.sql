@@ -247,7 +247,11 @@ BEGIN
       'attempt_id', v_attempt_id,
       'quiz_id', v_resolved_quiz_id,
       'title', v_snapshot->'title',
-      'passing_score_percent', v_snapshot->'passing_score_percent',
+      'passing_score_percent', CASE
+        WHEN COALESCE(v_snapshot->>'passing_score_percent', '') ~ '^[0-9]+$'
+          THEN LEAST(GREATEST((v_snapshot->>'passing_score_percent')::integer, 0), 100)
+        ELSE 75
+      END,
       'time_limit_minutes', v_snapshot->'time_limit_minutes',
       'expires_at', v_expires_at,
       'answers', COALESCE(v_answers, '{}'::jsonb),
@@ -269,7 +273,7 @@ BEGIN
     RAISE EXCEPTION 'A vizsga nem található vagy nem publikált.';
   END IF;
 
-  IF COALESCE(v_quiz->>'assessment_mode', 'practice') <> 'exam' THEN
+  IF pg_catalog.lower(pg_catalog.btrim(COALESCE(v_quiz->>'assessment_mode', 'practice'))) <> 'exam' THEN
     RAISE EXCEPTION 'Ez a teszt gyakorló módú, nem indítható vizsgaként.';
   END IF;
 
@@ -313,7 +317,11 @@ BEGIN
     'attempt_id', v_attempt_id,
     'quiz_id', v_resolved_quiz_id,
     'title', v_quiz->'title',
-    'passing_score_percent', v_quiz->'passing_score_percent',
+    'passing_score_percent', CASE
+      WHEN COALESCE(v_quiz->>'passing_score_percent', '') ~ '^[0-9]+$'
+        THEN LEAST(GREATEST((v_quiz->>'passing_score_percent')::integer, 0), 100)
+      ELSE 75
+    END,
     'time_limit_minutes', v_quiz->'time_limit_minutes',
     'expires_at', v_expires_at,
     'answers', '{}'::jsonb,
@@ -428,7 +436,11 @@ BEGIN
     'attempt_id', v_attempt.id,
     'quiz_id', v_attempt.quiz_id,
     'title', v_snapshot->'title',
-    'passing_score_percent', v_snapshot->'passing_score_percent',
+    'passing_score_percent', CASE
+      WHEN COALESCE(v_snapshot->>'passing_score_percent', '') ~ '^[0-9]+$'
+        THEN LEAST(GREATEST((v_snapshot->>'passing_score_percent')::integer, 0), 100)
+      ELSE 75
+    END,
     'time_limit_minutes', v_snapshot->'time_limit_minutes',
     'expires_at', v_attempt.expires_at,
     'answers', v_attempt.answers,
@@ -680,6 +692,8 @@ ALTER FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb)
 
 REVOKE ALL ON FUNCTION public.evaluate_learning_quiz_attempt_legacy(text, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
+ALTER FUNCTION public.evaluate_learning_quiz_attempt_legacy(text, jsonb)
+  SET search_path = '';
 
 CREATE FUNCTION public.evaluate_learning_quiz_attempt(
   p_quiz_id text,
@@ -706,7 +720,7 @@ BEGIN
     LIMIT 1;
   END IF;
 
-  IF COALESCE(v_quiz->>'assessment_mode', 'practice') = 'exam' THEN
+  IF pg_catalog.lower(pg_catalog.btrim(COALESCE(v_quiz->>'assessment_mode', 'practice'))) = 'exam' THEN
     RAISE EXCEPTION 'Ez időkorlátos vizsga; a kiértékelés kizárólag a szerveroldali vizsgafolyamatban történhet.';
   END IF;
 
