@@ -53,7 +53,9 @@ import {
   evaluateQuizAttempt,
   startLearningQuizExam,
   saveLearningQuizExamAnswers,
+  resumeLearningQuizExam,
   submitLearningQuizExam,
+  getLearningQuizExamResult,
   fetchQuizAttemptsFromCloud,
   addTermToFlashcards,
   updateFlashcardMastery,
@@ -320,6 +322,87 @@ describe('learningService', () => {
     await expect(startLearningQuizExam('quiz-1')).rejects.toThrow(
       'Elérted a vizsga maximális próbálkozásszámát.'
     );
+  });
+
+  it('resumes a saved exam through the server-side function', async () => {
+    const session = {
+      attempt_id: '11111111-1111-4111-8111-111111111111',
+      quiz_id: 'quiz-1',
+      expires_at: '2026-12-15T20:00:00Z',
+      questions: [],
+      answers: { q1: [1] },
+      resumed: true,
+    };
+    invokeMock.mockResolvedValueOnce({ data: { ok: true, ...session }, error: null });
+
+    const resumed = await resumeLearningQuizExam(session.attempt_id);
+
+    expect(resumed.attempt_id).toBe(session.attempt_id);
+    expect(resumed.answers).toEqual({ q1: [1] });
+    expect(resumed.resumed).toBe(true);
+    expect(invokeMock).toHaveBeenCalledWith('learning-quiz', {
+      body: {
+        action: 'exam-resume',
+        attemptId: session.attempt_id,
+      },
+    });
+  });
+
+  it('loads an authoritative exam result through the server-side function', async () => {
+    const result = {
+      attempt_id: '11111111-1111-4111-8111-111111111111',
+      quiz_id: 'quiz-1',
+      score: 10,
+      max_score: 10,
+      percentage: 100,
+      passed: true,
+      user_answers: { q1: [1] },
+      completed_at: '2026-12-15T19:01:00Z',
+      results: [],
+    };
+    invokeMock.mockResolvedValueOnce({ data: { ok: true, ...result }, error: null });
+
+    const loaded = await getLearningQuizExamResult(result.attempt_id);
+
+    expect(loaded.attempt_id).toBe(result.attempt_id);
+    expect(loaded.percentage).toBe(100);
+    expect(invokeMock).toHaveBeenCalledWith('learning-quiz', {
+      body: {
+        action: 'exam-result',
+        attemptId: result.attempt_id,
+      },
+    });
+  });
+
+  it('rejects expired exam save, resume and submit responses', async () => {
+    const attemptId = '11111111-1111-4111-8111-111111111111';
+    invokeMock
+      .mockResolvedValueOnce({ data: { ok: true, expired: true }, error: null })
+      .mockResolvedValueOnce({ data: { ok: true, expired: true }, error: null })
+      .mockResolvedValueOnce({ data: { ok: true, expired: true }, error: null });
+
+    await expect(saveLearningQuizExamAnswers(attemptId, { q1: [1] }))
+      .rejects.toThrow('A vizsgaidő lejárt; a válaszok már nem módosíthatók.');
+    await expect(resumeLearningQuizExam(attemptId))
+      .rejects.toThrow('A vizsgaidő lejárt.');
+    await expect(submitLearningQuizExam(attemptId, { q1: [1] }))
+      .rejects.toThrow('A vizsgaidő lejárt, a beadás már nem fogadható el.');
+
+    expect(invokeMock.mock.calls.map((call) => call[1].body.action)).toEqual([
+      'exam-save',
+      'exam-resume',
+      'exam-submit',
+    ]);
+  });
+
+  it('rejects authoritative exam-result application errors', async () => {
+    invokeMock.mockResolvedValueOnce({
+      data: { ok: false, error: 'A vizsgakísérlet nem található.' },
+      error: null,
+    });
+
+    await expect(getLearningQuizExamResult('missing-attempt'))
+      .rejects.toThrow('A vizsgakísérlet nem található.');
   });
 
   it('loads authoritative exam results together with the existing practice history', async () => {
