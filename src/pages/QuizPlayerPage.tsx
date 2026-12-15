@@ -147,7 +147,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       }
       turnstileWidgetIdRef.current = null;
     };
-  }, [quiz?.id, quiz?.assessment_mode, user?.id, turnstileSiteKey]);
+  }, [quiz, user?.id, turnstileSiteKey]);
 
   useEffect(() => {
     if (!examSession?.expires_at) {
