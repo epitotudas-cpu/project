@@ -49,17 +49,21 @@ jobs:
         run: npm run typecheck
 
       - name: ESLint
+        if: always()
         run: npm run lint
 
       - name: Production build
+        if: always()
         run: npm run build
 
       - name: Setup Deno
+        if: always()
         uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
 
       - name: Check learning quiz Edge Function
+        if: always()
         run: deno check --no-lock supabase/functions/learning-quiz/index.ts
 
   migration-and-rpc:
