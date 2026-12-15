@@ -87,7 +87,9 @@ describe('safetyStudioPackagesService', () => {
 
     const created = await createSafetyRole(dirtyInput);
     expect(created.id).toBe('role-new');
-    const insertedRow = insertMock.mock.calls[0][0][0] as Record<string, unknown>;
+    const insertCall = (insertMock.mock.calls as unknown as Array<[Array<Record<string, unknown>>]>)[0];
+    expect(insertCall).toBeDefined();
+    const insertedRow = insertCall?.[0]?.[0] as Record<string, unknown>;
     expect(insertedRow.owner_user_id).toBe('expert-1');
     expect(insertedRow.name).toBe('Zsaluzó ács');
     expect(insertedRow.workflows).toEqual(['Zsaluzás']);
@@ -211,7 +213,9 @@ describe('safetyStudioPackagesService', () => {
 
     const pkg = await createSafetyPackage(dirtyInput);
     expect(pkg.version).toBe(1);
-    const inserted = insertMock.mock.calls[0][0][0] as Record<string, unknown>;
+    const insertCall = (insertMock.mock.calls as unknown as Array<[Array<Record<string, unknown>>]>)[0];
+    expect(insertCall).toBeDefined();
+    const inserted = insertCall?.[0]?.[0] as Record<string, unknown>;
     expect(inserted.owner_user_id).toBe('expert-1');
     expect(inserted.estimated_minutes).toBe(30);
     expect(inserted).not.toHaveProperty('id');
