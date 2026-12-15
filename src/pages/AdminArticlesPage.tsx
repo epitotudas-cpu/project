@@ -90,6 +90,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   const toast = useToast();
   const { profile } = useAuth();
   const {
+    cardBg,
     cardHighlight,
     cardBorder,
     headerBg,
