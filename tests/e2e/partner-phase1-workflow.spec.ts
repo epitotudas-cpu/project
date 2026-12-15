@@ -368,6 +368,7 @@ test.describe('1. fázis (P0–P2) & 0.C hitelesített partner + admin munkafoly
     let createdMaterialId: string | null = null;
     let partner1Id: string | null = null;
     let p1ClientForCleanup: SupabaseClient | null = null;
+    let cleanupFailureMessage: string | null = null;
 
     try {
       await assertAuthenticatedPartnerIsSafe(p1Page, partner1Email);
@@ -455,13 +456,16 @@ test.describe('1. fázis (P0–P2) & 0.C hitelesített partner + admin munkafoly
             p_item_id: createdMaterialId,
           });
           if (cleanupErr) {
-            throw new Error(`Partner 1 termék takarítása sikertelen (id=${createdMaterialId}): ${cleanupErr.message}`);
+            cleanupFailureMessage = `Partner 1 termék takarítása sikertelen (id=${createdMaterialId}): ${cleanupErr.message}`;
           }
         }
       } finally {
         await p1Ctx.close();
         await p2Ctx.close();
       }
+    }
+    if (cleanupFailureMessage) {
+      throw new Error(cleanupFailureMessage);
     }
   });
 });
