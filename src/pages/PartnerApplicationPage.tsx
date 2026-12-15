@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   User,
   ArrowLeft,
-  Sparkles,
   Award,
   Users,
   Check,
