@@ -43,7 +43,7 @@ import {
   saveFlashcardsLocal,
   listCourses,
   getCourseProgress,
-  getQuizAttempts,
+  fetchQuizAttemptsFromCloud,
   listQuizzes,
 } from '../services/learningService';
 import TermDetailModal from '../components/TermDetailModal';
@@ -424,7 +424,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
       }));
       setUserCourses(userCourseList);
 
-      const attempts = getQuizAttempts(user.id);
+      const attempts = await fetchQuizAttemptsFromCloud(user.id);
       setQuizAttempts(attempts);
 
       const qList = await listQuizzes({ status: 'published', scope: 'public' });

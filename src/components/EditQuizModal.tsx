@@ -270,6 +270,7 @@ export default function EditQuizModal({
                 type="number"
                 min={1}
                 max={240}
+                required={assessmentMode === 'exam'}
                 value={timeLimit ?? ''}
                 onChange={(e) => setTimeLimit(e.target.value ? Number(e.target.value) : null)}
                 style={fieldStyle}

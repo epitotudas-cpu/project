@@ -1198,7 +1198,11 @@ export async function fetchQuizAttemptsFromCloud(userId: string): Promise<QuizAt
   if (!userId || userId === 'guest' || userId === 'anon_guest' || userId.startsWith('guest_')) {
     return getQuizAttempts(userId);
   }
+
   const storageKey = getAttemptsStorageKey(userId);
+  let practiceAttempts = getQuizAttempts(userId);
+  let examAttempts: QuizAttempt[] = [];
+
   try {
     const cloud = await readUserAppState<QuizAttempt[]>(
       userId,
@@ -1206,13 +1210,67 @@ export async function fetchQuizAttemptsFromCloud(userId: string): Promise<QuizAt
       `__USER_QUIZ_ATTEMPTS_${userId}__`
     );
     if (Array.isArray(cloud)) {
-      localStorage.setItem(storageKey, JSON.stringify(cloud));
-      return cloud;
+      practiceAttempts = cloud.filter((attempt) => attempt?.user_id === userId);
     }
   } catch (e) {
-    console.warn('Hiba a teszt eredmények felhő betöltésekor:', e);
+    console.warn('Hiba a gyakorló kvízek eredményeinek felhő betöltésekor:', e);
   }
-  return getQuizAttempts(userId);
+
+  try {
+    const { data, error } = await supabase
+      .from('learning_quiz_attempts' as never)
+      .select('id,user_id,quiz_id,score,max_score,percentage,passed,answers,submitted_at')
+      .eq('user_id', userId)
+      .eq('status', 'submitted')
+      .order('submitted_at', { ascending: false });
+
+    if (error) throw new Error(error.message);
+
+    if (Array.isArray(data)) {
+      examAttempts = (data as unknown as Array<Record<string, unknown>>)
+        .filter((row) =>
+          row.user_id === userId &&
+          typeof row.id === 'string' &&
+          typeof row.quiz_id === 'string' &&
+          typeof row.submitted_at === 'string'
+        )
+        .map((row) => ({
+          id: row.id as string,
+          user_id: userId,
+          quiz_id: row.quiz_id as string,
+          score: Number(row.score) || 0,
+          max_score: Number(row.max_score) || 0,
+          percentage: Number(row.percentage) || 0,
+          passed: row.passed === true,
+          user_answers: row.answers && typeof row.answers === 'object' && !Array.isArray(row.answers)
+            ? row.answers as Record<string, number[]>
+            : {},
+          completed_at: row.submitted_at as string,
+        }));
+    }
+  } catch (e) {
+    // Older deployments may not have the additive exam-attempt table yet.
+    console.warn('Hiba a szerveroldali vizsgaeredmények betöltésekor:', e);
+  }
+
+  const unique = new Map<string, QuizAttempt>();
+  for (const attempt of [...practiceAttempts, ...examAttempts]) {
+    if (attempt && attempt.user_id === userId && typeof attempt.id === 'string') {
+      unique.set(attempt.id, attempt);
+    }
+  }
+
+  const merged = [...unique.values()].sort(
+    (a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime()
+  );
+
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(merged));
+  } catch (e) {
+    console.warn('Hiba a teszteredmények helyi gyorsítótárazásakor:', e);
+  }
+
+  return merged;
 }
 
 export function getQuizAttempts(userId?: string): QuizAttempt[] {

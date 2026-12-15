@@ -201,12 +201,8 @@ BEGIN
      OR (q.value->>'slug') = p_quiz_id
   LIMIT 1;
 
-  IF v_quiz IS NULL OR v_quiz->>'status' <> 'published' THEN
-    RAISE EXCEPTION 'A vizsga nem található vagy nem publikált.';
-  END IF;
-
-  IF COALESCE(v_quiz->>'assessment_mode', 'practice') <> 'exam' THEN
-    RAISE EXCEPTION 'Ez a teszt gyakorló módú, nem indítható vizsgaként.';
+  IF v_quiz IS NULL THEN
+    RAISE EXCEPTION 'A vizsga nem található.';
   END IF;
 
   v_resolved_quiz_id := COALESCE(v_quiz->>'id', p_quiz_id);
@@ -261,6 +257,17 @@ BEGIN
     UPDATE public.learning_quiz_attempts
     SET status = 'expired', updated_at = pg_catalog.now()
     WHERE id = v_attempt_id AND status = 'in_progress';
+  END IF;
+
+  -- A running attempt uses its immutable snapshot even if an editor changes
+  -- the live quiz after the attempt began. New attempts still require a
+  -- currently published quiz explicitly configured for exam mode.
+  IF v_quiz->>'status' <> 'published' THEN
+    RAISE EXCEPTION 'A vizsga nem található vagy nem publikált.';
+  END IF;
+
+  IF COALESCE(v_quiz->>'assessment_mode', 'practice') <> 'exam' THEN
+    RAISE EXCEPTION 'Ez a teszt gyakorló módú, nem indítható vizsgaként.';
   END IF;
 
   SELECT pg_catalog.count(*)::integer INTO v_attempt_count

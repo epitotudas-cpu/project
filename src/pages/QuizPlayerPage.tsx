@@ -163,7 +163,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   }, [examSession?.expires_at]);
 
   useEffect(() => {
-    if (!examSession || isFinished || isSubmitting) return;
+    if (!examSession || isFinished || isSubmitting || Object.keys(selectedAnswers).length === 0) return;
 
     const timeoutId = window.setTimeout(() => {
       saveLearningQuizExamAnswers(examSession.attempt_id, selectedAnswers).catch((error) => {
@@ -312,6 +312,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
     setSelectedAnswers({});
     setIsFinished(false);
     setResultAttempt(null);
+    setDetailedResults(null);
     setSaveError(null);
     setPendingAttempt(null);
   };
@@ -563,7 +564,11 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
 
                 <div className="space-y-1">
                   <span className="text-xs font-bold text-gray-300 uppercase tracking-widest">
-                    {resultAttempt.passed ? 'GRATULÁLUNK! SIKERES TESZT ✓' : 'SAJNOS NEM SIKERÜLT (PRÓBÁLD ÚJRA)'}
+                    {resultAttempt.passed
+                      ? 'GRATULÁLUNK! SIKERES TESZT ✓'
+                      : quiz.assessment_mode === 'exam'
+                        ? 'A VIZSGA NEM SIKERÜLT'
+                        : 'SAJNOS NEM SIKERÜLT (PRÓBÁLD ÚJRA)'}
                   </span>
                   <h2 className="text-3xl md:text-4xl font-black">{resultAttempt.percentage}% ÉRTÉKELÉS</h2>
                   <p className="text-xs text-gray-300 font-semibold">
@@ -589,6 +594,12 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                   </button>
                 </div>
               </div>
+
+              {quiz.assessment_mode === 'exam' && detailedResults?.length === 0 && (
+                <div className="bg-white rounded-2xl border border-gray-200 p-5 text-sm text-gray-700">
+                  A vizsga eredménye rögzítve. A részletes megoldások megtekintését az adminisztrátor nem engedélyezte.
+                </div>
+              )}
 
               {/* DETAILED EDUCATIONAL ANSWERS & EXPLANATIONS */}
               {Boolean(detailedResults?.length) && (
