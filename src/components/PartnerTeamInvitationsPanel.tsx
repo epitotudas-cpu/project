@@ -40,6 +40,18 @@ interface PartnerTeamMemberRow {
   } | null;
 }
 
+interface PartnerTeamMembersRpcResponse {
+  data: PartnerTeamMemberRow[] | null;
+  error: { message: string } | null;
+}
+
+const partnerTeamMembersRpc = supabase as unknown as {
+  rpc: (
+    functionName: 'list_partner_team_members',
+    args: { p_partner_id: string }
+  ) => Promise<PartnerTeamMembersRpcResponse>;
+};
+
 interface PartnerTeamInvitationsPanelProps {
   partnerId: string;
   partnerName: string;
@@ -108,7 +120,7 @@ export default function PartnerTeamInvitationsPanel({
     try {
       const [membersRes, invList] = await Promise.all([
         canManageInvitations
-          ? (supabase as any).rpc('list_partner_team_members', { p_partner_id: partnerId })
+          ? partnerTeamMembersRpc.rpc('list_partner_team_members', { p_partner_id: partnerId })
           : supabase
               .from('partner_users')
               .select('partner_id, user_id, member_role, created_at, profiles!partner_users_user_id_fkey(full_name, email)')
@@ -121,8 +133,9 @@ export default function PartnerTeamInvitationsPanel({
         throw new Error(membersRes.error.message || 'Nem sikerült betölteni a csapattagokat.');
       }
 
+      const memberRows = (membersRes.data ?? []) as PartnerTeamMemberRow[];
       setMembers(
-        (membersRes.data ?? []).map((member) => {
+        memberRows.map((member) => {
           const row = member as PartnerTeamMemberRow;
           return {
             ...row,
