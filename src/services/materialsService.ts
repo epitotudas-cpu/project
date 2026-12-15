@@ -32,9 +32,9 @@ export interface MaterialDocument {
 }
 
 export interface MaterialItem {
-  category: string;
-  price_indicator: any;
-  description: any;
+  category?: string | null;
+  price_indicator?: string | null;
+  description?: string | null;
   id: string;
   name: string;
   slug: string;
