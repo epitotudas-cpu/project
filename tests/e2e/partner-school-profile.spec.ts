@@ -199,6 +199,7 @@ test.describe('1. fázis (P3) Oktatási partnerprofil mezők E2E (Teszt Iskola)'
     };
 
     page.on('response', handlePartnerPatchResponse);
+    let restorationFailure: Error | null = null;
 
     try {
       await page.goto('/#/partner', { waitUntil: 'domcontentloaded' });
@@ -241,12 +242,11 @@ test.describe('1. fázis (P3) Oktatási partnerprofil mezők E2E (Teszt Iskola)'
 
       if (saveRequestSucceeded) {
         if (!savedRecord) {
-          throw new Error(
+          restorationFailure = new Error(
             `VISSZAÁLLÍTÁSI HIBA: A teszt mentése után nem rögzíthető a módosított rekord állapota a Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekordján, ezért a CAS-védett visszaállítás nem hajtható végre.`
           );
-        }
-
-        const casFields = [
+        } else {
+          const casFields = [
           'name',
           'slug',
           'category',
@@ -295,34 +295,40 @@ test.describe('1. fázis (P3) Oktatási partnerprofil mezők E2E (Teszt Iskola)'
           }
         }
 
-        const { data: restoredRows, error: restoreError } = await restoreQuery.select('id');
+          const { data: restoredRows, error: restoreError } = await restoreQuery.select('id');
 
-        if (restoreError) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA: A Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) eredeti adatainak visszaállítása sikertelen: ${restoreError.message}`
-          );
-        }
+          if (restoreError) {
+            restorationFailure = new Error(
+              `VISSZAÁLLÍTÁSI HIBA: A Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) eredeti adatainak visszaállítása sikertelen: ${restoreError.message}`
+            );
+          } else if (!Array.isArray(restoredRows) || restoredRows.length !== 1) {
+            restorationFailure = new Error(
+              `VISSZAÁLLÍTÁSI HIBA (CAS konfliktus): A feltételes visszaállító UPDATE (id=${TESZT_ISKOLA_PARTNER_ID}) nem pontosan 1 rekordot módosított (módosított sorok: ${restoredRows?.length ?? 0}).`
+            );
+          } else {
+            const { data: verifiedRow, error: verifyError } = await authedClient
+              .from('partners')
+              .select(selectColumns)
+              .eq('id', TESZT_ISKOLA_PARTNER_ID)
+              .single();
 
-        if (!Array.isArray(restoredRows) || restoredRows.length !== 1) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA (CAS konfliktus): A feltételes visszaállító UPDATE (id=${TESZT_ISKOLA_PARTNER_ID}) nem pontosan 1 rekordot módosított (módosított sorok: ${restoredRows?.length ?? 0}).`
-          );
-        }
-
-        const { data: verifiedRow, error: verifyError } = await authedClient
-          .from('partners')
-          .select(selectColumns)
-          .eq('id', TESZT_ISKOLA_PARTNER_ID)
-          .single();
-
-        if (verifyError || !verifiedRow) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA: A visszaállított Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekord utólagos ellenőrzése sikertelen: ${verifyError?.message || 'üres válasz'}`
-          );
-        }
-
-        expect(verifiedRow).toEqual(originalSnapshot);
+            if (verifyError || !verifiedRow) {
+              restorationFailure = new Error(
+                `VISSZAÁLLÍTÁSI HIBA: A visszaállított Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekord utólagos ellenőrzése sikertelen: ${verifyError?.message || 'üres válasz'}`
+              );
+            } else {
+              try {
+                expect(verifiedRow).toEqual(originalSnapshot);
+              } catch (error) {
+                restorationFailure = error instanceof Error ? error : new Error('A Teszt Iskola rekord visszaállítása nem egyezik az eredeti állapottal.');
+              }
+            }
+          }
       }
+    }
+
+    if (restorationFailure) {
+      throw restorationFailure;
     }
   });
 });
