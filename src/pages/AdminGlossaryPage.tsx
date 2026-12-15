@@ -180,7 +180,11 @@ export default function AdminGlossaryPage({ initialSearchQuery }: AdminGlossaryP
       {/* ── Fejléc ── */}
       <AdminPageHeader
         title="Fogalomtár Kezelő"
-        subtitle={`${terms.length} fogalom összesen`}
+        description={`${terms.length} fogalom összesen`}
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             <button
@@ -405,6 +409,10 @@ export default function AdminGlossaryPage({ initialSearchQuery }: AdminGlossaryP
               </button>
             ) : undefined
           }
+          cardBorder={cardBorder}
+          cardHighlight={cardHighlight}
+          textColor={textColor}
+          mutedTextColor={mutedTextColor}
         />
       )}
 
