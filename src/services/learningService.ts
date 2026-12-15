@@ -991,6 +991,9 @@ export interface LearningQuizExamSession {
   attempt_id: string;
   quiz_id: string;
   expires_at: string;
+  title?: string;
+  passing_score_percent?: number;
+  time_limit_minutes?: number | null;
   questions: QuizQuestion[];
   answers: Record<string, number[]>;
   resumed?: boolean;

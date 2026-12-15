@@ -86,7 +86,13 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
           const session = await startLearningQuizExam(data.id);
           setExamSession(session);
           setSelectedAnswers(session.answers || {});
-          setQuiz({ ...data, questions: session.questions });
+          setQuiz({
+            ...data,
+            title: session.title || data.title,
+            passing_score_percent: session.passing_score_percent ?? data.passing_score_percent,
+            time_limit_minutes: session.time_limit_minutes ?? data.time_limit_minutes,
+            questions: session.questions,
+          });
         } catch (error) {
           const message = error instanceof Error ? error.message : 'A vizsga nem indítható el.';
           setSaveError(message);

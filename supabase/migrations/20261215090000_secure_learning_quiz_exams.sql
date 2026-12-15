@@ -246,6 +246,9 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object(
       'attempt_id', v_attempt_id,
       'quiz_id', v_resolved_quiz_id,
+      'title', v_snapshot->'title',
+      'passing_score_percent', v_snapshot->'passing_score_percent',
+      'time_limit_minutes', v_snapshot->'time_limit_minutes',
       'expires_at', v_expires_at,
       'answers', COALESCE(v_answers, '{}'::jsonb),
       'questions', COALESCE(v_public_questions, '[]'::jsonb),
@@ -309,6 +312,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'attempt_id', v_attempt_id,
     'quiz_id', v_resolved_quiz_id,
+    'title', v_quiz->'title',
+    'passing_score_percent', v_quiz->'passing_score_percent',
+    'time_limit_minutes', v_quiz->'time_limit_minutes',
     'expires_at', v_expires_at,
     'answers', '{}'::jsonb,
     'questions', COALESCE(v_public_questions, '[]'::jsonb),
@@ -421,6 +427,9 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'attempt_id', v_attempt.id,
     'quiz_id', v_attempt.quiz_id,
+    'title', v_snapshot->'title',
+    'passing_score_percent', v_snapshot->'passing_score_percent',
+    'time_limit_minutes', v_snapshot->'time_limit_minutes',
     'expires_at', v_attempt.expires_at,
     'answers', v_attempt.answers,
     'questions', COALESCE(v_public_questions, '[]'::jsonb),
@@ -663,6 +672,51 @@ GRANT EXECUTE ON FUNCTION public.learning_quiz_exam_result(uuid, uuid) TO servic
 -- post-frontend-deploy migration, not in this additive migration.
 GRANT EXECUTE ON FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb) TO service_role;
 
+
+-- Preserve the legacy practice evaluator while preventing it from exposing
+-- answers for a quiz configured as a server-authoritative exam.
+ALTER FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb)
+  RENAME TO evaluate_learning_quiz_attempt_legacy;
+
+REVOKE ALL ON FUNCTION public.evaluate_learning_quiz_attempt_legacy(text, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE FUNCTION public.evaluate_learning_quiz_attempt(
+  p_quiz_id text,
+  p_user_answers jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $practice_guard$
+DECLARE
+  v_raw jsonb;
+  v_quiz jsonb;
+BEGIN
+  SELECT value INTO v_raw
+  FROM public.app_configs
+  WHERE key = '__SYSTEM_CONFIG_LEARNING_QUIZZES__';
+
+  IF v_raw IS NOT NULL AND pg_catalog.jsonb_typeof(v_raw) = 'array' THEN
+    SELECT q.value INTO v_quiz
+    FROM pg_catalog.jsonb_array_elements(v_raw) AS q(value)
+    WHERE q.value->>'id' = p_quiz_id
+       OR q.value->>'slug' = p_quiz_id
+    LIMIT 1;
+  END IF;
+
+  IF COALESCE(v_quiz->>'assessment_mode', 'practice') = 'exam' THEN
+    RAISE EXCEPTION 'Ez időkorlátos vizsga; a kiértékelés kizárólag a szerveroldali vizsgafolyamatban történhet.';
+  END IF;
+
+  RETURN public.evaluate_learning_quiz_attempt_legacy(p_quiz_id, p_user_answers);
+END;
+$practice_guard$;
+
+REVOKE ALL ON FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb)
+  TO anon, authenticated, service_role;
 
 -- Keep every supported answer-key shape out of the public quiz payload.
 -- The client-side strip helper already removes correct_option_index, but public
