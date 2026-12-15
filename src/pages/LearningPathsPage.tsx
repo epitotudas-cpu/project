@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  Compass,
   ChevronRight,
   Layers,
   HardHat,
