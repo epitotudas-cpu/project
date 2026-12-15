@@ -992,7 +992,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     }
     setError(null);
     setDirty(false);
-  }, [article, lockedArticleType]);
+  }, [article, lockedArticleType, profile?.role]);
 
 
   useEffect(() => {
