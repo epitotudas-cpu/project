@@ -13,7 +13,30 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { Quiz, QuizAttempt } from '../lib/supabase';
-import { evaluateQuizAttempt, getQuizBySlug, saveQuizAttempt } from '../services/learningService';
+import {
+  evaluateQuizAttempt,
+  getQuizBySlug,
+  saveQuizAttempt,
+  startLearningQuizExam,
+  saveLearningQuizExamAnswers,
+  submitLearningQuizExam,
+  type LearningQuizExamSession,
+  type QuizEvaluationQuestionResult,
+} from '../services/learningService';
+
+declare global {
+  interface Window {
+    turnstile?: {
+      render: (
+        container: HTMLElement,
+        options: { sitekey: string; action: string }
+      ) => string;
+      getResponse: (widgetId?: string) => string;
+      reset: (widgetId?: string) => void;
+      remove: (widgetId: string) => void;
+    };
+  }
+}
 
 interface QuizPlayerPageProps {
   quizId: string;
@@ -35,23 +58,122 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [pendingAttempt, setPendingAttempt] = useState<QuizAttempt | null>(null);
+  const [examSession, setExamSession] = useState<LearningQuizExamSession | null>(null);
+  const [examAuthRequired, setExamAuthRequired] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [detailedResults, setDetailedResults] = useState<QuizEvaluationQuestionResult[] | null>(null);
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileWidgetIdRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
+  const turnstileSiteKey = (import.meta.env.VITE_TURNSTILE_SITE_KEY || '').trim();
 
   const loadQuiz = useCallback(async () => {
     try {
       setLoading(true);
+      setSaveError(null);
+      setExamSession(null);
+      setExamAuthRequired(false);
+
       const data = await getQuizBySlug(quizId);
-      setQuiz(data);
+      if (data?.assessment_mode === 'exam') {
+        setQuiz(data);
+        if (!user?.id) {
+          setExamAuthRequired(true);
+          return;
+        }
+
+        try {
+          const session = await startLearningQuizExam(data.id);
+          setExamSession(session);
+          setSelectedAnswers(session.answers || {});
+          setQuiz({ ...data, questions: session.questions });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'A vizsga nem indítható el.';
+          setSaveError(message);
+        }
+      } else {
+        setQuiz(data);
+      }
     } catch (e) {
       console.warn('Hiba a teszt betöltésekor:', e);
     } finally {
       setLoading(false);
     }
-  }, [quizId]);
+  }, [quizId, user?.id]);
 
   useEffect(() => {
     loadQuiz();
   }, [loadQuiz]);
+
+  useEffect(() => {
+    if (!quiz || quiz.assessment_mode === 'exam' || user?.id || !turnstileSiteKey) return;
+
+    const container = turnstileContainerRef.current;
+    if (!container) return;
+
+    const mountWidget = () => {
+      if (!window.turnstile || !container || turnstileWidgetIdRef.current) return;
+      turnstileWidgetIdRef.current = window.turnstile.render(container, {
+        sitekey: turnstileSiteKey,
+        action: 'quiz_practice',
+      });
+    };
+
+    let script = document.getElementById('cloudflare-turnstile-api') as HTMLScriptElement | null;
+    if (window.turnstile) {
+      mountWidget();
+    } else {
+      if (!script) {
+        script = document.createElement('script');
+        script.id = 'cloudflare-turnstile-api';
+        script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+        script.async = true;
+        script.defer = true;
+        document.head.appendChild(script);
+      }
+      script.addEventListener('load', mountWidget);
+    }
+
+    return () => {
+      script?.removeEventListener('load', mountWidget);
+      if (turnstileWidgetIdRef.current && window.turnstile) {
+        window.turnstile.remove(turnstileWidgetIdRef.current);
+      }
+      turnstileWidgetIdRef.current = null;
+    };
+  }, [quiz?.id, quiz?.assessment_mode, user?.id, turnstileSiteKey]);
+
+  useEffect(() => {
+    if (!examSession?.expires_at) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((new Date(examSession.expires_at).getTime() - Date.now()) / 1000)
+      );
+      setRemainingSeconds(remaining);
+    };
+
+    updateRemaining();
+    const intervalId = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(intervalId);
+  }, [examSession?.expires_at]);
+
+  useEffect(() => {
+    if (!examSession || isFinished || isSubmitting) return;
+
+    const timeoutId = window.setTimeout(() => {
+      saveLearningQuizExamAnswers(examSession.attempt_id, selectedAnswers).catch((error) => {
+        const message = error instanceof Error ? error.message : 'A vizsgaválaszok mentése sikertelen.';
+        setSaveError(message);
+      });
+    }, 700);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [examSession, selectedAnswers, isFinished, isSubmitting]);
 
   const handleSelectOption = (questionId: string, optionIdx: number, isMultiple: boolean) => {
     setPendingAttempt(null);
@@ -71,37 +193,90 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
 
   const handleFinishQuiz = async () => {
     if (!quiz || submittingRef.current) return;
+    if (quiz.assessment_mode === 'exam' && (!examSession || remainingSeconds === 0)) return;
+
     submittingRef.current = true;
     setIsSubmitting(true);
     setSaveError(null);
 
     try {
-      let attempt = pendingAttempt;
-      if (!attempt) {
-        const evalResult = await evaluateQuizAttempt(quiz.id, selectedAnswers);
-        const feedbackMap = new Map(
-          (evalResult.results || []).map((r) => [r.question_id, r])
-        );
+      let attempt: QuizAttempt;
 
+      if (quiz.assessment_mode === 'exam') {
+        if (!examSession) throw new Error('A szerveroldali vizsgakísérlet nem érhető el.');
+
+        const examResult = await submitLearningQuizExam(examSession.attempt_id, selectedAnswers);
+        const results = examResult.results || [];
+        setDetailedResults(results);
+
+        const feedbackMap = new Map(results.map((result) => [result.question_id, result]));
         setQuiz((prev) =>
           prev
             ? {
                 ...prev,
-                questions: prev.questions.map((q) => {
-                  const fb = feedbackMap.get(q.id);
-                  return fb
+                questions: prev.questions.map((question) => {
+                  const feedback = feedbackMap.get(question.id);
+                  return feedback
                     ? {
-                        ...q,
-                        correct_options: fb.correct_options,
-                        explanation: fb.explanation ?? q.explanation,
+                        ...question,
+                        correct_options: feedback.correct_options,
+                        explanation: feedback.explanation ?? question.explanation,
                       }
-                    : q;
+                    : question;
                 }),
               }
             : prev
         );
 
         attempt = {
+          id: examResult.attempt_id,
+          user_id: userId,
+          quiz_id: examResult.quiz_id || quiz.id,
+          score: examResult.score,
+          max_score: examResult.max_score,
+          percentage: examResult.percentage,
+          passed: examResult.passed,
+          user_answers: examResult.user_answers || selectedAnswers,
+          completed_at: examResult.completed_at || new Date().toISOString(),
+        };
+      } else {
+        let turnstileToken: string | undefined;
+        if (!user?.id) {
+          const widgetId = turnstileWidgetIdRef.current;
+          turnstileToken = widgetId && window.turnstile
+            ? window.turnstile.getResponse(widgetId)
+            : undefined;
+          if (!turnstileToken) {
+            throw new Error('A vendégként történő kiértékeléshez végezd el a botvédelmi ellenőrzést.');
+          }
+        }
+
+        const evalResult = await evaluateQuizAttempt(quiz.id, selectedAnswers, turnstileToken);
+        setDetailedResults(evalResult.results || []);
+
+        const feedbackMap = new Map(
+          (evalResult.results || []).map((result) => [result.question_id, result])
+        );
+
+        setQuiz((prev) =>
+          prev
+            ? {
+                ...prev,
+                questions: prev.questions.map((question) => {
+                  const feedback = feedbackMap.get(question.id);
+                  return feedback
+                    ? {
+                        ...question,
+                        correct_options: feedback.correct_options,
+                        explanation: feedback.explanation ?? question.explanation,
+                      }
+                    : question;
+                }),
+              }
+            : prev
+        );
+
+        attempt = pendingAttempt || {
           id: `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           user_id: userId,
           quiz_id: evalResult.quiz_id || quiz.id,
@@ -113,9 +288,13 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
           completed_at: new Date().toISOString(),
         };
         setPendingAttempt(attempt);
+        await saveQuizAttempt(attempt);
+
+        if (turnstileWidgetIdRef.current && window.turnstile) {
+          window.turnstile.reset(turnstileWidgetIdRef.current);
+        }
       }
 
-      await saveQuizAttempt(attempt);
       setPendingAttempt(null);
       setResultAttempt(attempt);
       setIsFinished(true);
@@ -167,6 +346,9 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
 
   const questions = quiz.questions || [];
   const currentQuestion = questions[currentIndex];
+  const remainingLabel = remainingSeconds === null
+    ? ''
+    : `${Math.floor(remainingSeconds / 60).toString().padStart(2, '0')}:${(remainingSeconds % 60).toString().padStart(2, '0')}`;
 
   return (
     <div className="bg-[#f8fafc] text-[#1e293b] min-h-screen pb-20">
@@ -187,8 +369,22 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               <h1 className="text-2xl md:text-3xl font-black text-white">{quiz.title}</h1>
             </div>
 
-            <div className="text-xs bg-white/10 border border-white/20 px-4 py-2 rounded-2xl backdrop-blur-sm">
-              Sikerességi küszöb: <strong className="text-accent">{quiz.passing_score_percent}%</strong>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="text-xs bg-white/10 border border-white/20 px-4 py-2 rounded-2xl backdrop-blur-sm">
+                Sikerességi küszöb: <strong className="text-accent">{quiz.passing_score_percent}%</strong>
+              </div>
+              {quiz.assessment_mode === 'exam' && remainingSeconds !== null && (
+                <div
+                  className={`text-xs border px-4 py-2 rounded-2xl backdrop-blur-sm font-black tabular-nums ${
+                    remainingSeconds <= 60
+                      ? 'bg-red-500/20 border-red-300/40 text-red-100'
+                      : 'bg-white/10 border-white/20 text-white'
+                  }`}
+                  aria-live="polite"
+                >
+                  Hátralévő idő: {remainingLabel}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -216,6 +412,39 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               </div>
             </div>
 
+            {examAuthRequired && (
+              <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold">
+                Az időkorlátos vizsga megkezdéséhez be kell jelentkezned az ÉpítőTudás-fiókodba.
+              </div>
+            )}
+
+            {quiz.assessment_mode === 'exam' && !examAuthRequired && !examSession && (
+              <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-sm font-semibold">
+                {saveError || 'A vizsgakísérlet nem indítható el.'}
+              </div>
+            )}
+
+            {quiz.assessment_mode === 'exam' && remainingSeconds === 0 && (
+              <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-sm font-semibold">
+                Lejárt a vizsgaidő. A szerver a határidő után érkező beadást nem fogadja el.
+              </div>
+            )}
+
+            {quiz.assessment_mode !== 'exam' && !user?.id && (
+              <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 space-y-2">
+                <p className="text-xs font-semibold text-sky-900">
+                  Vendégként a kiértékelés előtt botvédelmi ellenőrzés szükséges.
+                </p>
+                {turnstileSiteKey ? (
+                  <div ref={turnstileContainerRef} />
+                ) : (
+                  <p className="text-xs text-red-700">
+                    A botvédelem nyilvános kulcsa nincs beállítva. Vendégként a kiértékelés jelenleg nem használható.
+                  </p>
+                )}
+              </div>
+            )}
+
             {/* Question Text */}
             {currentQuestion && (
               <div className="space-y-6">
@@ -231,6 +460,12 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                     return (
                       <button
                         key={optIdx}
+                        disabled={
+                          isSubmitting ||
+                          examAuthRequired ||
+                          (quiz.assessment_mode === 'exam' && !examSession) ||
+                          (remainingSeconds !== null && remainingSeconds <= 0)
+                        }
                         onClick={() =>
                           handleSelectOption(
                             currentQuestion.id,
@@ -278,7 +513,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
             <div className="pt-6 border-t border-gray-100 flex items-center justify-between gap-4">
               <button
                 onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-                disabled={currentIndex === 0 || isSubmitting}
+                disabled={currentIndex === 0 || isSubmitting || examAuthRequired || (quiz.assessment_mode === 'exam' && !examSession) || (remainingSeconds !== null && remainingSeconds <= 0)}
                 className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-xl disabled:opacity-40 transition-all flex items-center gap-1"
               >
                 <ArrowLeft size={15} /> Előző Kérdés
@@ -287,7 +522,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               {currentIndex < questions.length - 1 ? (
                 <button
                   onClick={() => setCurrentIndex((prev) => Math.min(questions.length - 1, prev + 1))}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || examAuthRequired || (quiz.assessment_mode === 'exam' && !examSession) || (remainingSeconds !== null && remainingSeconds <= 0)}
                   className="px-6 py-2.5 bg-primary hover:bg-primary-700 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   Következő Kérdés <ArrowRight size={15} />
@@ -295,7 +530,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               ) : (
                 <button
                   onClick={handleFinishQuiz}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || examAuthRequired || (quiz.assessment_mode === 'exam' && !examSession) || (remainingSeconds !== null && remainingSeconds <= 0)}
                   className="px-6 py-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-xl shadow-lg transition-all flex items-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <Zap size={16} /> {isSubmitting ? 'Mentés folyamatban...' : 'Teszt Befejezése & Értékelés'}
@@ -337,12 +572,14 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                 </div>
 
                 <div className="pt-2 flex items-center justify-center gap-3">
-                  <button
-                    onClick={handleRetake}
-                    className="px-5 py-2.5 bg-white text-gray-900 font-extrabold text-xs rounded-xl hover:bg-gray-100 shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCw size={15} /> Teszt Újrakészítése
-                  </button>
+                  {quiz.assessment_mode !== 'exam' && (
+                    <button
+                      onClick={handleRetake}
+                      className="px-5 py-2.5 bg-white text-gray-900 font-extrabold text-xs rounded-xl hover:bg-gray-100 shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCw size={15} /> Teszt Újrakészítése
+                    </button>
+                  )}
 
                   <button
                     onClick={() => onNavigate('learning')}
@@ -354,7 +591,8 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               </div>
 
               {/* DETAILED EDUCATIONAL ANSWERS & EXPLANATIONS */}
-              <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-sm space-y-6">
+              {Boolean(detailedResults?.length) && (
+                <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-sm space-y-6">
                 <h3 className="text-lg font-black text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
                   <BookOpen size={20} className="text-accent" /> Részletes Kiértékelés &amp; Magyarázatok
                 </h3>
@@ -435,7 +673,8 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                     );
                   })}
                 </div>
-              </div>
+                </div>
+              )}
 
             </div>
           )

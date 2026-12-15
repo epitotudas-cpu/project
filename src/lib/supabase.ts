@@ -1031,6 +1031,9 @@ export interface Quiz {
   difficulty: CourseDifficulty;
   passing_score_percent: number;
   time_limit_minutes?: number | null;
+  assessment_mode?: 'practice' | 'exam';
+  max_attempts?: number;
+  result_visibility?: 'score_only' | 'detailed_review';
   questions: QuizQuestion[];
   status: LearningStatus;
   partner_id?: string | null;

@@ -1,2 +1,5 @@
 [functions.safety-training-checkin]
 verify_jwt = false
+
+[functions.learning-quiz]
+verify_jwt = false

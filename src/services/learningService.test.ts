@@ -10,6 +10,7 @@ const {
   fromMock,
   getUserMock,
   rpcMock,
+  invokeMock,
 } = vi.hoisted(() => ({
   writeAppConfigMock: vi.fn().mockResolvedValue(undefined),
   readAppConfigMock: vi.fn().mockResolvedValue(null),
@@ -20,6 +21,7 @@ const {
   fromMock: vi.fn(),
   getUserMock: vi.fn().mockResolvedValue({ data: { user: { id: 'admin-1' } } }),
   rpcMock: vi.fn().mockResolvedValue({ data: null, error: null }),
+  invokeMock: vi.fn().mockResolvedValue({ data: null, error: null }),
 }));
 
 vi.mock('./appConfigService', () => ({
@@ -36,6 +38,7 @@ vi.mock('../lib/supabase', () => ({
     from: fromMock,
     auth: { getUser: getUserMock },
     rpc: rpcMock,
+    functions: { invoke: invokeMock },
   },
 }));
 
@@ -224,7 +227,7 @@ describe('learningService', () => {
     expect(publicQuizzes[0].questions[0].explanation).toBeUndefined();
   });
 
-  it('evaluates quiz attempts via evaluate_learning_quiz_attempt RPC', async () => {
+  it('evaluates practice quiz attempts through the learning-quiz Edge Function', async () => {
     const mockEval = {
       quiz_id: 'quiz-1',
       score: 40,
@@ -242,12 +245,16 @@ describe('learningService', () => {
         },
       ],
     };
-    rpcMock.mockResolvedValueOnce({ data: mockEval, error: null });
+    invokeMock.mockResolvedValueOnce({ data: { ok: true, ...mockEval }, error: null });
 
-    const res = await evaluateQuizAttempt('quiz-1', { 'q-1': [1] });
-    expect(rpcMock).toHaveBeenCalledWith('evaluate_learning_quiz_attempt', {
-      p_quiz_id: 'quiz-1',
-      p_user_answers: { 'q-1': [1] },
+    const res = await evaluateQuizAttempt('quiz-1', { 'q-1': [1] }, 'turnstile-token');
+    expect(invokeMock).toHaveBeenCalledWith('learning-quiz', {
+      body: {
+        action: 'practice-evaluate',
+        quizId: 'quiz-1',
+        userAnswers: { 'q-1': [1] },
+        turnstileToken: 'turnstile-token',
+      },
     });
     expect(res.score).toBe(40);
     expect(res.passed).toBe(true);
