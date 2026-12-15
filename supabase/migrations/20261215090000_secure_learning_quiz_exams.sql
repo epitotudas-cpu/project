@@ -687,7 +687,7 @@ BEGIN
         COALESCE(
           (
             SELECT pg_catalog.jsonb_agg(
-              q.value - 'correct_options' - 'explanation' - 'correct_option_index' - 'correct_option_index'
+              q.value - 'correct_options' - 'explanation' - 'correct_option_index'
             )
             FROM pg_catalog.jsonb_array_elements(
               CASE
