@@ -241,7 +241,7 @@ BEGIN
 
   IF v_attempt_id IS NOT NULL AND v_expires_at > pg_catalog.now() THEN
     SELECT COALESCE(
-      pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation'),
+      pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation' - 'correct_option_index'),
       '[]'::jsonb
     )
     INTO v_public_questions
@@ -293,7 +293,7 @@ BEGIN
   VALUES (v_attempt_id, v_quiz);
 
   SELECT COALESCE(
-    pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation'),
+    pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation' - 'correct_option_index'),
     '[]'::jsonb
   )
   INTO v_public_questions
@@ -405,7 +405,7 @@ BEGIN
   WHERE attempt_id = p_attempt_id;
 
   SELECT COALESCE(
-    pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation'),
+    pg_catalog.jsonb_agg(q.value - 'correct_options' - 'explanation' - 'correct_option_index'),
     '[]'::jsonb
   )
   INTO v_public_questions
@@ -666,7 +666,7 @@ LANGUAGE plpgsql
 STABLE
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $quiz_public$
 DECLARE
   v_raw jsonb;
   v_res jsonb;
@@ -687,7 +687,7 @@ BEGIN
         COALESCE(
           (
             SELECT pg_catalog.jsonb_agg(
-              q.value - 'correct_options' - 'explanation' - 'correct_option_index'
+              q.value - 'correct_options' - 'explanation' - 'correct_option_index' - 'correct_option_index'
             )
             FROM pg_catalog.jsonb_array_elements(
               CASE
@@ -710,7 +710,7 @@ BEGIN
 
   RETURN v_res;
 END;
-$;
+$quiz_public$;
 
 REVOKE ALL ON FUNCTION public.get_published_learning_quizzes() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_published_learning_quizzes() TO anon, authenticated;
