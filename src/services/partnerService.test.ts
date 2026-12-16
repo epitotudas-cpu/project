@@ -189,14 +189,14 @@ describe('partnerService (Phase 1 P0-P2)', () => {
   });
 
   it('createPartner persists all extended fields including certificates, status, and is_featured', async () => {
-    let insertedPayload: Record<string, unknown> | null = null;
+    const insertedPayload: { current: Record<string, unknown> | null } = { current: null };
     const single = vi.fn().mockImplementation(async () => ({
-      data: { id: partnerId, ...insertedPayload },
+      data: { id: partnerId, ...(insertedPayload.current ?? {}) },
       error: null,
     }));
     const select = vi.fn().mockReturnValue({ single });
     const insert = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
-      insertedPayload = payload;
+      insertedPayload.current = payload;
       return { select };
     });
     fromMock.mockReturnValueOnce({ insert });
@@ -207,14 +207,16 @@ describe('partnerService (Phase 1 P0-P2)', () => {
       status: 'draft',
       is_featured: true,
       operating_area: 'national',
-      certificates: [{ id: 'c1', title: 'ISO 9001', is_published: true }],
+      certificates: [{ id: 'c1', title: 'ISO 9001', is_published: true, display_order: 1 }],
     });
 
-    expect(insertedPayload).toBeTruthy();
-    expect(insertedPayload?.status).toBe('draft');
-    expect(insertedPayload?.is_featured).toBe(true);
-    expect(insertedPayload?.operating_area).toBe('national');
-    expect(insertedPayload?.certificates).toEqual([{ id: 'c1', title: 'ISO 9001', is_published: true }]);
+    expect(insertedPayload.current).toBeTruthy();
+    expect(insertedPayload.current?.status).toBe('draft');
+    expect(insertedPayload.current?.is_featured).toBe(true);
+    expect(insertedPayload.current?.operating_area).toBe('national');
+    expect(insertedPayload.current?.certificates).toEqual([
+      { id: 'c1', title: 'ISO 9001', is_published: true, display_order: 1 },
+    ]);
     expect(created.id).toBe(partnerId);
   });
 

@@ -100,7 +100,9 @@ describe('safetyPresentationsService', () => {
 
     const created = await createSafetyPresentation(dirtyInput);
     expect(created.id).toBe('pres-new');
-    const inserted = insertMock.mock.calls[0][0][0] as Record<string, unknown>;
+    const insertCall = (insertMock.mock.calls as unknown as Array<[Array<Record<string, unknown>>]>)[0];
+    expect(insertCall).toBeDefined();
+    const inserted = insertCall?.[0]?.[0] as Record<string, unknown>;
     expect(inserted.owner_user_id).toBe('expert-1');
     expect(inserted.title).toBe('Új prezentáció');
     expect(inserted).not.toHaveProperty('id');

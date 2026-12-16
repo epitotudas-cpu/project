@@ -330,7 +330,11 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
       {/* Header Bar */}
       <AdminPageHeader
         title="Munkavédelem & Szabályok, Szabványok Kezelése"
-        subtitle="Hivatalos munkavédelmi kártyák, oktatási tartalmak, témakörök és szabványismertetők adminisztrációja."
+        description="Hivatalos munkavédelmi kártyák, oktatási tartalmak, témakörök és szabványismertetők adminisztrációja."
+        cardBorder={cardBorder}
+        cardHighlight={cardHighlight}
+        textColor={textColor}
+        mutedTextColor={mutedTextColor}
         actions={
           hubSection === 'articles' ? (
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -531,6 +535,10 @@ export default function AdminKnowledgeHubPage({ initialSearchQuery = '' }: Admin
                       icon={<BookOpen size={24} />}
                       title="Nincs találat"
                       description="Nincs a keresési vagy szűrési feltételeknek megfelelő oktatási tartalom."
+                      cardBorder={cardBorder}
+                      cardHighlight={cardHighlight}
+                      textColor={textColor}
+                      mutedTextColor={mutedTextColor}
                     />
                   </td>
                 </tr>

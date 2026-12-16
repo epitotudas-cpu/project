@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Palette, Check, Save, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
+import { Check, Save, RotateCcw, Sparkles, UserCheck } from 'lucide-react';
 import {
   EDITOR_THEME_PRESETS,
   getStoredEditorThemeId,

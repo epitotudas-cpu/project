@@ -1,6 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import {
-  GraduationCap,
   BookOpen,
   HelpCircle,
   Bookmark,

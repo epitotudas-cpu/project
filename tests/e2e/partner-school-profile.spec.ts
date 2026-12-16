@@ -199,6 +199,7 @@ test.describe('1. fázis (P3) Oktatási partnerprofil mezők E2E (Teszt Iskola)'
     };
 
     page.on('response', handlePartnerPatchResponse);
+    let restorationFailure: Error | null = null;
 
     try {
       await page.goto('/#/partner', { waitUntil: 'domcontentloaded' });
@@ -240,89 +241,98 @@ test.describe('1. fázis (P3) Oktatási partnerprofil mezők E2E (Teszt Iskola)'
       }
 
       if (saveRequestSucceeded) {
-        if (!savedRecord) {
-          throw new Error(
+        const savedRecordSnapshot = savedRecord;
+        if (!savedRecordSnapshot) {
+          restorationFailure = new Error(
             `VISSZAÁLLÍTÁSI HIBA: A teszt mentése után nem rögzíthető a módosított rekord állapota a Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekordján, ezért a CAS-védett visszaállítás nem hajtható végre.`
           );
-        }
+        } else {
+          const casFields = [
+            'name',
+            'slug',
+            'category',
+            'official_name',
+            'partner_type',
+            'contact_person_name',
+            'contact_person_title',
+            'contact_email',
+            'contact_phone',
+            'address',
+            'zip_code',
+            'city',
+            'county',
+            'website_url',
+            'business_hours',
+            'description',
+            'detailed_description',
+            'logo_url',
+            'cover_url',
+            'logo_bg',
+            'operating_area',
+            'inquiry_email',
+            'social_facebook',
+            'social_linkedin',
+            'social_instagram',
+            'social_youtube',
+            'seo_title',
+            'seo_description',
+            'is_indexable',
+            'is_verified',
+            'status',
+            'is_featured',
+          ] as const;
 
-        const casFields = [
-          'name',
-          'slug',
-          'category',
-          'official_name',
-          'partner_type',
-          'contact_person_name',
-          'contact_person_title',
-          'contact_email',
-          'contact_phone',
-          'address',
-          'zip_code',
-          'city',
-          'county',
-          'website_url',
-          'business_hours',
-          'description',
-          'detailed_description',
-          'logo_url',
-          'cover_url',
-          'logo_bg',
-          'operating_area',
-          'inquiry_email',
-          'social_facebook',
-          'social_linkedin',
-          'social_instagram',
-          'social_youtube',
-          'seo_title',
-          'seo_description',
-          'is_indexable',
-          'is_verified',
-          'status',
-          'is_featured',
-        ] as const;
+          let restoreQuery = authedClient
+            .from('partners')
+            .update(originalSnapshot)
+            .eq('id', TESZT_ISKOLA_PARTNER_ID);
 
-        let restoreQuery = authedClient
-          .from('partners')
-          .update(originalSnapshot)
-          .eq('id', TESZT_ISKOLA_PARTNER_ID);
+          for (const field of casFields) {
+            const expectedVal = savedRecordSnapshot[field];
+            if (expectedVal === null) {
+              restoreQuery = restoreQuery.is(field, null);
+            } else if (typeof expectedVal === 'string' || typeof expectedVal === 'boolean') {
+              restoreQuery = restoreQuery.eq(field, expectedVal);
+            }
+          }
 
-        for (const field of casFields) {
-          const expectedVal = savedRecord[field];
-          if (expectedVal === null) {
-            restoreQuery = restoreQuery.is(field, null);
-          } else if (typeof expectedVal === 'string' || typeof expectedVal === 'boolean') {
-            restoreQuery = restoreQuery.eq(field, expectedVal);
+          const { data: restoredRows, error: restoreError } = await restoreQuery.select('id');
+
+          if (restoreError) {
+            restorationFailure = new Error(
+              `VISSZAÁLLÍTÁSI HIBA: A Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) eredeti adatainak visszaállítása sikertelen: ${restoreError.message}`
+            );
+          } else if (!Array.isArray(restoredRows) || restoredRows.length !== 1) {
+            restorationFailure = new Error(
+              `VISSZAÁLLÍTÁSI HIBA (CAS konfliktus): A feltételes visszaállító UPDATE (id=${TESZT_ISKOLA_PARTNER_ID}) nem pontosan 1 rekordot módosított (módosított sorok: ${restoredRows?.length ?? 0}).`
+            );
+          } else {
+            const { data: verifiedRow, error: verifyError } = await authedClient
+              .from('partners')
+              .select(selectColumns)
+              .eq('id', TESZT_ISKOLA_PARTNER_ID)
+              .single();
+
+            if (verifyError || !verifiedRow) {
+              restorationFailure = new Error(
+                `VISSZAÁLLÍTÁSI HIBA: A visszaállított Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekord utólagos ellenőrzése sikertelen: ${verifyError?.message || 'üres válasz'}`
+              );
+            } else {
+              try {
+                expect(verifiedRow).toEqual(originalSnapshot);
+              } catch (error) {
+                restorationFailure =
+                  error instanceof Error
+                    ? error
+                    : new Error('A Teszt Iskola rekord visszaállítása nem egyezik az eredeti állapottal.');
+              }
+            }
           }
         }
-
-        const { data: restoredRows, error: restoreError } = await restoreQuery.select('id');
-
-        if (restoreError) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA: A Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) eredeti adatainak visszaállítása sikertelen: ${restoreError.message}`
-          );
-        }
-
-        if (!Array.isArray(restoredRows) || restoredRows.length !== 1) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA (CAS konfliktus): A feltételes visszaállító UPDATE (id=${TESZT_ISKOLA_PARTNER_ID}) nem pontosan 1 rekordot módosított (módosított sorok: ${restoredRows?.length ?? 0}).`
-          );
-        }
-
-        const { data: verifiedRow, error: verifyError } = await authedClient
-          .from('partners')
-          .select(selectColumns)
-          .eq('id', TESZT_ISKOLA_PARTNER_ID)
-          .single();
-
-        if (verifyError || !verifiedRow) {
-          throw new Error(
-            `VISSZAÁLLÍTÁSI HIBA: A visszaállított Teszt Iskola (${TESZT_ISKOLA_PARTNER_ID}) rekord utólagos ellenőrzése sikertelen: ${verifyError?.message || 'üres válasz'}`
-          );
-        }
-
-        expect(verifiedRow).toEqual(originalSnapshot);
       }
+    }
+    if (restorationFailure) {
+      throw restorationFailure;
     }
   });
 });

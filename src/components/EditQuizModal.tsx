@@ -51,6 +51,9 @@ export default function EditQuizModal({
   const [difficulty, setDifficulty] = useState<CourseDifficulty>('beginner');
   const [passingScore, setPassingScore] = useState(75);
   const [timeLimit, setTimeLimit] = useState<number | null>(10);
+  const [assessmentMode, setAssessmentMode] = useState<'practice' | 'exam'>('practice');
+  const [maxAttempts, setMaxAttempts] = useState(1);
+  const [resultVisibility, setResultVisibility] = useState<'score_only' | 'detailed_review'>('score_only');
   const [status, setStatus] = useState<LearningStatus>('published');
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [saving, setSaving] = useState(false);
@@ -65,6 +68,9 @@ export default function EditQuizModal({
       setDifficulty(quiz.difficulty || 'beginner');
       setPassingScore(quiz.passing_score_percent || 75);
       setTimeLimit(quiz.time_limit_minutes ?? 10);
+      setAssessmentMode(quiz.assessment_mode || 'practice');
+      setMaxAttempts(quiz.max_attempts ?? 1);
+      setResultVisibility(quiz.result_visibility || 'score_only');
       setStatus(quiz.status || 'published');
       setQuestions(quiz.questions || []);
     } else {
@@ -75,6 +81,9 @@ export default function EditQuizModal({
       setDifficulty('beginner');
       setPassingScore(75);
       setTimeLimit(10);
+      setAssessmentMode('practice');
+      setMaxAttempts(1);
+      setResultVisibility('score_only');
       setStatus(partnerId ? 'draft' : 'published');
       setQuestions([
         {
@@ -155,6 +164,9 @@ export default function EditQuizModal({
         difficulty,
         passing_score_percent: passingScore,
         time_limit_minutes: timeLimit,
+        assessment_mode: assessmentMode,
+        max_attempts: assessmentMode === 'exam' ? maxAttempts : undefined,
+        result_visibility: assessmentMode === 'exam' ? resultVisibility : undefined,
         questions,
         status,
         updated_at: quiz?.updated_at,
@@ -251,7 +263,69 @@ export default function EditQuizModal({
                 className="w-full border rounded-xl px-4 py-2.5 text-xs font-bold"
               />
             </div>
+
+            <div>
+              <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Időkorlát (perc)</label>
+              <input
+                type="number"
+                min={1}
+                max={240}
+                required={assessmentMode === 'exam'}
+                value={timeLimit ?? ''}
+                onChange={(e) => setTimeLimit(e.target.value ? Number(e.target.value) : null)}
+                style={fieldStyle}
+                className="et-admin-input w-full px-4 py-2.5 text-xs font-bold"
+              />
+            </div>
+
+            <div>
+              <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Teszt típusa</label>
+              <select
+                value={assessmentMode}
+                onChange={(e) => setAssessmentMode(e.target.value as 'practice' | 'exam')}
+                style={fieldStyle}
+                className="et-admin-input w-full px-4 py-2.5 text-xs font-bold cursor-pointer"
+              >
+                <option value="practice" style={{ backgroundColor: cardBg, color: textColor }}>Gyakorló kvíz</option>
+                <option value="exam" style={{ backgroundColor: cardBg, color: textColor }}>Időkorlátos vizsga</option>
+              </select>
+            </div>
+
+            {assessmentMode === 'exam' && (
+              <>
+                <div>
+                  <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Maximális próbálkozás</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={maxAttempts}
+                    onChange={(e) => setMaxAttempts(Math.min(20, Math.max(1, Number(e.target.value) || 1)))}
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-4 py-2.5 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label style={{ color: mutedTextColor }} className="block text-xs font-bold mb-1">Eredmény megjelenítése</label>
+                  <select
+                    value={resultVisibility}
+                    onChange={(e) => setResultVisibility(e.target.value as 'score_only' | 'detailed_review')}
+                    style={fieldStyle}
+                    className="et-admin-input w-full px-4 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    <option value="score_only" style={{ backgroundColor: cardBg, color: textColor }}>Csak pontszám</option>
+                    <option value="detailed_review" style={{ backgroundColor: cardBg, color: textColor }}>Részletes kiértékelés</option>
+                  </select>
+                </div>
+              </>
+            )}
           </div>
+
+          {assessmentMode === 'exam' && (
+            <p className="text-[11px] leading-relaxed rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-emerald-700 dark:text-emerald-300">
+              A vizsga bejelentkezett felhasználóknak érhető el. Az időkorlát, a válaszmentés és a pontozás szerveroldalon történik.
+            </p>
+          )}
 
           {/* QUESTIONS SECTION */}
           <div className="space-y-4 pt-4 border-t border-white/10">

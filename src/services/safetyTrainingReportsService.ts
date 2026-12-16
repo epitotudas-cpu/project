@@ -90,7 +90,7 @@ function normalizeDocuments(rawDocs: unknown): SafetyTrainingReportDocument[] {
       id: asString(doc.id),
       documentType: asString(doc.document_type, 'supporting_doc'),
       originalFilename: asString(doc.original_filename, 'dokumentum'),
-      deleteStatus: doc.delete_status === 'deleted' ? 'deleted' : 'active',
+      deleteStatus: doc.delete_status === 'deleted' ? ('deleted' as const) : ('active' as const),
       deletedAt: asNullableString(doc.deleted_at),
       createdAt: asNullableString(doc.created_at),
     }))

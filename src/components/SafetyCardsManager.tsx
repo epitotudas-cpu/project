@@ -610,6 +610,10 @@ export default function SafetyCardsManager({ isAdmin = false }: SafetyCardsManag
                           icon={<ShieldCheck size={24} />}
                           title={loadingCloud ? 'Betöltés folyamatban...' : 'Nincs megjeleníthető kártya'}
                           description={loadingCloud ? 'A hivatalos munkavédelmi kártyák letöltése zajlik.' : 'Nincs a szűrésnek megfelelő munkavédelmi kártya.'}
+                          cardBorder={cardBorder}
+                          cardHighlight={cardHighlight}
+                          textColor={textColor}
+                          mutedTextColor={mutedTextColor}
                         />
                       </td>
                     </tr>

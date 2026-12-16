@@ -10,7 +10,6 @@ import {
   ArrowRight,
   Eye,
   ShieldCheck,
-  Briefcase,
   FileText,
   X,
 } from 'lucide-react';

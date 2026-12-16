@@ -146,7 +146,9 @@ describe('safetyStudioService', () => {
     await createSafetyRule(dirtyInput);
 
     expect(fromMock).toHaveBeenCalledWith('safety_studio_rules');
-    const insertedRow = insertMock.mock.calls[0][0][0] as Record<string, unknown>;
+    const insertCall = (insertMock.mock.calls as unknown as Array<[Array<Record<string, unknown>>]>)[0];
+    expect(insertCall).toBeDefined();
+    const insertedRow = insertCall?.[0]?.[0] as Record<string, unknown>;
     expect(insertedRow.owner_user_id).toBe('expert-1');
     expect(insertedRow.title).toBe('Állványozási szabály');
     expect(insertedRow).not.toHaveProperty('id');
@@ -183,7 +185,9 @@ describe('safetyStudioService', () => {
     await updateSafetyRule('rule-1', dirtyPatch);
 
     expect(fromMock).toHaveBeenCalledWith('safety_studio_rules');
-    const sentPatch = updateMock.mock.calls[0][0] as Record<string, unknown>;
+    const updateCall = (updateMock.mock.calls as unknown as Array<[Record<string, unknown>]>)[0];
+    expect(updateCall).toBeDefined();
+    const sentPatch = updateCall?.[0] as Record<string, unknown>;
     expect(sentPatch).toEqual({
       title: 'Frissített cím',
       status: 'active',

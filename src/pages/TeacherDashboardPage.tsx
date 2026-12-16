@@ -351,7 +351,7 @@ export const TeacherDashboardPage: React.FC<TeacherDashboardPageProps> = ({
     setClassMaterials(materials);
     const assignedIds = new Set(materials.map((m) => `${m.content_type}:${m.content_id}`));
     setAssignedMaterialIds(assignedIds);
-  }, [classes, schoolInfo, user]);
+  }, [classes, schoolInfo, user, isSchoolManager]);
 
   useEffect(() => {
     if (!user) {

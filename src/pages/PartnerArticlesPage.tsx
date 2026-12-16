@@ -92,7 +92,7 @@ export default function PartnerArticlesPage({ currentPartner, onNavigate: _onNav
       cancelled = true;
       window.removeEventListener('articles-updated', reload);
     };
-  }, []);
+  }, [currentPartner.id]);
 
   // 🔒 STRICT SECURITY SCOPING: Filter articles belonging ONLY to currentPartner
   const partnerItems = allItems.filter((i) => i.partner_id === currentPartner.id);

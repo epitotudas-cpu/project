@@ -16,6 +16,7 @@ import type {
   LearningCourse,
   Quiz,
   QuizAttempt,
+  QuizQuestion,
   Flashcard,
   CourseProgress,
   KeyTermItem,
@@ -38,9 +39,13 @@ export type LearningReadScope = 'public' | 'partner' | 'admin';
 export function stripQuizAnswerKey(quiz: Quiz): Quiz {
   return {
     ...quiz,
-    questions: (quiz.questions || []).map(
-      ({ correct_options: _co, explanation: _exp, correct_option_index: _coi, ...rest }) => rest
-    ),
+    questions: (quiz.questions || []).map((question) => {
+      const sanitizedQuestion = { ...question };
+      delete sanitizedQuestion.correct_options;
+      delete sanitizedQuestion.explanation;
+      delete sanitizedQuestion.correct_option_index;
+      return sanitizedQuestion;
+    }),
   };
 }
 
@@ -986,21 +991,112 @@ export interface QuizEvaluationResult {
   results: QuizEvaluationQuestionResult[];
 }
 
-export async function evaluateQuizAttempt(
-  quizId: string,
-  userAnswers: Record<string, number[]>
-): Promise<QuizEvaluationResult> {
-  const { data, error } = await supabase.rpc('evaluate_learning_quiz_attempt', {
-    p_quiz_id: quizId,
-    p_user_answers: userAnswers,
-  });
+export interface LearningQuizExamSession {
+  attempt_id: string;
+  quiz_id: string;
+  expires_at: string;
+  title?: string;
+  passing_score_percent?: number;
+  time_limit_minutes?: number | null;
+  questions: QuizQuestion[];
+  answers: Record<string, number[]>;
+  resumed?: boolean;
+}
+
+export interface LearningQuizExamResult extends QuizEvaluationResult {
+  attempt_id: string;
+  user_answers: Record<string, number[]>;
+  completed_at: string;
+  result_visibility?: 'score_only' | 'detailed_review';
+}
+
+async function invokeLearningQuiz<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke('learning-quiz', { body });
   if (error) {
-    throw new Error(error.message);
+    throw new Error(error.message || 'A vizsgaszolgáltatás nem érhető el.');
   }
   if (!data || typeof data !== 'object') {
-    throw new Error('Érvénytelen kiértékelési válasz érkezett a szervertől.');
+    throw new Error('Érvénytelen válasz érkezett a vizsgaszolgáltatástól.');
   }
-  return data as QuizEvaluationResult;
+
+  const response = data as Record<string, unknown>;
+  if (response.ok === false) {
+    throw new Error(
+      typeof response.error === 'string'
+        ? response.error
+        : 'A vizsgaszolgáltatás elutasította a kérést.'
+    );
+  }
+
+  return data as T;
+}
+
+export async function evaluateQuizAttempt(
+  quizId: string,
+  userAnswers: Record<string, number[]>,
+  turnstileToken?: string
+): Promise<QuizEvaluationResult> {
+  return invokeLearningQuiz<QuizEvaluationResult>({
+    action: 'practice-evaluate',
+    quizId,
+    userAnswers,
+    ...(turnstileToken ? { turnstileToken } : {}),
+  });
+}
+
+export async function startLearningQuizExam(
+  quizId: string
+): Promise<LearningQuizExamSession> {
+  return invokeLearningQuiz<LearningQuizExamSession>({
+    action: 'exam-start',
+    quizId,
+  });
+}
+
+export async function saveLearningQuizExamAnswers(
+  attemptId: string,
+  answers: Record<string, number[]>
+): Promise<{ saved: boolean; saved_at: string; expires_at: string }> {
+  const result = await invokeLearningQuiz<{ saved?: boolean; saved_at?: string; expires_at?: string; expired?: boolean }>({
+    action: 'exam-save',
+    attemptId,
+    answers,
+  });
+  if (result.expired) throw new Error('A vizsgaidő lejárt; a válaszok már nem módosíthatók.');
+  return result as { saved: boolean; saved_at: string; expires_at: string };
+}
+
+export async function resumeLearningQuizExam(
+  attemptId: string
+): Promise<LearningQuizExamSession> {
+  const result = await invokeLearningQuiz<LearningQuizExamSession & { expired?: boolean }>({
+    action: 'exam-resume',
+    attemptId,
+  });
+  if (result.expired) throw new Error('A vizsgaidő lejárt.');
+  return result;
+}
+
+export async function submitLearningQuizExam(
+  attemptId: string,
+  answers: Record<string, number[]>
+): Promise<LearningQuizExamResult> {
+  const result = await invokeLearningQuiz<LearningQuizExamResult & { expired?: boolean }>({
+    action: 'exam-submit',
+    attemptId,
+    answers,
+  });
+  if (result.expired) throw new Error('A vizsgaidő lejárt, a beadás már nem fogadható el.');
+  return result;
+}
+
+export async function getLearningQuizExamResult(
+  attemptId: string
+): Promise<LearningQuizExamResult> {
+  return invokeLearningQuiz<LearningQuizExamResult>({
+    action: 'exam-result',
+    attemptId,
+  });
 }
 
 function getAttemptsStorageKey(userId?: string): string {
@@ -1109,7 +1205,11 @@ export async function fetchQuizAttemptsFromCloud(userId: string): Promise<QuizAt
   if (!userId || userId === 'guest' || userId === 'anon_guest' || userId.startsWith('guest_')) {
     return getQuizAttempts(userId);
   }
+
   const storageKey = getAttemptsStorageKey(userId);
+  let practiceAttempts = getQuizAttempts(userId);
+  let examAttempts: QuizAttempt[] = [];
+
   try {
     const cloud = await readUserAppState<QuizAttempt[]>(
       userId,
@@ -1117,13 +1217,67 @@ export async function fetchQuizAttemptsFromCloud(userId: string): Promise<QuizAt
       `__USER_QUIZ_ATTEMPTS_${userId}__`
     );
     if (Array.isArray(cloud)) {
-      localStorage.setItem(storageKey, JSON.stringify(cloud));
-      return cloud;
+      practiceAttempts = cloud.filter((attempt) => attempt?.user_id === userId);
     }
   } catch (e) {
-    console.warn('Hiba a teszt eredmények felhő betöltésekor:', e);
+    console.warn('Hiba a gyakorló kvízek eredményeinek felhő betöltésekor:', e);
   }
-  return getQuizAttempts(userId);
+
+  try {
+    const { data, error } = await supabase
+      .from('learning_quiz_attempts' as never)
+      .select('id,user_id,quiz_id,score,max_score,percentage,passed,answers,submitted_at')
+      .eq('user_id', userId)
+      .eq('status', 'submitted')
+      .order('submitted_at', { ascending: false });
+
+    if (error) throw new Error(error.message);
+
+    if (Array.isArray(data)) {
+      examAttempts = (data as unknown as Array<Record<string, unknown>>)
+        .filter((row) =>
+          row.user_id === userId &&
+          typeof row.id === 'string' &&
+          typeof row.quiz_id === 'string' &&
+          typeof row.submitted_at === 'string'
+        )
+        .map((row) => ({
+          id: row.id as string,
+          user_id: userId,
+          quiz_id: row.quiz_id as string,
+          score: Number(row.score) || 0,
+          max_score: Number(row.max_score) || 0,
+          percentage: Number(row.percentage) || 0,
+          passed: row.passed === true,
+          user_answers: row.answers && typeof row.answers === 'object' && !Array.isArray(row.answers)
+            ? row.answers as Record<string, number[]>
+            : {},
+          completed_at: row.submitted_at as string,
+        }));
+    }
+  } catch (e) {
+    // Older deployments may not have the additive exam-attempt table yet.
+    console.warn('Hiba a szerveroldali vizsgaeredmények betöltésekor:', e);
+  }
+
+  const unique = new Map<string, QuizAttempt>();
+  for (const attempt of [...practiceAttempts, ...examAttempts]) {
+    if (attempt && attempt.user_id === userId && typeof attempt.id === 'string') {
+      unique.set(attempt.id, attempt);
+    }
+  }
+
+  const merged = [...unique.values()].sort(
+    (a, b) => new Date(b.completed_at).getTime() - new Date(a.completed_at).getTime()
+  );
+
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(merged));
+  } catch (e) {
+    console.warn('Hiba a teszteredmények helyi gyorsítótárazásakor:', e);
+  }
+
+  return merged;
 }
 
 export function getQuizAttempts(userId?: string): QuizAttempt[] {

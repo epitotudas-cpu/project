@@ -1,0 +1,414 @@
+name: Learning quiz security CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/components/EditQuizModal.tsx"
+      - "src/lib/supabase.ts"
+      - "src/pages/QuizPlayerPage.tsx"
+      - "src/services/learningService.ts"
+      - "src/services/learningService.test.ts"
+      - "supabase/config.toml"
+      - "supabase/functions/learning-quiz/**"
+      - "supabase/migrations/*learning_quiz*"
+      - ".github/workflows/learning-quiz-ci.yml"
+  push:
+    branches:
+      - "feature/secure-learning-quiz-exams-20261215"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: learning-quiz-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-and-edge:
+    name: Frontend and Edge Function checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: TypeScript type check
+        run: npm run typecheck
+
+      - name: ESLint
+        if: always()
+        run: npm run lint
+      - name: ESLint learning quiz modules
+        if: always()
+        run: >-
+          npx eslint
+          src/components/EditQuizModal.tsx
+          src/lib/supabase.ts
+          src/pages/QuizPlayerPage.tsx
+          src/pages/ProfilePage.tsx
+          src/services/learningService.ts
+          src/services/learningService.test.ts
+
+      - name: Production build
+        if: always()
+        run: npm run build
+
+      - name: Setup Deno
+        if: always()
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Check learning quiz Edge Function
+        if: always()
+        run: deno check --no-lock supabase/functions/learning-quiz/index.ts
+
+  migration-and-rpc:
+    name: PostgreSQL migration and exam flow
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Prepare minimal Supabase-compatible test schema
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE anon NOLOGIN;
+          CREATE ROLE authenticated NOLOGIN;
+          CREATE ROLE service_role NOLOGIN BYPASSRLS;
+
+          CREATE SCHEMA auth;
+          GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
+          GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+          CREATE TABLE auth.users (
+            id uuid PRIMARY KEY
+          );
+
+          CREATE FUNCTION auth.uid()
+          RETURNS uuid
+          LANGUAGE sql
+          STABLE
+          AS $auth_uid$
+            SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
+          $auth_uid$;
+
+          GRANT EXECUTE ON FUNCTION auth.uid() TO PUBLIC;
+
+          CREATE TABLE public.app_configs (
+            key text PRIMARY KEY,
+            value jsonb NOT NULL
+          );
+
+          CREATE FUNCTION public.evaluate_learning_quiz_attempt(text, jsonb)
+          RETURNS jsonb
+          LANGUAGE sql
+          AS $legacy_eval$
+            SELECT '{}'::jsonb
+          $legacy_eval$;
+          SQL
+
+      - name: Apply the new learning quiz migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261215090000_secure_learning_quiz_exams.sql
+
+      - name: Verify public answer-key sanitization and server-side exam flow
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO auth.users (id) VALUES
+            ('11111111-1111-4111-8111-111111111111'),
+            ('22222222-2222-4222-8222-222222222222');
+
+          INSERT INTO public.app_configs (key, value)
+          VALUES (
+            '__SYSTEM_CONFIG_LEARNING_QUIZZES__',
+            jsonb_build_array(
+              jsonb_build_object(
+                'id', 'quiz-1',
+                'slug', 'secure-exam',
+                'title', 'CI vizsga',
+                'status', 'published',
+                'assessment_mode', 'exam',
+                'time_limit_minutes', 10,
+                'max_attempts', 1,
+                'passing_score_percent', 75,
+                'result_visibility', 'detailed_review',
+                'questions', jsonb_build_array(
+                  jsonb_build_object(
+                    'id', 'q-1',
+                    'question', 'Melyik a helyes válasz?',
+                    'options', jsonb_build_array('A', 'B'),
+                    'correct_options', jsonb_build_array(1),
+                    'correct_option_index', 1,
+                    'explanation', 'A B válasz helyes.',
+                    'points', 10
+                  )
+                )
+              )
+            )
+          );
+
+          DO $public_payload$
+          DECLARE
+            v_public jsonb;
+            v_question jsonb;
+          BEGIN
+            v_public := public.get_published_learning_quizzes();
+            v_question := v_public->0->'questions'->0;
+
+            IF v_question ? 'correct_options'
+               OR v_question ? 'correct_option_index'
+               OR v_question ? 'explanation' THEN
+              RAISE EXCEPTION 'A publikus kvízválasz válaszkulcsot tartalmaz.';
+            END IF;
+          END;
+          $public_payload$;
+
+            UPDATE public.app_configs
+            SET value = value || jsonb_build_array(
+              jsonb_build_object(
+                'id', 'quiz-practice',
+                'slug', 'practice-test',
+                'status', 'published',
+                'questions', jsonb_build_array(
+                  jsonb_build_object(
+                    'id', 'p-1',
+                    'options', jsonb_build_array('A', 'B'),
+                    'correct_options', jsonb_build_array(0),
+                    'points', 10
+                  )
+                )
+              )
+            )
+            WHERE key = '__SYSTEM_CONFIG_LEARNING_QUIZZES__';
+
+          SET ROLE service_role;
+
+          DO $test$
+          DECLARE
+            v_session jsonb;
+            v_resumed jsonb;
+            v_result jsonb;
+            v_idempotent jsonb;
+            v_attempt_id uuid;
+            v_practice_result jsonb;
+          BEGIN
+            BEGIN
+              PERFORM public.evaluate_learning_quiz_attempt('quiz-1', '{}'::jsonb);
+              RAISE EXCEPTION 'TEST_EXPECTED_EXAM_RPC_BLOCK';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_EXAM_RPC_BLOCK' THEN
+                RAISE;
+              END IF;
+              IF SQLERRM <> 'Ez időkorlátos vizsga; a kiértékelés kizárólag a szerveroldali vizsgafolyamatban történhet.' THEN
+                RAISE;
+              END IF;
+            END;
+
+
+            v_practice_result := public.evaluate_learning_quiz_attempt(
+              'quiz-practice',
+              '{}'::jsonb
+            );
+
+            IF v_practice_result <> '{}'::jsonb THEN
+              RAISE EXCEPTION 'A gyakorló RPC régi működése nem maradt elérhető.';
+            END IF;
+
+            v_session := public.learning_quiz_exam_start(
+              '11111111-1111-4111-8111-111111111111',
+              'quiz-1'
+            );
+            v_attempt_id := (v_session->>'attempt_id')::uuid;
+
+            IF v_session->'questions'->0 ? 'correct_options'
+               OR v_session->'questions'->0 ? 'correct_option_index'
+               OR v_session->'questions'->0 ? 'explanation' THEN
+              RAISE EXCEPTION 'A vizsgaindító válasz kiszivárogtatja a válaszkulcsot.';
+            END IF;
+
+            v_resumed := public.learning_quiz_exam_start(
+              '11111111-1111-4111-8111-111111111111',
+              'secure-exam'
+            );
+
+            IF (v_resumed->>'attempt_id')::uuid <> v_attempt_id
+               OR v_resumed->>'resumed' <> 'true' THEN
+              RAISE EXCEPTION 'Az aktív vizsgakísérlet nem folytatható.';
+            END IF;
+
+            PERFORM public.learning_quiz_exam_save(
+              '11111111-1111-4111-8111-111111111111',
+              v_attempt_id,
+              '{"q-1":[1]}'::jsonb
+            );
+
+            v_result := public.learning_quiz_exam_submit(
+              '11111111-1111-4111-8111-111111111111',
+              v_attempt_id,
+              '{"q-1":[1]}'::jsonb
+            );
+
+            IF v_result->>'score' <> '10'
+               OR v_result->>'percentage' <> '100'
+               OR v_result->>'passed' <> 'true'
+               OR v_result->'results'->0->'correct_options' <> '[1]'::jsonb THEN
+              RAISE EXCEPTION 'A szerveroldali vizsgapontozás hibás: %', v_result;
+            END IF;
+
+            v_idempotent := public.learning_quiz_exam_submit(
+              '11111111-1111-4111-8111-111111111111',
+              v_attempt_id,
+              '{"q-1":[0]}'::jsonb
+            );
+
+            IF v_idempotent->>'idempotent' <> 'true'
+               OR v_idempotent->>'score' <> '10' THEN
+              RAISE EXCEPTION 'Az ismételt beadás nem idempotens.';
+            END IF;
+
+            BEGIN
+              PERFORM public.learning_quiz_exam_resume(
+                '22222222-2222-4222-8222-222222222222',
+                v_attempt_id
+              );
+              RAISE EXCEPTION 'TEST_EXPECTED_OWNER_CHECK';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_OWNER_CHECK' THEN
+                RAISE;
+              END IF;
+              IF SQLERRM <> 'A vizsgakísérlet nem található.' THEN
+                RAISE;
+              END IF;
+            END;
+
+            BEGIN
+              PERFORM public.learning_quiz_exam_start(
+                '11111111-1111-4111-8111-111111111111',
+                'quiz-1'
+              );
+              RAISE EXCEPTION 'TEST_EXPECTED_ATTEMPT_LIMIT';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_ATTEMPT_LIMIT' THEN
+                RAISE;
+              END IF;
+              IF SQLERRM <> 'Elérted a vizsga maximális próbálkozásszámát.' THEN
+                RAISE;
+              END IF;
+            END;
+          END;
+          $test$;
+
+          RESET ROLE;
+          SQL
+
+      - name: Verify attempt RLS and client write restrictions
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          SET ROLE authenticated;
+          SET request.jwt.claim.sub = '11111111-1111-4111-8111-111111111111';
+
+          DO $rls$
+          DECLARE
+            v_count integer;
+          BEGIN
+            SELECT count(*)::integer INTO v_count
+            FROM public.learning_quiz_attempts;
+
+            IF v_count <> 1 THEN
+              RAISE EXCEPTION 'A tulajdonos nem látja pontosan a saját vizsgakísérletét.';
+            END IF;
+
+            BEGIN
+              INSERT INTO public.learning_quiz_attempts (
+                user_id, quiz_id, expires_at
+              )
+              VALUES (
+                '11111111-1111-4111-8111-111111111111',
+                'quiz-client-forged',
+                now() + interval '10 minutes'
+              );
+              RAISE EXCEPTION 'TEST_EXPECTED_INSERT_DENIED';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_INSERT_DENIED' THEN
+                RAISE;
+              END IF;
+              IF SQLSTATE <> '42501' THEN
+                RAISE;
+              END IF;
+            END;
+          END;
+          $rls$;
+
+          RESET ROLE;
+          SET ROLE anon;
+
+          DO $anon$
+          BEGIN
+            BEGIN
+              PERFORM public.learning_quiz_exam_start(
+                '11111111-1111-4111-8111-111111111111',
+                'quiz-1'
+              );
+              RAISE EXCEPTION 'TEST_EXPECTED_ANON_DENIED';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_ANON_DENIED' THEN
+                RAISE;
+              END IF;
+              IF SQLSTATE <> '42501' THEN
+                RAISE;
+              END IF;
+            END;
+
+            BEGIN
+              PERFORM public.evaluate_learning_quiz_attempt('quiz-1', '{}'::jsonb);
+              RAISE EXCEPTION 'TEST_EXPECTED_EXAM_KEY_PROTECTION';
+            EXCEPTION WHEN OTHERS THEN
+              IF SQLERRM = 'TEST_EXPECTED_EXAM_KEY_PROTECTION' THEN
+                RAISE;
+              END IF;
+              IF SQLERRM <> 'Ez időkorlátos vizsga; a kiértékelés kizárólag a szerveroldali vizsgafolyamatban történhet.' THEN
+                RAISE;
+              END IF;
+            END;
+          END;
+          $anon$;
+
+          RESET ROLE;
+          SQL
