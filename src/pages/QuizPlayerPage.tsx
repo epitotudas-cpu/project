@@ -10,6 +10,7 @@ import {
   Zap,
   AlertCircle,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import type { Quiz, QuizAttempt } from '../lib/supabase';
@@ -61,6 +62,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   const [examSession, setExamSession] = useState<LearningQuizExamSession | null>(null);
   const [examAuthRequired, setExamAuthRequired] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [examExpired, setExamExpired] = useState(false);
   const [detailedResults, setDetailedResults] = useState<QuizEvaluationQuestionResult[] | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -73,6 +75,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       setSaveError(null);
       setExamSession(null);
       setExamAuthRequired(false);
+      setExamExpired(false);
 
       const data = await getQuizBySlug(quizId);
       if (data?.assessment_mode === 'exam') {
@@ -155,18 +158,23 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       return;
     }
 
+    if (isFinished || examExpired) return;
+
     const updateRemaining = () => {
       const remaining = Math.max(
         0,
         Math.ceil((new Date(examSession.expires_at).getTime() - Date.now()) / 1000)
       );
       setRemainingSeconds(remaining);
+      if (remaining === 0 && !isSubmitting && !isFinished) {
+        setExamExpired(true);
+      }
     };
 
     updateRemaining();
     const intervalId = window.setInterval(updateRemaining, 1000);
     return () => window.clearInterval(intervalId);
-  }, [examSession?.expires_at]);
+  }, [examSession?.expires_at, isFinished, isSubmitting, examExpired]);
 
   useEffect(() => {
     if (!examSession || isFinished || isSubmitting || Object.keys(selectedAnswers).length === 0) return;
@@ -306,6 +314,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       setIsFinished(true);
     } catch (e) {
       const msg = e instanceof Error && e.message ? e.message : 'Ismeretlen hiba történt a mentés során.';
+      if (quiz.assessment_mode === 'exam' && /lejárt/i.test(msg)) setExamExpired(true);
       setSaveError(`A teszt kiértékelése vagy mentése sikertelen volt. Kérjük, próbáld meg újra! (${msg})`);
     } finally {
       submittingRef.current = false;
@@ -319,6 +328,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
     setIsFinished(false);
     setResultAttempt(null);
     setDetailedResults(null);
+    setExamExpired(false);
     setSaveError(null);
     setPendingAttempt(null);
   };
@@ -380,18 +390,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               <div className="text-xs bg-white/10 border border-white/20 px-4 py-2 rounded-2xl backdrop-blur-sm">
                 Sikerességi küszöb: <strong className="text-accent">{quiz.passing_score_percent}%</strong>
               </div>
-              {quiz.assessment_mode === 'exam' && remainingSeconds !== null && (
-                <div
-                  className={`text-xs border px-4 py-2 rounded-2xl backdrop-blur-sm font-black tabular-nums ${
-                    remainingSeconds <= 60
-                      ? 'bg-red-500/20 border-red-300/40 text-red-100'
-                      : 'bg-white/10 border-white/20 text-white'
-                  }`}
-                  aria-live="polite"
-                >
-                  Hátralévő idő: {remainingLabel}
-                </div>
-              )}
+
             </div>
           </div>
         </div>
@@ -399,7 +398,51 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
         
-        {!isFinished ? (
+        {quiz.assessment_mode === 'exam' && examSession && !isFinished && !examExpired && remainingSeconds !== null && (
+          <div className="sticky top-0 z-30 -mx-4 px-4 sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8 py-2 bg-[#f8fafc]/95 backdrop-blur-md">
+            <div
+              role="status"
+              aria-live="polite"
+              className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border px-4 py-3 shadow-lg ${
+                remainingSeconds <= 60
+                  ? 'bg-red-50 border-red-300 text-red-900'
+                  : 'bg-white border-primary/20 text-gray-900'
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="text-[11px] font-black uppercase tracking-wider">Időkorlátos vizsga</p>
+                <p className="text-xs font-medium">
+                  A vizsga {quiz.time_limit_minutes || examSession.time_limit_minutes || 0} perces. A visszaszámlálás folyamatos, a kérdések közötti váltáskor sem áll meg.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Clock size={19} />
+                <span className="text-xs font-bold">Hátralévő idő</span>
+                <strong className="text-xl sm:text-2xl font-black tabular-nums">{remainingLabel}</strong>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {examExpired ? (
+          <div className="bg-white rounded-3xl border border-red-200 p-8 sm:p-10 shadow-sm text-center space-y-5">
+            <div className="mx-auto w-16 h-16 rounded-full bg-red-50 border border-red-200 flex items-center justify-center">
+              <AlertCircle size={34} className="text-red-600" />
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-2xl sm:text-3xl font-black text-gray-900">Lejárt a vizsgaidő</h2>
+              <p className="text-sm text-gray-600 max-w-xl mx-auto">
+                A határidő lejárt, ezért a rendszer már nem fogad el beadást. A vizsgakísérlet lezárult.
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('learning')}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary hover:bg-primary-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all"
+            >
+              <ArrowLeft size={16} /> Kilépés a vizsgából
+            </button>
+          </div>
+        ) : !isFinished ? (
           /* ================================================================== */
           /* QUESTION PLAYER RUNTIME */
           /* ================================================================== */
@@ -596,7 +639,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                     onClick={() => onNavigate('learning')}
                     className="px-5 py-2.5 bg-accent text-white font-extrabold text-xs rounded-xl hover:bg-accent-hover shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                   >
-                    Vissza a Tanulás menübe
+                    {quiz.assessment_mode === 'exam' ? 'Kilépés a vizsgából' : 'Vissza a Tanulás menübe'}
                   </button>
                 </div>
               </div>
