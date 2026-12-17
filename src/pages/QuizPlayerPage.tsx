@@ -63,6 +63,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   const [examAuthRequired, setExamAuthRequired] = useState(false);
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [examExpired, setExamExpired] = useState(false);
+  const [isStartingExam, setIsStartingExam] = useState(false);
   const [detailedResults, setDetailedResults] = useState<QuizEvaluationQuestionResult[] | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
@@ -76,30 +77,12 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       setExamSession(null);
       setExamAuthRequired(false);
       setExamExpired(false);
+      setIsStartingExam(false);
 
       const data = await getQuizBySlug(quizId);
       if (data?.assessment_mode === 'exam') {
         setQuiz(data);
-        if (!user?.id) {
-          setExamAuthRequired(true);
-          return;
-        }
-
-        try {
-          const session = await startLearningQuizExam(data.id);
-          setExamSession(session);
-          setSelectedAnswers(session.answers || {});
-          setQuiz({
-            ...data,
-            title: session.title || data.title,
-            passing_score_percent: session.passing_score_percent ?? data.passing_score_percent,
-            time_limit_minutes: session.time_limit_minutes ?? data.time_limit_minutes,
-            questions: session.questions,
-          });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'A vizsga nem indítható el.';
-          setSaveError(message);
-        }
+        if (!user?.id) setExamAuthRequired(true);
       } else {
         setQuiz(data);
       }
@@ -203,6 +186,36 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
         return { ...prev, [questionId]: [optionIdx] };
       }
     });
+  };
+
+  const handleStartExam = async () => {
+    if (!quiz || quiz.assessment_mode !== 'exam' || !user?.id || examSession || isStartingExam) return;
+
+    setIsStartingExam(true);
+    setSaveError(null);
+
+    try {
+      const session = await startLearningQuizExam(quiz.id);
+      setExamSession(session);
+      setSelectedAnswers(session.answers || {});
+      setCurrentIndex(0);
+      setQuiz((prev) =>
+        prev
+          ? {
+              ...prev,
+              title: session.title || prev.title,
+              passing_score_percent: session.passing_score_percent ?? prev.passing_score_percent,
+              time_limit_minutes: session.time_limit_minutes ?? prev.time_limit_minutes,
+              questions: session.questions,
+            }
+          : prev
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'A vizsga nem indítható el.';
+      setSaveError(message);
+    } finally {
+      setIsStartingExam(false);
+    }
   };
 
   const handleFinishQuiz = async () => {
@@ -412,7 +425,9 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               <div className="min-w-0">
                 <p className="text-[11px] font-black uppercase tracking-wider">Időkorlátos vizsga</p>
                 <p className="text-xs font-medium">
-                  A vizsga {quiz.time_limit_minutes || examSession.time_limit_minutes || 0} perces. A visszaszámlálás folyamatos, a kérdések közötti váltáskor sem áll meg.
+                  {examSession.resumed
+                    ? 'Egy korábban megkezdett vizsgát folytatsz. A hátralévő idő nem indult újra.'
+                    : `A vizsga ${quiz.time_limit_minutes || examSession.time_limit_minutes || 0} perces. A visszaszámlálás folyamatos, a kérdések közötti váltáskor sem áll meg.`}
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -442,6 +457,87 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
               <ArrowLeft size={16} /> Kilépés a vizsgából
             </button>
           </div>
+        ) : quiz.assessment_mode === 'exam' && !examSession ? (
+          <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-sm space-y-6">
+            <div className="text-center space-y-3">
+              <div className="mx-auto w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+                <Clock size={32} />
+              </div>
+              <p className="text-xs font-black uppercase tracking-widest text-primary">Időkorlátos szakmai vizsga</p>
+              <h2 className="text-2xl sm:text-3xl font-black text-gray-900">Felkészültél a vizsgára?</h2>
+              <p className="text-sm text-gray-600 max-w-2xl mx-auto">
+                A vizsgakísérlet és a visszaszámlálás csak a lenti indítógomb megnyomásakor kezdődik.
+                A feltételeket indulás előtt érdemes áttekintened.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-[11px] font-bold text-gray-500">Időkeret</p>
+                <p className="mt-1 text-xl font-black text-gray-900">{quiz.time_limit_minutes ?? 15} perc</p>
+              </div>
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-[11px] font-bold text-gray-500">Sikerességi küszöb</p>
+                <p className="mt-1 text-xl font-black text-gray-900">{quiz.passing_score_percent ?? 75}%</p>
+              </div>
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-[11px] font-bold text-gray-500">Kérdések száma</p>
+                <p className="mt-1 text-xl font-black text-gray-900">{questions.length}</p>
+              </div>
+              <div className="rounded-2xl border border-gray-200 bg-gray-50 p-4">
+                <p className="text-[11px] font-bold text-gray-500">Próbálkozások</p>
+                <p className="mt-1 text-xl font-black text-gray-900">{quiz.max_attempts ?? 1}</p>
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5 space-y-3">
+              <h3 className="text-sm font-extrabold text-blue-950">Fontos tudnivalók a vizsga előtt</h3>
+              <ul className="space-y-2 text-sm text-blue-950">
+                <li>• Az időmérés a vizsga elindításakor kezdődik, és folyamatosan fut.</li>
+                <li>• Az oldal elhagyása vagy frissítése nem állítja meg és nem indítja újra az időt.</li>
+                <li>• Egy már megkezdett, még aktív vizsga újbóli megnyitásakor a rendszer a meglévő próbálkozást folytatja.</li>
+                <li>• A határidő lejárta után a rendszer nem fogad el beadást.</li>
+              </ul>
+            </div>
+
+            {examAuthRequired && (
+              <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">
+                Az időkorlátos vizsga megkezdéséhez be kell jelentkezned az ÉpítőTudás-fiókodba.
+              </div>
+            )}
+
+            {saveError && !examAuthRequired && (
+              <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800">
+                {saveError}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-5">
+              <button
+                onClick={() => onNavigate('learning')}
+                className="px-5 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-sm rounded-xl transition-all"
+              >
+                Vissza a Tanulási Központba
+              </button>
+              {examAuthRequired ? (
+                <button
+                  onClick={() => onNavigate('login')}
+                  className="px-6 py-3 bg-primary hover:bg-primary-700 text-white font-extrabold text-sm rounded-xl shadow-md transition-all"
+                >
+                  Bejelentkezés
+                </button>
+              ) : (
+                <button
+                  onClick={handleStartExam}
+                  disabled={isStartingExam}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-accent hover:bg-accent-hover text-white font-black text-sm rounded-xl shadow-lg transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  <Zap size={16} />
+                  {isStartingExam ? 'Vizsga indítása...' : 'Vizsga megkezdése / folytatása'}
+                </button>
+              )}
+            </div>
+          </div>
         ) : !isFinished ? (
           /* ================================================================== */
           /* QUESTION PLAYER RUNTIME */
@@ -461,18 +557,6 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                 />
               </div>
             </div>
-
-            {examAuthRequired && (
-              <div role="alert" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-sm font-semibold">
-                Az időkorlátos vizsga megkezdéséhez be kell jelentkezned az ÉpítőTudás-fiókodba.
-              </div>
-            )}
-
-            {quiz.assessment_mode === 'exam' && !examAuthRequired && !examSession && (
-              <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-sm font-semibold">
-                {saveError || 'A vizsgakísérlet nem indítható el.'}
-              </div>
-            )}
 
             {quiz.assessment_mode === 'exam' && remainingSeconds === 0 && (
               <div role="alert" className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-sm font-semibold">
