@@ -322,8 +322,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <div className="absolute inset-0 bg-gradient-to-r from-primary via-primary/95 to-primary/80" />
         </div>
 
-        <div className="relative mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+        <div className="relative mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
             {/* Left - Text & Search */}
             <div className="min-w-0">
               <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight text-white whitespace-pre-line">
@@ -386,7 +386,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
             {/* Right - Dynamic Hero Image Element */}
             <div className="mt-6 lg:mt-0 relative">
-              <div className="relative rounded-2xl overflow-hidden shadow-lg h-[280px] md:h-[400px] bg-primary-900 group">
+              <div className="relative rounded-2xl overflow-hidden shadow-lg h-[220px] md:h-[300px] bg-primary-900 group">
                 {activeHeroImages.map((img, idx) => {
                   const isCurrent = idx === currentHeroIndex;
                   return (
