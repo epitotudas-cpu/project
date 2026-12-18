@@ -322,21 +322,21 @@ export default function HomePage({ onNavigate }: HomePageProps) {
           <div className="absolute inset-0 bg-gradient-to-r from-primary via-primary/95 to-primary/80" />
         </div>
 
-        <div className="relative mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+        <div className="relative mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
             {/* Left - Text & Search */}
             <div className="min-w-0">
-              <h1 className="text-4xl md:text-5xl lg:text-6xl font-extrabold leading-tight text-white whitespace-pre-line">
+              <h1 className="text-3xl md:text-4xl lg:text-5xl font-extrabold leading-tight text-white whitespace-pre-line">
                 {siteSettings.heroMainTitle || 'Tudás, ami épít.'}
               </h1>
 
-              <p className="mt-5 text-base sm:text-lg text-gray-300 max-w-xl">
+              <p className="mt-3 text-sm sm:text-base text-gray-300 max-w-xl">
                 {siteSettings.heroSubtitle ||
                   'Gyakorlati kivitelezési megoldások, naprakész szakmai tudásanyagok és hivatalos gyártói dokumentációk egy helyen.'}
               </p>
 
               {/* Search */}
-              <div className="mt-8 relative max-w-xl">
+              <div className="mt-4 relative max-w-xl">
                 <Search
                   size={20}
                   className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
@@ -351,7 +351,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                     }
                   }}
                   placeholder="Keress cikket, tudásanyagot vagy gyártói dokumentációt..."
-                  className="w-full rounded-xl bg-white py-4 pl-12 pr-12 text-sm text-gray-800 placeholder-gray-500 shadow-lg focus:outline-none focus:ring-2 focus:ring-accent"
+                  className="w-full rounded-xl bg-white py-3 pl-12 pr-12 text-sm text-gray-800 placeholder-gray-500 shadow-lg focus:outline-none focus:ring-2 focus:ring-accent"
                 />
                 {heroSearchQuery.trim() && (
                   <button
@@ -365,13 +365,13 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               </div>
 
               {/* 4 gyorselérés a kereső alatt – tónusos felületek, ikonlapka és nyíl nélkül */}
-              <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl">
+              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-xl">
                 {quickAccessItems.map((item) => (
                   <button
                     key={item.title}
                     type="button"
                     onClick={() => onNavigate(item.page)}
-                    className="group rounded-xl bg-white/[0.09] hover:bg-white/[0.15] px-4 py-3.5 text-left transition-colors duration-200 cursor-pointer min-h-[52px]"
+                    className="group rounded-xl bg-white/[0.09] hover:bg-white/[0.15] px-3 py-2 text-left transition-colors duration-200 cursor-pointer min-h-[48px]"
                   >
                     <span className="block text-sm font-bold text-white group-hover:text-accent-light transition-colors truncate">
                       {item.title}
@@ -385,7 +385,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             </div>
 
             {/* Right - Dynamic Hero Image Element */}
-            <div className="mt-6 lg:mt-0 relative">
+            <div className="mt-2 lg:mt-0 relative">
               <div className="relative rounded-2xl overflow-hidden shadow-lg h-[220px] md:h-[300px] bg-primary-900 group">
                 {activeHeroImages.map((img, idx) => {
                   const isCurrent = idx === currentHeroIndex;
