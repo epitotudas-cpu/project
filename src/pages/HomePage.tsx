@@ -266,7 +266,9 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               e.preventDefault();
               const input = e.currentTarget.elements.namedItem('hero-search') as HTMLInputElement | null;
               const query = input?.value.trim() || '';
-              if (query) onNavigate('category?q=' + encodeURIComponent(query));
+              if (query) {
+                window.dispatchEvent(new CustomEvent('epitotudas:open-global-search', { detail: { query } }));
+              }
             }}
           >
             <div className="group relative">
