@@ -1,6 +1,5 @@
 import { supabase } from '../lib/supabase';
 import { DEFAULT_ENCYCLOPEDIA_TOOLS } from './toolService';
-import { DEFAULT_MATERIALS } from './materialsService';
 import { fetchBooksFromCloud, getBooks } from './bookService';
 import { fetchKnowledgeItemsFromCloud, getKnowledgeItemsLocal, type EducationalContentItem } from './knowledgeHubService';
 import { fetchMaterialsFromCloud, getMaterialsLocal } from './materialsService';
@@ -149,7 +148,7 @@ function safeSearchLike(value: string): string {
   return '%' + sanitizePostgrestTerm(value) + '%';
 }
 
-export async function searchAll(query: string, limit = 8): Promise<GlobalSearchAllResult> {
+export async function searchAll(query: string, limit = 8, includeUsers = false): Promise<GlobalSearchAllResult> {
   const cleanQuery = query.trim();
   const qLower = normalizeSearchText(cleanQuery);
   const empty: GlobalSearchAllResult = {
@@ -182,10 +181,12 @@ export async function searchAll(query: string, limit = 8): Promise<GlobalSearchA
         .or('name.ilike.' + like + ',description.ilike.' + like + ',uses.ilike.' + like)
         .order('name')
         .limit(100),
-      supabase.from('profiles')
-        .select('id, email, full_name')
-        .or('email.ilike.' + like + ',full_name.ilike.' + like)
-        .limit(limit),
+      includeUsers
+        ? supabase.from('profiles')
+            .select('id, email, full_name')
+            .or('email.ilike.' + like + ',full_name.ilike.' + like)
+            .limit(limit)
+        : Promise.resolve({ data: [] }),
       getBooksForSearch().catch(() => []),
       fetchKnowledgeItemsFromCloud().catch(() => null),
       fetchMaterialsFromCloud().catch(() => ({ items: null })),
