@@ -243,7 +243,17 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     <div className="bg-background overflow-x-hidden">
       {/* Minimalista Hero: központi kereső és szlogen */}
       <section className="relative overflow-hidden bg-primary">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(45,212,191,0.12),transparent_65%)]" />
+        <div className="hero-grid pointer-events-none absolute inset-0" />
+        <style>{`
+          .hero-grid {
+            background-image:
+              linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+              linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+            background-size: 32px 32px;
+            mask-image: radial-gradient(ellipse 70% 80% at 50% 25%, #000 35%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 25%, #000 35%, transparent 100%);
+          }
+        `}</style>
         <div className="relative mx-auto flex max-w-[1440px] flex-col items-center px-4 py-5 text-center sm:px-6 sm:py-6 lg:px-8 lg:py-7">
           <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl lg:text-3xl">
             Magyarország építőipari tudásbázisa
