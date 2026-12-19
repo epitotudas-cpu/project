@@ -267,7 +267,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               const input = e.currentTarget.elements.namedItem('hero-search') as HTMLInputElement | null;
               const query = input?.value.trim() || '';
               if (query) {
-                window.dispatchEvent(new CustomEvent('epitotudas:open-global-search', { detail: { query } }));
+                onNavigate(`category?q=${encodeURIComponent(query)}`);
               }
             }}
           >
