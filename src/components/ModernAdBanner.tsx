@@ -449,6 +449,17 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
+    let isMounted = true;
+
+    async function syncFallbackSettings() {
+      const cloudFallback = await listFallbackVideoSettings();
+      if (isMounted) {
+        setFallbackSettings(cloudFallback);
+      }
+    }
+
+    void syncFallbackSettings();
+
     function handleCreativeChange() {
       const updated = getCreativesByPlacementSync('in_feed');
       setCreatives(updated ? [...updated] : []);
@@ -461,6 +472,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
     window.addEventListener('ad-creative-changed', handleCreativeChange);
     window.addEventListener('ad-fallback-video-changed', handleFallbackChange);
     return () => {
+      isMounted = false;
       window.removeEventListener('ad-creative-changed', handleCreativeChange);
       window.removeEventListener('ad-fallback-video-changed', handleFallbackChange);
     };
