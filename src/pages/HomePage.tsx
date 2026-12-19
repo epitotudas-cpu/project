@@ -1,7 +1,6 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { optimizeImageUrl } from '../utils/imageOptimizer';
 import {
-  Search,
   BookOpen,
   Clock,
   AlertCircle,
@@ -37,13 +36,7 @@ import {
 } from '../services/materialsService';
 import { TopAdBanner, InFeedAdBanner } from '../components/ModernAdBanner';
 import { stripMarkdownToPlainText } from '../components/FormattedText';
-import { useSiteSettings } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
-import {
-  getHeroState,
-  getActiveHeroImages,
-  type HeroState,
-} from '../services/heroImageService';
 
 interface HomePageProps {
   onNavigate: (page: string, params?: { articleSlug?: string; partnerSlug?: string; slug?: string }) => void;
@@ -115,7 +108,6 @@ function pickPrimaryCatalogDocument(item: MaterialItem): { doc: MaterialDocument
 }
 
 export default function HomePage({ onNavigate }: HomePageProps) {
-  const siteSettings = useSiteSettings();
   const { session } = useAuth();
   const [categories, setCategories] = useState<Category[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -125,45 +117,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const [adSlots, setAdSlots] = useState<AdvertisementSlot[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [heroSearchQuery, setHeroSearchQuery] = useState('');
-
-  // Dynamic Hero Image State & Rotation
-  const [heroState, setHeroState] = useState<HeroState>(() => getHeroState());
-  const [currentHeroIndex, setCurrentHeroIndex] = useState<number>(0);
-
-  useEffect(() => {
-    function handleHeroConfigChange() {
-      setHeroState(getHeroState());
-    }
-    window.addEventListener('hero-config-changed', handleHeroConfigChange);
-    return () => window.removeEventListener('hero-config-changed', handleHeroConfigChange);
-  }, []);
-
-  const activeHeroImages = useMemo(() => {
-    return getActiveHeroImages(heroState);
-  }, [heroState]);
-
-  useEffect(() => {
-    if (!activeHeroImages.length) return;
-    const mode = heroState.config.rotationMode;
-
-    if (mode === 'random') {
-      const randIdx = Math.floor(Math.random() * activeHeroImages.length);
-      setCurrentHeroIndex(randIdx);
-      return;
-    }
-
-    if (mode === 'slideshow' && activeHeroImages.length > 1) {
-      const intervalMs = (heroState.config.rotationIntervalSeconds || 5) * 1000;
-      const timer = setInterval(() => {
-        setCurrentHeroIndex((prev) => (prev + 1) % activeHeroImages.length);
-      }, intervalMs);
-      return () => clearInterval(timer);
-    }
-
-    setCurrentHeroIndex(0);
-  }, [activeHeroImages, heroState.config.rotationMode, heroState.config.rotationIntervalSeconds]);
-
   useEffect(() => {
     async function loadData() {
       try {
@@ -259,29 +212,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     );
   }
 
-  const quickAccessItems = [
-    {
-      title: 'Kivitelezési megoldások',
-      description: 'Gyakorlati útmutatók és technológiák',
-      page: 'category',
-    },
-    {
-      title: 'Anyagismeret',
-      description: 'Építőanyagok, rendszerek és alkalmazásuk',
-      page: 'materials',
-    },
-    {
-      title: 'Műszaki ismeretek',
-      description: 'Szabványok, munkavédelem és tudástár',
-      page: 'tudastar',
-    },
-    {
-      title: 'Gyártói dokumentáció',
-      description: 'Katalógusok, műszaki adatlapok (PDF)',
-      page: 'materials',
-    },
-  ];
-
   // Kiemelt szakmai tartalom + Friss szakmai cikkek (1 nagy + 2-3 kisebb, duplikáció nélkül)
   const featuredSpotlightArticle =
     articles.find((a) => a.featured) || articles[0] || null;
@@ -310,124 +240,39 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
   return (
     <div className="bg-background overflow-x-hidden">
-      {/* 2. Nyitófelület: „Tudás, ami épít.” */}
+      {/* Minimalista Hero: központi kereső és szlogen */}
       <section className="relative overflow-hidden bg-primary">
-        <div className="absolute inset-0">
-          <img
-            src="/hero-bg.jpg"
-            alt="Építkezés"
-            loading="eager"
-            className="h-full w-full object-cover opacity-30"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-primary via-primary/95 to-primary/80" />
-        </div>
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_50%_0%,rgba(45,212,191,0.12),transparent_65%)]" />
+        <div className="relative mx-auto flex max-w-[1440px] flex-col items-center px-4 py-5 text-center sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+          <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl lg:text-3xl">
+            Magyarország építőipari tudásbázisa
+          </h1>
 
-        <div className="relative mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 lg:py-7">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-            {/* Left - Text & Search */}
-            <div className="min-w-0">
-              <h1 className="text-3xl md:text-4xl lg:text-5xl font-extrabold leading-tight text-white whitespace-pre-line">
-                {siteSettings.heroMainTitle || 'Tudás, ami épít.'}
-              </h1>
-
-              <p className="mt-3 text-sm sm:text-base text-gray-300 max-w-xl">
-                {siteSettings.heroSubtitle ||
-                  'Gyakorlati kivitelezési megoldások, naprakész szakmai tudásanyagok és hivatalos gyártói dokumentációk egy helyen.'}
-              </p>
-
-              {/* Search */}
-              <div className="mt-4 relative max-w-xl">
-                <Search
-                  size={20}
-                  className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400"
-                />
-                <input
-                  type="text"
-                  value={heroSearchQuery}
-                  onChange={(e) => setHeroSearchQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && heroSearchQuery.trim()) {
-                      onNavigate('category?q=' + encodeURIComponent(heroSearchQuery.trim()));
-                    }
-                  }}
-                  placeholder="Keress cikket, tudásanyagot vagy gyártói dokumentációt..."
-                  className="w-full rounded-xl bg-white py-3 pl-12 pr-12 text-sm text-gray-800 placeholder-gray-500 shadow-lg focus:outline-none focus:ring-2 focus:ring-accent"
-                />
-                {heroSearchQuery.trim() && (
-                  <button
-                    onClick={() => onNavigate('category?q=' + encodeURIComponent(heroSearchQuery.trim()))}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2 bg-accent text-white rounded-lg hover:bg-accent-hover transition-colors shadow-sm cursor-pointer"
-                    title="Keresés indítása"
-                  >
-                    <ArrowRight size={16} />
-                  </button>
-                )}
-              </div>
-
-              {/* 4 gyorselérés a kereső alatt – tónusos felületek, ikonlapka és nyíl nélkül */}
-              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-xl">
-                {quickAccessItems.map((item) => (
-                  <button
-                    key={item.title}
-                    type="button"
-                    onClick={() => onNavigate(item.page)}
-                    className="group rounded-xl bg-white/[0.09] hover:bg-white/[0.15] px-3 py-2 text-left transition-colors duration-200 cursor-pointer min-h-[48px]"
-                  >
-                    <span className="block text-sm font-bold text-white group-hover:text-accent-light transition-colors truncate">
-                      {item.title}
-                    </span>
-                    <span className="mt-0.5 block text-xs text-gray-300/90 truncate">
-                      {item.description}
-                    </span>
-                  </button>
-                ))}
-              </div>
+          <form
+            className="mt-4 w-full max-w-2xl"
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem('hero-search') as HTMLInputElement | null;
+              const query = input?.value.trim() || '';
+              if (query) onNavigate('category?q=' + encodeURIComponent(query));
+            }}
+          >
+            <div className="group relative">
+              <Search
+                size={17}
+                aria-hidden="true"
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 transition-colors duration-200 group-focus-within:text-teal-500"
+              />
+              <input
+                type="search"
+                name="hero-search"
+                placeholder="Keress az építőipari tudásanyagok között..."
+                aria-label="Keresés az ÉpítőTudás tartalmaiban"
+                className="h-11 w-full rounded-xl border border-white/15 bg-white/[0.97] pl-11 pr-4 text-sm text-slate-800 shadow-lg shadow-slate-950/10 outline-none transition-all duration-200 placeholder:text-slate-400 hover:border-teal-300/70 focus:border-teal-400 focus:shadow-[0_0_0_3px_rgba(45,212,191,0.18)]"
+              />
             </div>
-
-            {/* Right - Dynamic Hero Image Element */}
-            <div className="mt-2 lg:mt-0 relative">
-              <div className="relative rounded-2xl overflow-hidden shadow-lg h-[220px] md:h-[300px] bg-primary-900 group">
-                {activeHeroImages.map((img, idx) => {
-                  const isCurrent = idx === currentHeroIndex;
-                  return (
-                    <img
-                      key={img.id || idx}
-                      src={optimizeImageUrl(img.imageUrl, 550, 65)}
-                      alt={img.altText || 'ÉpítőTudás vizuális elem'}
-                      loading={isCurrent ? 'eager' : 'lazy'}
-                      fetchPriority={isCurrent ? 'high' : undefined}
-                      decoding="async"
-                      className={`absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-in-out ${isCurrent
-                          ? 'opacity-100 scale-100 z-10'
-                          : 'opacity-0 scale-105 z-0 pointer-events-none'
-                        }`}
-                    />
-                  );
-                })}
-
-                {heroState.config.rotationMode === 'slideshow' &&
-                  heroState.config.showIndicators !== false &&
-                  activeHeroImages.length > 1 && (
-                    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-md">
-                      {activeHeroImages.map((img, idx) => (
-                        <button
-                          key={img.id || idx}
-                          onClick={() => setCurrentHeroIndex(idx)}
-                          title={img.altText || `Kép ${idx + 1}`}
-                          className="p-1.5 flex items-center justify-center cursor-pointer min-w-[24px] min-h-[24px]"
-                          aria-label={`Ugrás a(z) ${idx + 1}. képre`}
-                        >
-                          <span
-                            className={`h-2 rounded-full transition-all ${idx === currentHeroIndex ? 'w-6 bg-accent' : 'w-2 bg-white/40 hover:bg-white/70'
-                              }`}
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-              </div>
-            </div>
-          </div>
+          </form>
         </div>
       </section>
 
