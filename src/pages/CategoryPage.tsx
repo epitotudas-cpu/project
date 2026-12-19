@@ -468,7 +468,13 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
             <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Keresési eredmények</h1>
             <p className="mt-2 text-sm text-slate-300">Találatok erre: <strong className="text-teal-300">„{searchQuery}”</strong></p>
             <form className="mt-5 max-w-3xl" onSubmit={(event) => { event.preventDefault(); const value = (event.currentTarget.elements.namedItem('results-search') as HTMLInputElement | null)?.value.trim(); if (value) { setSearchQuery(value); updateUrlParams('', [], value); } }}>
-              <div className="relative"><Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" /><input name="results-search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="h-12 w-full rounded-xl border border-white/15 bg-white/[0.08] pl-11 pr-4 text-sm text-white shadow-inner outline-none transition placeholder:text-slate-400 hover:border-teal-300/50 focus:border-teal-400 focus:bg-white/[0.12] focus:ring-4 focus:ring-teal-400/15" /></div>
+              <div className="flex h-12 w-full items-center rounded-full border border-white/20 bg-white shadow-lg shadow-slate-950/10 transition-all duration-200 focus-within:border-teal-400 focus-within:shadow-[0_0_0_3px_rgba(45,212,191,0.18)]">
+                <Search size={19} aria-hidden="true" className="ml-4 shrink-0 text-slate-500" />
+                <input name="results-search" type="search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="h-full min-w-0 flex-1 border-0 bg-transparent px-3 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:ring-0" />
+                <button type="submit" aria-label="Keresés indítása" className="mr-1 flex h-10 w-12 shrink-0 items-center justify-center rounded-full bg-teal-500 text-white transition-colors hover:bg-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-300 focus:ring-offset-2 focus:ring-offset-white">
+                  <Search size={20} aria-hidden="true" />
+                </button>
+              </div>
             </form>
           </div>
         </section>
