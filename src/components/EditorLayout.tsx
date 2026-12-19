@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import { canAccessEditorPanel } from '../lib/permissions';
 import { canRoleAccessModule } from '../services/permissionService';
 import { useEditorTheme } from '../services/editorThemeService';
 import { EditorNotificationsBell } from './EditorNotificationsBell';
+import ResponsivePanelBottomNav, { usePanelNavPreferences } from './ResponsivePanelBottomNav';
 import {
   LayoutDashboard,
   FileText,
@@ -20,9 +21,9 @@ import {
   LogOut,
   UserCheck,
   X,
-  Menu,
   CheckSquare,
   Settings,
+  SlidersHorizontal,
   FolderTree,
 } from 'lucide-react';
 
@@ -80,7 +81,30 @@ export default function EditorLayout({
 }: EditorLayoutProps) {
   const { user, profile, loading, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [navCustomizerOpen, setNavCustomizerOpen] = useState(false);
   const theme = useEditorTheme();
+
+  const hasEditorRole = canAccessEditorPanel(profile);
+  const role = profile?.role || 'editor';
+
+  // Filter nav items: standalone safety experts see only Safety Studio; editors/admins see permitted modules + Safety Studio if active expert
+  const availableNavItems = useMemo(
+    () =>
+      EDITOR_NAV_ITEMS.filter((item) => {
+        if (item.id === 'safety-studio') return Boolean(isActiveSafetyExpert);
+        if (!hasEditorRole) return false;
+        if (item.id === 'dashboard' || item.id === 'settings') return true;
+        return canRoleAccessModule(role, item.moduleId);
+      }),
+    [hasEditorRole, isActiveSafetyExpert, role]
+  );
+
+  const navPrefs = usePanelNavPreferences(
+    user?.id ?? null,
+    'panel_nav_editor_v1',
+    availableNavItems
+  );
+  const tabletDesktopMode = navPrefs.preferences.tabletMode === 'desktop';
 
   if (loading || checkingSafetyExpert) {
     return (
@@ -121,8 +145,6 @@ export default function EditorLayout({
     );
   }
 
-  const hasEditorRole = canAccessEditorPanel(profile);
-
   if (!hasEditorRole && !isActiveSafetyExpert) {
     return (
       <AccessDeniedPage
@@ -134,30 +156,20 @@ export default function EditorLayout({
     );
   }
 
-  const role = profile?.role || 'editor';
-
-  // Filter nav items: standalone safety experts see only Safety Studio; editors/admins see permitted modules + Safety Studio if active expert
-  const availableNavItems = EDITOR_NAV_ITEMS.filter((item) => {
-    if (item.id === 'safety-studio') return Boolean(isActiveSafetyExpert);
-    if (!hasEditorRole) return false;
-    if (item.id === 'dashboard' || item.id === 'settings') return true;
-    return canRoleAccessModule(role, item.moduleId);
-  });
-
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row">
-      {/* Mobile Backdrop */}
+    <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col ${tabletDesktopMode ? 'md:flex-row' : 'lg:flex-row'}`}>
+      {/* Mobile / Tablet-Desktop Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/75 z-40 md:hidden backdrop-blur-sm transition-opacity"
+          className={`fixed inset-0 bg-black/75 z-40 ${tabletDesktopMode ? 'md:hidden' : 'lg:hidden'} backdrop-blur-sm transition-opacity`}
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-slate-900 border-r ${theme.borderSubtle} flex flex-col transition-transform duration-200 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        className={`fixed ${tabletDesktopMode ? 'md:sticky md:translate-x-0' : 'lg:sticky lg:translate-x-0'} top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-slate-900 border-r ${theme.borderSubtle} flex flex-col transition-transform duration-200 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Brand */}
@@ -186,31 +198,50 @@ export default function EditorLayout({
             Szerkesztőségi Modulok
           </div>
 
-          {availableNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  onNavigateView(item.id);
-                  setMobileOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all ${
-                  isActive
-                    ? `${theme.bgSubtle} border ${theme.borderStrong} ${theme.textAccent} shadow-md`
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? theme.textAccent : 'text-slate-500'}`} />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          {!navPrefs.ready ? (
+            <div className="space-y-2 px-1">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="h-10 rounded-xl bg-slate-800/70 animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            navPrefs.visibleItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    onNavigateView(item.id);
+                    setMobileOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all ${
+                    isActive
+                      ? `${theme.bgSubtle} border ${theme.borderStrong} ${theme.textAccent} shadow-md`
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? theme.textAccent : 'text-slate-500'}`} />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })
+          )}
         </nav>
 
         {/* User Info & Footer */}
         <div className="p-3 sm:p-4 border-t border-slate-800 space-y-3 bg-slate-900/60">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setNavCustomizerOpen(true);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-800/80 hover:bg-slate-800 text-slate-300 text-xs font-semibold rounded-xl border border-slate-700/70 transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#5CE1E6]" />
+            Navigáció testreszabása
+          </button>
           <div className="px-3 py-2 bg-slate-950/60 rounded-xl border border-slate-800/80 text-xs">
             <span className="text-slate-400 block truncate">{profile?.email}</span>
             <span className={`${theme.textAccent} font-bold uppercase text-[10px] tracking-wider`}>
@@ -244,15 +275,8 @@ export default function EditorLayout({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         {/* Mobile Header */}
-        <header className="md:hidden sticky top-0 z-30 bg-slate-900/95 border-b border-slate-800 p-3 sm:p-4 flex items-center justify-between backdrop-blur-md">
+        <header className={`${tabletDesktopMode ? 'md:hidden' : 'lg:hidden'} sticky top-0 z-30 bg-slate-900/95 border-b border-slate-800 p-3 sm:p-4 flex items-center justify-between backdrop-blur-md`}>
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setMobileOpen(true)}
-              className="p-2 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 rounded-xl border border-slate-700/80 transition-colors shrink-0"
-              aria-label="Menü megnyitása"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
             <div className="min-w-0">
               <span className="font-extrabold text-white text-xs sm:text-sm block truncate">Szerkesztői Panel</span>
               <span className={`text-[10px] ${theme.textAccent} font-bold block truncate`}>
@@ -281,7 +305,7 @@ export default function EditorLayout({
         </header>
 
         {/* Top Navbar */}
-        <header className="hidden md:flex bg-slate-900/80 border-b border-slate-800 px-8 py-4 items-center justify-between backdrop-blur-md">
+        <header className={`hidden ${tabletDesktopMode ? 'md:flex' : 'lg:flex'} bg-slate-900/80 border-b border-slate-800 px-8 py-4 items-center justify-between backdrop-blur-md`}>
           <div className="flex items-center gap-3">
             <UserCheck className={`w-5 h-5 ${theme.textAccent}`} />
             <h2 className="text-sm font-bold text-white tracking-tight">Szerkesztői Vezérlőpult</h2>
@@ -294,10 +318,28 @@ export default function EditorLayout({
         </header>
 
         {/* Main Body */}
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 sm:space-y-8 min-w-0 overflow-x-hidden">
+        <main className={`flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 sm:space-y-8 min-w-0 overflow-x-hidden ${tabletDesktopMode ? 'pb-24 md:pb-8' : 'pb-24 lg:pb-8'}`}>
           {children}
         </main>
       </div>
+      <ResponsivePanelBottomNav
+        panelTitle="Szerkesztői Panel"
+        activeView={activeView}
+        allOrderedItems={navPrefs.allOrderedItems}
+        pinnedBottomItems={navPrefs.pinnedBottomItems}
+        overflowItems={navPrefs.overflowItems}
+        preferences={navPrefs.preferences}
+        ready={navPrefs.ready}
+        saving={navPrefs.saving}
+        saveError={navPrefs.saveError}
+        onSelectView={(id) => onNavigateView(id as EditorView)}
+        onNavigateHome={() => onNavigate('home')}
+        onSignOut={signOut}
+        onSavePreferences={navPrefs.savePreferences}
+        onResetPreferences={navPrefs.resetPreferences}
+        customizerOpen={navCustomizerOpen}
+        onCustomizerOpenChange={setNavCustomizerOpen}
+      />
     </div>
   );
 }

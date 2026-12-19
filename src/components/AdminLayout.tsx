@@ -2,12 +2,12 @@ import { useState, useEffect, useMemo, Suspense, type ReactNode, type CSSPropert
 import { onAuthStateChange } from '../lib/authClient';
 import { getAuthDebugInfo, signOutAdmin, type AuthDebugInfo } from '../lib/authService';
 import { useSiteSettings, getAdminScopeCssVars } from '../services/siteSettingsService';
-import AdminSidebar from './AdminSidebar';
+import AdminSidebar, { ADMIN_FLAT_NAV_ITEMS, type AdminView } from './AdminSidebar';
 import AdminHeader from './AdminHeader';
 import AdminLogin from './AdminLogin';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import { useAdminTheme } from './admin/adminTheme';
-import type { AdminView } from './AdminSidebar';
+import ResponsivePanelBottomNav, { usePanelNavPreferences } from './ResponsivePanelBottomNav';
 
 function AdminContentFallback() {
   const { cardBorder, skeletonBg } = useAdminTheme();
@@ -51,7 +51,13 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
   const [view, setView] = useState<AdminView>('dashboard');
   const [activeSearchQuery, setActiveSearchQuery] = useState<string>('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [navCustomizerOpen, setNavCustomizerOpen] = useState(false);
   const siteSettings = useSiteSettings();
+  const navPrefs = usePanelNavPreferences(
+    authInfo?.userId ?? null,
+    'panel_nav_admin_v1',
+    ADMIN_FLAT_NAV_ITEMS
+  );
 
   const adminBg = siteSettings.adminBgColor || '#0A0A0A';
   const adminAccent = siteSettings.adminAccentColor || '#FFC400';
@@ -136,7 +142,7 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
   return (
     <div
       data-et-admin-scope="true"
-      className="min-h-screen lg:flex transition-colors duration-200"
+      className={`min-h-screen ${navPrefs.preferences.tabletMode === 'desktop' ? 'md:flex' : 'lg:flex'} transition-colors duration-200`}
       style={{ backgroundColor: adminBg, ...adminScopeVars }}
     >
       <AdminSidebar
@@ -145,6 +151,10 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
         onNavigateHome={() => onNavigate('home')}
         mobileOpen={sidebarOpen}
         onCloseMobile={() => setSidebarOpen(false)}
+        visibleOrderedIds={navPrefs.visibleItems.map((i) => i.id)}
+        tabletDesktopMode={navPrefs.preferences.tabletMode === 'desktop'}
+        onOpenNavCustomizer={() => setNavCustomizerOpen(true)}
+        navReady={navPrefs.ready}
       />
       <div className="flex-1 flex flex-col min-w-0 min-h-screen overflow-x-clip">
         <AdminHeader
@@ -154,7 +164,11 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
           onNavigateView={handleNavigateView}
           onOpenSidebar={() => setSidebarOpen(true)}
         />
-        <main className="flex-1 min-w-0 overflow-x-clip admin-scroll p-4 md:p-8">
+        <main
+          className={`flex-1 min-w-0 overflow-x-clip admin-scroll p-4 md:p-8 ${
+            navPrefs.preferences.tabletMode === 'desktop' ? 'pb-24 md:pb-8' : 'pb-24 lg:pb-8'
+          }`}
+        >
           <Suspense fallback={<AdminContentFallback />}>
             <div key={view} className="et-admin-page-enter">
               {children(view, authInfo.userEmail, handleNavigateView, activeSearchQuery)}
@@ -162,6 +176,24 @@ export default function AdminLayout({ onNavigate, children }: AdminLayoutProps) 
           </Suspense>
         </main>
       </div>
+      <ResponsivePanelBottomNav
+        panelTitle="Admin Panel"
+        activeView={view}
+        allOrderedItems={navPrefs.allOrderedItems}
+        pinnedBottomItems={navPrefs.pinnedBottomItems}
+        overflowItems={navPrefs.overflowItems}
+        preferences={navPrefs.preferences}
+        ready={navPrefs.ready}
+        saving={navPrefs.saving}
+        saveError={navPrefs.saveError}
+        onSelectView={(id) => handleNavigateView(id as AdminView)}
+        onNavigateHome={() => onNavigate('home')}
+        onSignOut={handleSignOut}
+        onSavePreferences={navPrefs.savePreferences}
+        onResetPreferences={navPrefs.resetPreferences}
+        customizerOpen={navCustomizerOpen}
+        onCustomizerOpenChange={setNavCustomizerOpen}
+      />
     </div>
   );
 }

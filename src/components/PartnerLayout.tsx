@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '../lib/supabase';
 import AccessDeniedPage from '../pages/AccessDeniedPage';
 import { canAccessPartnerPanel } from '../lib/permissions';
 import { canRoleAccessModule } from '../services/permissionService';
+import ResponsivePanelBottomNav, { usePanelNavPreferences } from './ResponsivePanelBottomNav';
 import {
   LayoutDashboard,
   Building2,
@@ -15,7 +16,6 @@ import {
   LogOut,
   Briefcase,
   X,
-  Menu,
   CheckCircle2,
   GraduationCap,
   Users,
@@ -27,6 +27,7 @@ import {
   User,
   FileText,
   FolderTree,
+  SlidersHorizontal,
 } from 'lucide-react';
 
 export type PartnerView =
@@ -81,10 +82,81 @@ export default function PartnerLayout({
 }: PartnerLayoutProps) {
   const { user, profile, loading, signOut } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [navCustomizerOpen, setNavCustomizerOpen] = useState(false);
   const [checkingMembership, setCheckingMembership] = useState(false);
   const [hasPartnerMembership, setHasPartnerMembership] = useState(false);
 
   const isSimpleMemberRole = memberRole === 'member';
+  const isRestrictedPartnerMember = isSimpleMemberRole && hasPartnerMembership;
+
+  const role = profile?.role || 'partner';
+  const isTeacher = memberRole === 'instructor' || profile?.role === 'teacher';
+  const isSchoolAdmin =
+    Boolean(isSchoolCategory) &&
+    ['owner', 'admin', 'school_admin', 'partner_admin'].includes(memberRole || '');
+
+  const availableNavItems = useMemo(() => {
+    const teacherNavItems: Array<{ id: PartnerView; moduleId: string; label: string; icon: LucideIcon }> = [
+      { id: 'dashboard', moduleId: 'partner_profile', label: 'Áttekintés', icon: LayoutDashboard },
+      { id: 'classes', moduleId: 'partner_profile', label: 'Osztályaim', icon: GraduationCap },
+      { id: 'students', moduleId: 'partner_profile', label: 'Tanulóim', icon: Users },
+      { id: 'materials', moduleId: 'learning', label: 'Tananyagok', icon: BookOpen },
+      { id: 'categories', moduleId: 'categories', label: 'Kategóriák', icon: FolderTree },
+      { id: 'package_builder', moduleId: 'learning', label: 'Tananyag összeállítása', icon: Layers },
+      { id: 'assigned_materials', moduleId: 'learning', label: 'Kiosztott tananyagok', icon: CheckSquare },
+      { id: 'tests', moduleId: 'learning', label: 'Tesztek', icon: FileCheck },
+      { id: 'partner_learning', moduleId: 'learning', label: 'Oktatási Anyagok & Tesztek', icon: GraduationCap },
+      { id: 'progress', moduleId: 'partner_stats', label: 'Előrehaladás', icon: TrendingUp },
+      { id: 'settings', moduleId: 'partner_profile', label: 'Saját beállítások', icon: User },
+    ];
+    const teacherPermissionRole = profile?.role === 'admin' ? 'admin' : 'teacher';
+    const schoolPermissionRole = profile?.role === 'admin' ? 'admin' : 'school';
+
+    if (isRestrictedPartnerMember) {
+      return PARTNER_NAV_ITEMS.filter((item) => item.id === 'partner_learning');
+    }
+    if (isTeacher) {
+      return teacherNavItems.filter((item) =>
+        item.id === 'dashboard' || item.id === 'partner_learning'
+          ? true
+          : canRoleAccessModule(teacherPermissionRole, item.moduleId)
+      );
+    }
+    return PARTNER_NAV_ITEMS.map((item) => {
+      if (item.id === 'dashboard') {
+        return {
+          ...item,
+          label: isSchoolAdmin ? 'Iskolai Áttekintés' : 'Partner Áttekintés',
+          icon: isSchoolAdmin ? LayoutDashboard : Building2,
+        };
+      }
+      if (item.id === 'partner_profile' && isSchoolAdmin) {
+        return {
+          ...item,
+          label: 'Iskola Adatai & Tanárok',
+        };
+      }
+      return item;
+    }).filter((item) => {
+      if (isSchoolAdmin) {
+        return (
+          item.id === 'dashboard' ||
+          item.id === 'partner_profile' ||
+          item.id === 'partner_learning' ||
+          (item.id === 'categories' && canRoleAccessModule(schoolPermissionRole, item.moduleId))
+        );
+      }
+      if (item.id === 'dashboard' || item.id === 'partner_learning') return true;
+      return canRoleAccessModule(role, item.moduleId);
+    });
+  }, [isRestrictedPartnerMember, isTeacher, isSchoolAdmin, profile?.role, role]);
+
+  const navPrefs = usePanelNavPreferences(
+    user?.id ?? null,
+    'panel_nav_partner_v1',
+    availableNavItems
+  );
+  const tabletDesktopMode = navPrefs.preferences.tabletMode === 'desktop';
 
   useEffect(() => {
     if (!isSimpleMemberRole || !user?.id) {
@@ -112,8 +184,6 @@ export default function PartnerLayout({
       active = false;
     };
   }, [isSimpleMemberRole, user?.id]);
-
-  const isRestrictedPartnerMember = isSimpleMemberRole && hasPartnerMembership;
 
   useEffect(() => {
     if (isRestrictedPartnerMember && activeView === 'dashboard') {
@@ -184,12 +254,6 @@ export default function PartnerLayout({
     );
   }
 
-  const role = profile?.role || 'partner';
-  const isTeacher = memberRole === 'instructor' || profile?.role === 'teacher';
-  const isSchoolAdmin =
-    Boolean(isSchoolCategory) &&
-    ['owner', 'admin', 'school_admin', 'partner_admin'].includes(memberRole || '');
-
   const sidebarTitle = isTeacher
     ? 'Tanár panel'
     : isSchoolAdmin
@@ -204,74 +268,28 @@ export default function PartnerLayout({
     ? 'Iskolai Adminisztrátor'
     : 'Partner';
 
-  const teacherNavItems: Array<{ id: PartnerView; moduleId: string; label: string; icon: LucideIcon }> = [
-    { id: 'dashboard', moduleId: 'partner_profile', label: 'Áttekintés', icon: LayoutDashboard },
-    { id: 'classes', moduleId: 'partner_profile', label: 'Osztályaim', icon: GraduationCap },
-    { id: 'students', moduleId: 'partner_profile', label: 'Tanulóim', icon: Users },
-    { id: 'materials', moduleId: 'learning', label: 'Tananyagok', icon: BookOpen },
-    { id: 'categories', moduleId: 'categories', label: 'Kategóriák', icon: FolderTree },
-    { id: 'package_builder', moduleId: 'learning', label: 'Tananyag összeállítása', icon: Layers },
-    { id: 'assigned_materials', moduleId: 'learning', label: 'Kiosztott tananyagok', icon: CheckSquare },
-    { id: 'tests', moduleId: 'learning', label: 'Tesztek', icon: FileCheck },
-    { id: 'partner_learning', moduleId: 'learning', label: 'Oktatási Anyagok & Tesztek', icon: GraduationCap },
-    { id: 'progress', moduleId: 'partner_stats', label: 'Előrehaladás', icon: TrendingUp },
-    { id: 'settings', moduleId: 'partner_profile', label: 'Saját beállítások', icon: User },
-  ];
-
-  const teacherPermissionRole = profile?.role === 'admin' ? 'admin' : 'teacher';
-  const schoolPermissionRole = profile?.role === 'admin' ? 'admin' : 'school';
-
-  // Filter nav items based on role
-  const availableNavItems = isRestrictedPartnerMember
-    ? PARTNER_NAV_ITEMS.filter((item) => item.id === 'partner_learning')
-    : isTeacher
-    ? teacherNavItems.filter((item) =>
-        item.id === 'dashboard' || item.id === 'partner_learning'
-          ? true
-          : canRoleAccessModule(teacherPermissionRole, item.moduleId)
-      )
-    : PARTNER_NAV_ITEMS.map((item) => {
-        if (item.id === 'dashboard') {
-          return {
-            ...item,
-            label: isSchoolAdmin ? 'Iskolai Áttekintés' : 'Partner Áttekintés',
-            icon: isSchoolAdmin ? LayoutDashboard : Building2,
-          };
-        }
-        if (item.id === 'partner_profile' && isSchoolAdmin) {
-          return {
-            ...item,
-            label: 'Iskola Adatai & Tanárok',
-          };
-        }
-        return item;
-      }).filter((item) => {
-        if (isSchoolAdmin) {
-          return (
-            item.id === 'dashboard' ||
-            item.id === 'partner_profile' ||
-            item.id === 'partner_learning' ||
-            (item.id === 'categories' && canRoleAccessModule(schoolPermissionRole, item.moduleId))
-          );
-        }
-        if (item.id === 'dashboard' || item.id === 'partner_learning') return true;
-        return canRoleAccessModule(role, item.moduleId);
-      });
+  const handleSelectView = (viewId: PartnerView) => {
+    if (viewId === 'settings') {
+      onNavigate('profile');
+    } else {
+      onNavigateView(viewId);
+    }
+  };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row">
-      {/* Mobile Backdrop */}
+    <div className={`min-h-screen bg-slate-950 text-slate-100 flex flex-col ${tabletDesktopMode ? 'md:flex-row' : 'lg:flex-row'}`}>
+      {/* Mobile / Tablet-Desktop Backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/75 z-40 md:hidden backdrop-blur-sm transition-opacity"
+          className={`fixed inset-0 bg-black/75 z-40 ${tabletDesktopMode ? 'md:hidden' : 'lg:hidden'} backdrop-blur-sm transition-opacity`}
           onClick={() => setMobileOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside
-        className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-slate-900 border-r border-blue-500/20 flex flex-col transition-transform duration-200 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        className={`fixed ${tabletDesktopMode ? 'md:sticky md:translate-x-0' : 'lg:sticky lg:translate-x-0'} top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-slate-900 border-r border-blue-500/20 flex flex-col transition-transform duration-200 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
         {/* Brand */}
@@ -300,35 +318,50 @@ export default function PartnerLayout({
             {isTeacher ? 'Tanári Funkciók' : isSchoolAdmin ? 'Intézményi Funkciók' : 'Partner Funkciók'}
           </div>
 
-          {availableNavItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeView === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => {
-                  if (item.id === 'settings') {
-                    onNavigate('profile');
-                  } else {
-                    onNavigateView(item.id);
-                  }
-                  setMobileOpen(false);
-                }}
-                className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all ${
-                  isActive
-                    ? 'bg-blue-500/15 border border-blue-500/40 text-blue-400 shadow-md'
-                    : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-500'}`} />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
+          {!navPrefs.ready ? (
+            <div className="space-y-2 px-1">
+              {[0, 1, 2, 3].map((idx) => (
+                <div key={idx} className="h-10 rounded-xl bg-slate-800/70 animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            navPrefs.visibleItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    handleSelectView(item.id);
+                    setMobileOpen(false);
+                  }}
+                  className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-xl text-xs font-semibold transition-all ${
+                    isActive
+                      ? 'bg-blue-500/15 border border-blue-500/40 text-blue-400 shadow-md'
+                      : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200 border border-transparent'
+                  }`}
+                >
+                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-400' : 'text-slate-500'}`} />
+                  <span className="truncate">{item.label}</span>
+                </button>
+              );
+            })
+          )}
         </nav>
 
         {/* User Info & Footer */}
         <div className="p-3 sm:p-4 border-t border-slate-800 space-y-3 bg-slate-900/60">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              setNavCustomizerOpen(true);
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-800/80 hover:bg-slate-800 text-slate-300 text-xs font-semibold rounded-xl border border-slate-700/70 transition-colors cursor-pointer"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#5CE1E6]" />
+            Navigáció testreszabása
+          </button>
           <div className="px-3 py-2 bg-slate-950/60 rounded-xl border border-slate-800/80 text-xs">
             <span className="text-slate-400 block truncate">{profile?.email}</span>
             <div className="flex items-center gap-1.5 mt-1">
@@ -361,15 +394,8 @@ export default function PartnerLayout({
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-x-hidden">
         {/* Mobile Header */}
-        <header className="md:hidden sticky top-0 z-30 bg-slate-900/95 border-b border-slate-800 p-3 sm:p-4 flex items-center justify-between backdrop-blur-md">
+        <header className={`${tabletDesktopMode ? 'md:hidden' : 'lg:hidden'} sticky top-0 z-30 bg-slate-900/95 border-b border-slate-800 p-3 sm:p-4 flex items-center justify-between backdrop-blur-md`}>
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              onClick={() => setMobileOpen(true)}
-              className="p-2 text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 rounded-xl border border-slate-700/80 transition-colors shrink-0"
-              aria-label="Menü megnyitása"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
             <div className="min-w-0">
               <span className="font-extrabold text-white text-xs sm:text-sm block truncate">{sidebarTitle}</span>
               <span className="text-[10px] text-blue-400 font-bold block truncate">
@@ -397,7 +423,7 @@ export default function PartnerLayout({
         </header>
 
         {/* Top Navbar */}
-        <header className="hidden md:flex bg-slate-900/80 border-b border-slate-800 px-8 py-4 items-center justify-between backdrop-blur-md">
+        <header className={`hidden ${tabletDesktopMode ? 'md:flex' : 'lg:flex'} bg-slate-900/80 border-b border-slate-800 px-8 py-4 items-center justify-between backdrop-blur-md`}>
           <div className="flex items-center gap-3">
             <Briefcase className="w-5 h-5 text-blue-400" />
             <h2 className="text-sm font-bold text-white tracking-tight">{sidebarTitle}</h2>
@@ -409,10 +435,28 @@ export default function PartnerLayout({
         </header>
 
         {/* Main Body */}
-        <main className="flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 sm:space-y-8 min-w-0 overflow-x-hidden">
+        <main className={`flex-1 p-3 sm:p-6 md:p-8 max-w-7xl w-full mx-auto space-y-6 sm:space-y-8 min-w-0 overflow-x-hidden ${tabletDesktopMode ? 'pb-24 md:pb-8' : 'pb-24 lg:pb-8'}`}>
           {children}
         </main>
       </div>
+      <ResponsivePanelBottomNav
+        panelTitle={sidebarTitle}
+        activeView={activeView}
+        allOrderedItems={navPrefs.allOrderedItems}
+        pinnedBottomItems={navPrefs.pinnedBottomItems}
+        overflowItems={navPrefs.overflowItems}
+        preferences={navPrefs.preferences}
+        ready={navPrefs.ready}
+        saving={navPrefs.saving}
+        saveError={navPrefs.saveError}
+        onSelectView={(id) => handleSelectView(id as PartnerView)}
+        onNavigateHome={() => onNavigate('home')}
+        onSignOut={signOut}
+        onSavePreferences={navPrefs.savePreferences}
+        onResetPreferences={navPrefs.resetPreferences}
+        customizerOpen={navCustomizerOpen}
+        onCustomizerOpenChange={setNavCustomizerOpen}
+      />
     </div>
   );
 }

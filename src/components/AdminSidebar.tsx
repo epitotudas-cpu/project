@@ -1,5 +1,5 @@
-import { useState, useRef, useLayoutEffect, useEffect, useCallback } from 'react';
-import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Laptop, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare, ChevronDown, Calculator } from 'lucide-react';
+import { useState, useRef, useLayoutEffect, useEffect, useCallback, useMemo } from 'react';
+import { LayoutDashboard, FileText, FolderTree, BookOpen, Library, Drill, Laptop, Construction, HardHat, Hammer, BrickWall, Settings, Home, Users, CheckSquare, Shield, Building2, Megaphone, Activity, X, Briefcase, GraduationCap, MessageSquare, ChevronDown, Calculator, SlidersHorizontal } from 'lucide-react';
 import { useSiteSettings, adjustColorBrightness, getContrastTextColor, getDynamicImageUrl } from '../services/siteSettingsService';
 
 export type AdminView =
@@ -34,6 +34,10 @@ interface AdminSidebarProps {
   onNavigateHome: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  visibleOrderedIds?: string[];
+  tabletDesktopMode?: boolean;
+  onOpenNavCustomizer?: () => void;
+  navReady?: boolean;
 }
 
 interface NavItem {
@@ -47,7 +51,7 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const NAV_GROUPS: NavGroup[] = [
+export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'ADMIN',
     items: [
@@ -119,12 +123,20 @@ const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+export const ADMIN_FLAT_NAV_ITEMS = NAV_GROUPS.flatMap((g) =>
+  g.items.map((item) => ({ ...item, group: g.title }))
+);
+
 export default function AdminSidebar({
   activeView,
   onNavigateView,
   onNavigateHome,
   mobileOpen,
   onCloseMobile,
+  visibleOrderedIds,
+  tabletDesktopMode = false,
+  onOpenNavCustomizer,
+  navReady = true,
 }: AdminSidebarProps) {
   const siteSettings = useSiteSettings();
   const logoUrl = getDynamicImageUrl(siteSettings.logoUrl, '/logo.png', siteSettings.iconsUpdatedAt);
@@ -181,9 +193,17 @@ export default function AdminSidebar({
     });
   }, [activeView, collapsedGroups]);
 
+  const orderedPersonalizedItems = useMemo(() => {
+    if (!visibleOrderedIds) return null;
+    const byId = new Map(ADMIN_FLAT_NAV_ITEMS.map((item) => [item.id as string, item]));
+    return visibleOrderedIds
+      .map((id) => byId.get(id))
+      .filter((item): item is (typeof ADMIN_FLAT_NAV_ITEMS)[number] => Boolean(item));
+  }, [visibleOrderedIds]);
+
   useLayoutEffect(() => {
     measureIndicator();
-  }, [measureIndicator, mobileOpen]);
+  }, [measureIndicator, mobileOpen, orderedPersonalizedItems, navReady]);
 
   useEffect(() => {
     const navEl = navRef.current;
@@ -198,7 +218,7 @@ export default function AdminSidebar({
       {/* Mobile backdrop */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 lg:hidden"
+          className={`fixed inset-0 z-40 bg-black/70 ${tabletDesktopMode ? 'md:hidden' : 'lg:hidden'}`}
           style={{ backdropFilter: 'blur(var(--et-glass-blur, 16px))' }}
           onClick={onCloseMobile}
           aria-hidden="true"
@@ -207,7 +227,7 @@ export default function AdminSidebar({
 
       <aside
         style={{ backgroundColor: sidebarBg, borderColor }}
-        className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto h-screen lg:h-screen w-72 lg:w-72 border-r flex flex-col flex-shrink-0 transition-all duration-200 lg:translate-x-0 ${
+        className={`fixed ${tabletDesktopMode ? 'md:sticky md:translate-x-0' : 'lg:sticky lg:translate-x-0'} top-0 left-0 z-50 ${tabletDesktopMode ? 'md:z-auto' : 'lg:z-auto'} h-screen w-72 border-r flex flex-col flex-shrink-0 transition-all duration-200 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -254,7 +274,50 @@ export default function AdminSidebar({
             }}
           />
 
-          {NAV_GROUPS.map((group) => {
+          {!navReady ? (
+            <div className="relative z-10 space-y-2 px-1">
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div key={idx} className="h-9 rounded-xl bg-white/[0.06] animate-pulse" />
+              ))}
+            </div>
+          ) : orderedPersonalizedItems ? (
+            <div className="relative z-10 space-y-0.5">
+              {orderedPersonalizedItems.map(({ id, label, icon: Icon }) => {
+                const active = activeView === id;
+                return (
+                  <button
+                    key={id}
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(id, el);
+                      else itemRefs.current.delete(id);
+                    }}
+                    type="button"
+                    onClick={() => {
+                      onNavigateView(id);
+                      onCloseMobile?.();
+                    }}
+                    style={{
+                      color: active ? adminAccent : sidebarMuted,
+                      borderRadius: 'var(--et-radius-control, 12px)',
+                    }}
+                    className={`et-focus-ring w-full flex items-center gap-3 px-3 py-2 text-xs transition-colors duration-150 motion-reduce:transition-none cursor-pointer text-left ${
+                      active
+                        ? 'font-bold'
+                        : `font-semibold ${hoverItemBg} hover:opacity-95`
+                    }`}
+                  >
+                    <Icon
+                      size={15}
+                      style={{ color: active ? adminAccent : sidebarMuted }}
+                      className="shrink-0 transition-colors duration-150 motion-reduce:transition-none"
+                    />
+                    <span className="min-w-0 flex-1 text-left leading-snug break-words">{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            NAV_GROUPS.map((group) => {
             const isCollapsed = !!collapsedGroups[group.title];
             const hasActive = group.items.some((item) => item.id === activeView);
             return (
@@ -322,10 +385,25 @@ export default function AdminSidebar({
                 </div>
               </div>
             );
-          })}
+            })
+          )}
         </nav>
 
-        <div className="px-3 py-4 border-t" style={{ borderColor }}>
+        <div className="px-3 py-4 border-t space-y-1.5" style={{ borderColor }}>
+          {onOpenNavCustomizer && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobile?.();
+                onOpenNavCustomizer();
+              }}
+              style={{ color: sidebarMuted, borderRadius: 'var(--et-radius-control, 12px)' }}
+              className="et-focus-ring w-full flex items-center gap-3 px-3 py-2 text-xs font-semibold hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              <SlidersHorizontal size={15} style={{ color: sidebarMuted }} />
+              Navigáció testreszabása
+            </button>
+          )}
           <button
             onClick={onNavigateHome}
             style={{ color: sidebarMuted, borderRadius: 'var(--et-radius-control, 12px)' }}
