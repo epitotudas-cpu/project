@@ -54,7 +54,11 @@ vi.mock('../lib/supabase', () => ({
 
 vi.mock('./knowledgeHubService', () => ({
   fetchKnowledgeItemsFromCloud: vi.fn().mockResolvedValue(null),
-  getKnowledgeItemsLocal: vi.fn().mockReturnValue([]),
+  getKnowledgeItemsLocal: vi.fn().mockReturnValue([{
+    id: 'kh-1', title: 'Betonozási technológia', slug: 'betonozasi-technologia', hub_type: 'general',
+    summary: 'Betonkeverés és bedolgozás', content: 'A beton tömörítése és utókezelése', keywords: ['beton'], tags: ['beton'],
+    status: 'published', updated_at: '2026-01-01T00:00:00.000Z',
+  }]),
 }));
 
 vi.mock('./materialsService', () => ({
@@ -83,6 +87,7 @@ describe('searchService', () => {
     expect(res.articles).toHaveLength(1);
     expect(res.categories).toHaveLength(1);
     expect(res.glossary).toHaveLength(1);
+    expect(res.knowledge.some((item) => item.id === 'kh-1')).toBe(true);
     expect(res.tools.length).toBeGreaterThanOrEqual(1);
     expect(res.books).toHaveLength(1);
     expect(res.users).toHaveLength(1);
