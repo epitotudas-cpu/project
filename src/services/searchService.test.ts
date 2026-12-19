@@ -78,7 +78,7 @@ describe('searchService', () => {
   });
 
   it('aggregates database, cloud book, calculator, and material results for a query', async () => {
-    const res = await searchAll('beton', 5);
+    const res = await searchAll('beton', 5, true);
 
     expect(res.articles).toHaveLength(1);
     expect(res.categories).toHaveLength(1);
@@ -91,7 +91,7 @@ describe('searchService', () => {
   });
 
   it('respects the limit parameter on calculators and books', async () => {
-    const res = await searchAll('beton', 1);
+    const res = await searchAll('beton', 1, true);
     expect(res.books.length).toBeLessThanOrEqual(1);
     expect(res.calculators.length).toBeLessThanOrEqual(1);
     expect(res.materials.length).toBeLessThanOrEqual(1);
