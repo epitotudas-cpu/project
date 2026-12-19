@@ -481,15 +481,15 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   <path d="M85 22h9l-2 25h-8l1-25Z" fill="#64748B" stroke="#334155" strokeWidth="1.5"/>
   <path d="M84 26h11" stroke="#CBD5E1" strokeWidth="2"/>
 </svg><input name="results-search" type="search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="relative z-10 h-full w-full min-w-0 rounded-full border-0 bg-transparent px-5 pr-16 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:ring-0" /><button type="submit" aria-label="Keresés indítása" className="et-search-submit z-20 flex h-10 w-11 items-center justify-center rounded-full text-white transition-colors focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2 focus:ring-offset-white"><Search size={20} aria-hidden="true" /></button><style>{`
-@keyframes et-search-expand { 0% { width: 68%; } 100% { width: 100%; } }
-@keyframes et-search-button-push { 0% { left: 50%; } 76%, 100% { left: calc(100% - 3.25rem); } }
-@keyframes et-search-bulldozer-push { 0% { left: -4.25rem; opacity: 0; } 8% { opacity: 1; } 72% { left: calc(100% - 6.4rem); opacity: 1; } 88%, 100% { left: calc(100% - 6.4rem); opacity: 0; } }
+@keyframes et-search-expand { 0%, 8% { width: 68%; } 88%, 100% { width: 100%; } }
+@keyframes et-search-button-push { 0%, 8% { left: 50%; } 88%, 100% { left: calc(100% - 3.25rem); } }
+@keyframes et-search-bulldozer-push { 0% { left: -4.25rem; opacity: 0; } 8% { left: -4.25rem; opacity: 1; } 88% { left: calc(100% - 6.4rem); opacity: 1; } 100% { left: calc(100% - 6.4rem); opacity: 0; } }
 @keyframes et-search-placeholder-in { 0%, 62% { opacity: 0; } 100% { opacity: 1; } }
-.et-search-shell { width: 68%; animation: et-search-expand 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; }
-.et-search-submit { position: absolute; left: 50%; top: 50%; transform: translateY(-50%); animation: et-search-button-push 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; background: #1e3a5f; }
+.et-search-shell { width: 68%; animation: et-search-expand 5s linear .15s forwards; }
+.et-search-submit { position: absolute; left: 50%; top: 50%; transform: translateY(-50%); animation: et-search-button-push 5s linear .15s forwards; background: #1e3a5f; }
 .et-search-submit:hover { background: #294d78; }
-.et-search-bulldozer { animation: et-search-bulldozer-push 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; }
-.et-search-hint { animation: et-search-placeholder-in 2.8s ease .15s both; }
+.et-search-bulldozer { animation: et-search-bulldozer-push 5s linear .15s forwards; }
+.et-search-hint { animation: et-search-placeholder-in 5s ease .15s both; }
 @media (prefers-reduced-motion: reduce) {
  .et-search-shell { width: 100%; animation: none; }
  .et-search-submit { left: calc(100% - 3.25rem); animation: none; }
