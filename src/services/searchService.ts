@@ -2,12 +2,18 @@ import { supabase } from '../lib/supabase';
 import { DEFAULT_ENCYCLOPEDIA_TOOLS } from './toolService';
 import { DEFAULT_MATERIALS } from './materialsService';
 import { fetchBooksFromCloud, getBooks } from './bookService';
+import { fetchKnowledgeItemsFromCloud, getKnowledgeItemsLocal, type EducationalContentItem } from './knowledgeHubService';
+import { fetchMaterialsFromCloud, getMaterialsLocal } from './materialsService';
 
 export interface GlobalSearchArticleResult {
   id: string;
   title: string;
   slug?: string;
   status: string;
+  article_type?: string | null;
+  excerpt?: string;
+  created_at?: string | null;
+  updated_at?: string | null;
 }
 
 export interface GlobalSearchCategoryResult {
@@ -21,6 +27,7 @@ export interface GlobalSearchGlossaryResult {
   term: string;
   slug?: string;
   category: string | null;
+  definition?: string;
 }
 
 export interface GlobalSearchToolResult {
@@ -49,6 +56,15 @@ export interface GlobalSearchCalculatorResult {
   description: string;
 }
 
+export interface GlobalSearchKnowledgeResult {
+  id: string;
+  title: string;
+  slug: string;
+  hub_type: EducationalContentItem['hub_type'];
+  summary: string;
+  updated_at?: string;
+}
+
 export interface GlobalSearchMaterialResult {
   id: string;
   name: string;
@@ -66,6 +82,7 @@ export interface GlobalSearchAllResult {
   users: GlobalSearchUserResult[];
   calculators: GlobalSearchCalculatorResult[];
   materials: GlobalSearchMaterialResult[];
+  knowledge: GlobalSearchKnowledgeResult[];
 }
 
 export const PREDEFINED_CALCULATORS: GlobalSearchCalculatorResult[] = [
