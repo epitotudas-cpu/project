@@ -102,6 +102,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   const [selectedArticleType, setSelectedArticleType] = useState<'hirek' | 'ujdonsagok' | 'utmutatok'>('hirek');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isGlobalSearchPage, setIsGlobalSearchPage] = useState(false);
   const [globalSearchResults, setGlobalSearchResults] = useState<GlobalSearchAllResult | null>(null);
   const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
 
@@ -194,12 +195,14 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
       let typeParam = '';
       let catParam = '';
       let qParam = '';
+      let searchPageParam = false;
 
       if (queryPart) {
         const params = new URLSearchParams(queryPart);
         typeParam = params.get('type') || '';
         catParam = params.get('cat') || '';
         qParam = params.get('q') || '';
+        searchPageParam = params.get('search') === '1';
       } else if (hash.startsWith('#')) {
         const fragment = hash.replace('#', '');
         if (['hirek', 'ujdonsagok', 'utmutatok'].includes(fragment)) {
@@ -219,11 +222,8 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
         setSelectedCategories([]);
       }
 
-      if (qParam) {
-        setSearchQuery(qParam);
-      } else {
-        setSearchQuery('');
-      }
+      setSearchQuery(qParam);
+      setIsGlobalSearchPage(searchPageParam || qParam.trim().length >= 2);
     } catch {
       // ignore parsing errors
     }
@@ -448,7 +448,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
 
 
 
-  if (searchQuery.trim().length >= 2) {
+  if (isGlobalSearchPage || searchQuery.trim().length >= 2) {
     const resultGroups = [
       { key: 'glossary', title: 'Fogalomtár', items: globalSearchResults?.glossary ?? [], getTitle: (item: any) => item.term, getDescription: (item: any) => item.definition, open: (item: any) => onNavigate(`glossary?q=${encodeURIComponent(item.term)}`) },
       { key: 'articles', title: 'Szakmai cikkek és hírek', items: globalSearchResults?.articles ?? [], getTitle: (item: any) => item.title, getDescription: (item: any) => item.excerpt, open: (item: any) => onNavigate('article', { articleSlug: item.slug }) },
@@ -480,7 +480,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
           </aside>
           <section className="min-w-0">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-slate-900">Találatok</h2><span className="text-xs text-slate-500">{globalSearchLoading ? 'Keresés folyamatban…' : `${total} találat`}</span></div>
-            {globalSearchLoading && !globalSearchResults ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Tartalmak keresése…</div> : total === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><Search size={28} className="mx-auto text-slate-300" /><h3 className="mt-3 font-bold text-slate-800">Nincs találat</h3><p className="mt-1 text-sm text-slate-500">Próbálj más kifejezést vagy rövidebb keresést.</p></div> : <div className="space-y-6">{resultGroups.filter((group) => group.items.length > 0).map((group) => <section key={group.key}><h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-primary"><span className="h-5 w-1 rounded-full bg-teal-500" />{group.title}<span className="text-xs font-medium text-slate-400">({group.items.length})</span></h3><div className="grid gap-3">{group.items.map((item: any) => <button key={item.id} type="button" onClick={() => group.open(item)} className="group w-full rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"><span className="block text-sm font-bold text-slate-900 transition-colors group-hover:text-primary">{group.getTitle(item)}</span>{group.getDescription(item) && <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-slate-500">{group.getDescription(item)}</span>}<span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary">Megnyitás <ChevronRight size={13} /></span></button>)}</div></section>)}</div>}
+            {!searchQuery.trim() ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><Search size={28} className="mx-auto text-slate-300" /><h3 className="mt-3 font-bold text-slate-800">Mit keresel?</h3><p className="mt-1 text-sm text-slate-500">Írj be egy szakkifejezést, témát vagy eszköznevet a kereséshez.</p></div> : globalSearchLoading && !globalSearchResults ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Tartalmak keresése…</div> : total === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><Search size={28} className="mx-auto text-slate-300" /><h3 className="mt-3 font-bold text-slate-800">Nincs találat</h3><p className="mt-1 text-sm text-slate-500">Próbálj más kifejezést vagy rövidebb keresést.</p></div> : <div className="space-y-6">{resultGroups.filter((group) => group.items.length > 0).map((group) => <section key={group.key}><h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-primary"><span className="h-5 w-1 rounded-full bg-teal-500" />{group.title}<span className="text-xs font-medium text-slate-400">({group.items.length})</span></h3><div className="grid gap-3">{group.items.map((item: any) => <button key={item.id} type="button" onClick={() => group.open(item)} className="group w-full rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"><span className="block text-sm font-bold text-slate-900 transition-colors group-hover:text-primary">{group.getTitle(item)}</span>{group.getDescription(item) && <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-slate-500">{group.getDescription(item)}</span>}<span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary">Megnyitás <ChevronRight size={13} /></span></button>)}</div></section>)}</div>}
           </section>
         </main>
       </div>
