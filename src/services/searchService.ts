@@ -178,7 +178,7 @@ export async function searchAll(query: string, limit = 8, includeUsers = false):
         .limit(100),
       supabase.from('tools')
         .select('*')
-        .or('name.ilike.' + like + ',description.ilike.' + like + ',uses.ilike.' + like)
+        .or('name.ilike.' + like + ',description.ilike.' + like)
         .order('name')
         .limit(100),
       includeUsers
@@ -274,7 +274,7 @@ export async function searchAll(query: string, limit = 8, includeUsers = false):
     .map(({ _score, ...t }: any) => t) as GlobalSearchToolResult[];
 
   const cloudMaterialItems = cloudMaterials?.items;
-  const materialSource = Array.isArray(cloudMaterialItems) && cloudMaterialItems.length
+  const materialSource = Array.isArray(cloudMaterialItems)
     ? cloudMaterialItems
     : getMaterialsLocal();
   const materials = materialSource
