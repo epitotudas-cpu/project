@@ -61,7 +61,7 @@ export default function GlobalSearch({ onNavigateView }: GlobalSearchProps) {
   const runSearch = useCallback(async (q: string) => {
     setLoading(true);
     try {
-      const { articles, categories, glossary, tools, books, users, calculators, materials } = await searchAll(q, 5);
+      const { articles, categories, glossary, tools, books, users, calculators, materials } = await searchAll(q, 5, true);
 
       const next: ResultGroup[] = [];
 
