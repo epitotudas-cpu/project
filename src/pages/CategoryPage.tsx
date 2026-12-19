@@ -471,7 +471,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
               {!searchQuery ? <div className="et-search-shell relative flex h-12 max-w-full items-center overflow-hidden rounded-full border border-slate-300 bg-white shadow-lg shadow-slate-950/10 transition-shadow duration-200 focus-within:border-blue-700 focus-within:shadow-[0_0_0_3px_rgba(30,58,95,0.16)]"><input name="results-search" type="search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keresés a tudásbázisban..." className="et-search-input h-full w-full min-w-0 rounded-full border-0 bg-transparent pr-16 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:ring-0" /><button type="submit" aria-label="Keresés indítása" className="et-search-submit focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2 focus:ring-offset-white"><Search size={20} aria-hidden="true" /></button><style>{`
 @keyframes et-search-bar-reveal { from { transform: scaleX(.06); } to { transform: scaleX(1); } }
 @keyframes et-search-icon-arrive {
-  from { left: calc(50% - 1.25rem); opacity: 0; }
+  from { left: 47%; opacity: 0; }
   10% { opacity: 1; }
   to { left: .25rem; opacity: 1; }
 }
