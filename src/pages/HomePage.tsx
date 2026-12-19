@@ -11,6 +11,7 @@ import {
   HardHat,
   Calendar,
   Building2,
+  Search,
 } from 'lucide-react';
 import { getCategories, getArticles } from '../lib/api';
 import type { Category, Article } from '../lib/supabase';
