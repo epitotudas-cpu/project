@@ -488,6 +488,9 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
     }
     if (mainItemPage === 'learning' && (currentPage === 'learning' || currentPage === 'course-detail' || currentPage === 'quiz-player')) return true;
     if (mainItemPage === 'category' && (currentPage === 'category' || currentPage === 'article')) {
+      const fullSearch = location.search || (location.hash.includes('?') ? '?' + location.hash.split('?')[1] : '');
+      const searchParams = new URLSearchParams(fullSearch);
+      if (searchParams.has('q') || searchParams.get('search') === '1') return false;
       const activeType = getActiveArticleType(currentPage, location);
       if (!activeType || activeType === 'utmutatok') return false;
       return true;
