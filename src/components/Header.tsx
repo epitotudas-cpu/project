@@ -475,6 +475,9 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
     const mainItemPage = itemPage.split('?')[0].split('#')[0];
     if (currentPage === mainItemPage) {
       if (mainItemPage === 'category') {
+        const fullSearch = location.search || (location.hash.includes('?') ? '?' + location.hash.split('?')[1] : '');
+        const searchParams = new URLSearchParams(fullSearch);
+        if (searchParams.has('q') || searchParams.get('search') === '1') return false;
         const activeType = getActiveArticleType(currentPage, location);
         if (!activeType || activeType === 'utmutatok') return false;
       }
@@ -688,11 +691,17 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
           {/* Right actions */}
           <div className="flex items-center gap-2 md:gap-3 shrink-0">
             <button
-              onClick={() => setSearchOpen(!searchOpen)}
-              className={`p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-all ${searchOpen ? 'bg-accent/20 text-accent border border-accent/30' : ''
-                }`}
+              onClick={() => {
+                setSearchOpen(false);
+                onNavigate('category?search=1');
+              }}
+              className={`p-2 rounded-lg text-gray-300 hover:text-white hover:bg-white/10 transition-all ${currentPage === 'category' && (() => {
+                const fullSearch = location.search || (location.hash.includes('?') ? '?' + location.hash.split('?')[1] : '');
+                const params = new URLSearchParams(fullSearch);
+                return params.has('q') || params.get('search') === '1';
+              })() ? 'bg-accent/20 text-accent border border-accent/30' : ''}`}
               title="Kereső megnyitása"
-              aria-label={searchOpen ? 'Kereső bezárása' : 'Kereső megnyitása'}
+              aria-label="Kereső megnyitása"
             >
               <Search size={18} />
             </button>
