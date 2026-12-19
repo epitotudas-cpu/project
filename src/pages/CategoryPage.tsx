@@ -462,13 +462,13 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
     const total = resultGroups.reduce((sum, group) => sum + group.items.length, 0);
     return (
       <div className="min-h-screen bg-slate-50 text-slate-800">
-        <section className="border-b border-slate-200 bg-white">
-          <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
-            <div className="mb-3 text-xs font-semibold text-slate-500"><button onClick={() => onNavigate('home')} className="hover:text-primary">Főoldal</button><span className="mx-2">/</span>Keresési eredmények</div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Keresési eredmények</h1>
-            <p className="mt-2 text-sm text-slate-600">Találatok erre: <strong className="text-primary">„{searchQuery}”</strong></p>
+        <section className="relative overflow-hidden border-b border-[#263b58] bg-primary">
+          <div className="relative mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
+            <div className="mb-3 text-xs font-semibold text-slate-300"><button onClick={() => onNavigate('home')} className="hover:text-white">Főoldal</button><span className="mx-2">/</span>Keresési eredmények</div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Keresési eredmények</h1>
+            <p className="mt-2 text-sm text-slate-300">Találatok erre: <strong className="text-teal-300">„{searchQuery}”</strong></p>
             <form className="mt-5 max-w-3xl" onSubmit={(event) => { event.preventDefault(); const value = (event.currentTarget.elements.namedItem('results-search') as HTMLInputElement | null)?.value.trim(); if (value) { setSearchQuery(value); updateUrlParams('', [], value); } }}>
-              <div className="relative"><Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input name="results-search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 text-sm shadow-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" /></div>
+              <div className="relative"><Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-300" /><input name="results-search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="h-12 w-full rounded-xl border border-white/15 bg-white/[0.08] pl-11 pr-4 text-sm text-white shadow-inner outline-none transition placeholder:text-slate-400 hover:border-teal-300/50 focus:border-teal-400 focus:bg-white/[0.12] focus:ring-4 focus:ring-teal-400/15" /></div>
             </form>
           </div>
         </section>
