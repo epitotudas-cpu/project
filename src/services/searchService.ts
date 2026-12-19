@@ -100,103 +100,198 @@ async function getBooksForSearch() {
   return getBooks();
 }
 
-export async function searchAll(query: string, limit = 5): Promise<GlobalSearchAllResult> {
-  const qLower = query.toLowerCase().trim();
-  const like = `%${query}%`;
-  const safeLike = `%${sanitizePostgrestTerm(query)}%`;
+function normalizeSearchText(value: unknown): string {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
 
-  const [arts, cats, gloss, tools, allBooks, users] = await Promise.all([
-    supabase
-      .from('articles')
-      .select('id, title, slug, status')
-      .ilike('title', like)
-      .order('updated_at', { ascending: false })
-      .limit(limit),
-    supabase
-      .from('categories')
-      .select('id, name, slug')
-      .ilike('name', like)
-      .order('name')
-      .limit(limit),
-    supabase
-      .from('glossary_terms')
-      .select('id, term, slug, category')
-      .ilike('term', like)
-      .order('term')
-      .limit(limit),
-    supabase
-      .from('tools')
-      .select('id, name, slug, type')
-      .ilike('name', like)
-      .order('name')
-      .limit(limit),
-    getBooksForSearch(),
-    supabase
-      .from('profiles')
-      .select('id, email, full_name')
-      .or(`email.ilike.${safeLike},full_name.ilike.${safeLike}`)
-      .limit(limit),
-  ]);
-
-  const matchedBooks: GlobalSearchBookResult[] = allBooks
-    .filter(
-      (b) =>
-        b.title.toLowerCase().includes(qLower) ||
-        (b.author && b.author.toLowerCase().includes(qLower))
-    )
-    .slice(0, limit)
-    .map((b) => ({
-      id: b.id,
-      title: b.title,
-      author: b.author || null,
-    }));
-
-  // Kalkulátorok szűrése
-  const matchedCalcs = PREDEFINED_CALCULATORS.filter((c) =>
-    c.name.toLowerCase().includes(qLower) ||
-    c.description.toLowerCase().includes(qLower) ||
-    c.tab.toLowerCase().includes(qLower)
-  ).slice(0, limit);
-
-  // Szerszámok egyesítése DB + beépített enciklopédia
-  const dbTools = (tools.data ?? []) as GlobalSearchToolResult[];
-  const localTools = DEFAULT_ENCYCLOPEDIA_TOOLS.filter((t) =>
-    t.name.toLowerCase().includes(qLower) ||
-    (t.type && t.type.toLowerCase().includes(qLower)) ||
-    (t.keywords && t.keywords.some((k) => k.toLowerCase().includes(qLower)))
-  ).map((t) => ({ id: t.id, name: t.name, slug: t.slug, type: t.type }));
-
-  const mergedToolsMap = new Map<string, GlobalSearchToolResult>();
-  dbTools.forEach((t) => mergedToolsMap.set(t.name, t));
-  localTools.forEach((t) => {
-    if (!mergedToolsMap.has(t.name)) {
-      mergedToolsMap.set(t.name, t);
+function scoreSearchMatch(query: string, fields: Array<{ value: unknown; weight: number }>): number {
+  const q = normalizeSearchText(query);
+  if (!q) return 0;
+  let score = 0;
+  for (const field of fields) {
+    const value = normalizeSearchText(field.value);
+    if (!value) continue;
+    if (value === q) score = Math.max(score, field.weight + 40);
+    else if (value.startsWith(q)) score = Math.max(score, field.weight + 25);
+    else if (value.includes(q)) score = Math.max(score, field.weight);
+    else {
+      const words = q.split(' ').filter(Boolean);
+      const matched = words.filter((word) => value.includes(word)).length;
+      if (matched) score = Math.max(score, field.weight * (matched / words.length) * 0.65);
     }
-  });
-  const finalTools = Array.from(mergedToolsMap.values()).slice(0, limit);
+  }
+  return score;
+}
 
-  // Építőanyagok szűrése
-  const localMaterials: GlobalSearchMaterialResult[] = DEFAULT_MATERIALS.filter((m) =>
-    m.name.toLowerCase().includes(qLower) ||
-    m.brand.toLowerCase().includes(qLower) ||
-    m.category_name.toLowerCase().includes(qLower) ||
-    (m.keywords && m.keywords.some((k) => k.toLowerCase().includes(qLower)))
-  ).map((m) => ({
-    id: m.id,
-    name: m.name,
-    slug: m.slug,
-    brand: m.brand,
-    category_name: m.category_name,
-  })).slice(0, limit);
+function safeSearchLike(value: string): string {
+  return '%' + sanitizePostgrestTerm(value) + '%';
+}
+
+export async function searchAll(query: string, limit = 8): Promise<GlobalSearchAllResult> {
+  const cleanQuery = query.trim();
+  const qLower = normalizeSearchText(cleanQuery);
+  const empty: GlobalSearchAllResult = {
+    articles: [], categories: [], glossary: [], tools: [], books: [],
+    users: [], calculators: [], materials: [], knowledge: [],
+  };
+  if (qLower.length < 2) return empty;
+
+  const like = safeSearchLike(cleanQuery);
+  const [artsResult, catsResult, glossResult, toolsResult, usersResult, cloudBooks, cloudKnowledge, cloudMaterials] =
+    await Promise.all([
+      supabase.from('articles')
+        .select('id, title, slug, status, article_type, excerpt, content, tags, created_at, updated_at')
+        .eq('status', 'published')
+        .or('title.ilike.' + like + ',excerpt.ilike.' + like + ',content.ilike.' + like)
+        .order('updated_at', { ascending: false })
+        .limit(100),
+      supabase.from('categories')
+        .select('id, name, slug, description')
+        .or('name.ilike.' + like + ',description.ilike.' + like)
+        .order('name')
+        .limit(50),
+      supabase.from('glossary_terms')
+        .select('*')
+        .or('term.ilike.' + like + ',definition.ilike.' + like + ',detailed_description.ilike.' + like + ',practical_applications.ilike.' + like)
+        .order('term')
+        .limit(100),
+      supabase.from('tools')
+        .select('*')
+        .or('name.ilike.' + like + ',description.ilike.' + like + ',uses.ilike.' + like)
+        .order('name')
+        .limit(100),
+      supabase.from('profiles')
+        .select('id, email, full_name')
+        .or('email.ilike.' + like + ',full_name.ilike.' + like)
+        .limit(limit),
+      getBooksForSearch().catch(() => []),
+      fetchKnowledgeItemsFromCloud().catch(() => null),
+      fetchMaterialsFromCloud().catch(() => ({ items: null })),
+    ]);
+
+  const articles = (artsResult.data ?? [])
+    .map((a: any) => ({
+      id: String(a.id), title: String(a.title ?? ''), slug: a.slug ?? undefined,
+      status: String(a.status ?? 'published'), article_type: a.article_type ?? null,
+      excerpt: a.excerpt ?? '', created_at: a.created_at ?? null, updated_at: a.updated_at ?? null,
+      _score: scoreSearchMatch(cleanQuery, [
+        { value: a.title, weight: 100 }, { value: a.tags, weight: 76 },
+        { value: a.excerpt, weight: 54 }, { value: a.content, weight: 30 },
+      ]),
+    }))
+    .filter((a: any) => a._score > 0)
+    .sort((a: any, b: any) => b._score - a._score || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
+    .slice(0, limit)
+    .map(({ _score, ...a }: any) => a) as GlobalSearchArticleResult[];
+
+  const glossary = (glossResult.data ?? [])
+    .map((g: any) => ({
+      id: String(g.id), term: String(g.term ?? ''), slug: g.slug ?? undefined,
+      category: g.category ?? null, definition: g.definition ?? '',
+      _score: scoreSearchMatch(cleanQuery, [
+        { value: g.term, weight: 130 }, { value: g.definition, weight: 70 },
+        { value: g.detailed_description, weight: 48 }, { value: g.practical_applications, weight: 35 },
+        { value: g.category, weight: 25 }, { value: g.kulcsszavak, weight: 45 },
+      ]),
+    }))
+    .filter((g: any) => g._score > 0)
+    .sort((a: any, b: any) => b._score - a._score || a.term.localeCompare(b.term, 'hu'))
+    .slice(0, limit)
+    .map(({ _score, ...g }: any) => g) as GlobalSearchGlossaryResult[];
+
+  const knowledgeSource = Array.isArray(cloudKnowledge) && cloudKnowledge.length
+    ? cloudKnowledge
+    : getKnowledgeItemsLocal();
+  const knowledge = knowledgeSource
+    .filter((item) => item.status === 'published')
+    .map((item) => ({
+      id: item.id, title: item.title, slug: item.slug, hub_type: item.hub_type,
+      summary: item.summary, updated_at: item.updated_at,
+      _score: scoreSearchMatch(cleanQuery, [
+        { value: item.title, weight: 105 }, { value: item.standard_code, weight: 90 },
+        { value: item.keywords, weight: 78 }, { value: item.tags, weight: 65 },
+        { value: item.topic, weight: 55 }, { value: item.summary, weight: 50 },
+        { value: item.content, weight: 28 }, { value: item.important_notes, weight: 25 },
+        { value: item.practical_examples, weight: 20 },
+      ]),
+    }))
+    .filter((item) => item._score > 0)
+    .sort((a, b) => b._score - a._score || String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))
+    .slice(0, limit)
+    .map(({ _score, ...item }) => item) as GlobalSearchKnowledgeResult[];
+
+  const categories = (catsResult.data ?? [])
+    .map((c: any) => ({
+      id: String(c.id), name: String(c.name ?? ''), slug: c.slug ?? undefined,
+      _score: scoreSearchMatch(cleanQuery, [{ value: c.name, weight: 80 }, { value: c.description, weight: 30 }]),
+    }))
+    .filter((c: any) => c._score > 0)
+    .sort((a: any, b: any) => b._score - a._score)
+    .slice(0, limit)
+    .map(({ _score, ...c }: any) => c) as GlobalSearchCategoryResult[];
+
+  const mergedTools = new Map<string, any>();
+  [...(toolsResult.data ?? []), ...DEFAULT_ENCYCLOPEDIA_TOOLS].forEach((tool: any) => {
+    const key = String(tool.id ?? tool.slug ?? tool.name);
+    if (!mergedTools.has(key)) mergedTools.set(key, tool);
+  });
+  const tools = Array.from(mergedTools.values())
+    .map((t: any) => ({
+      id: String(t.id ?? t.slug ?? t.name), name: String(t.name ?? ''),
+      slug: t.slug ?? undefined, type: t.type ?? null,
+      _score: scoreSearchMatch(cleanQuery, [
+        { value: t.name, weight: 95 }, { value: t.type, weight: 45 },
+        { value: t.brand, weight: 35 }, { value: t.description, weight: 35 },
+        { value: t.uses, weight: 30 }, { value: t.keywords, weight: 55 },
+      ]),
+    }))
+    .filter((t: any) => t._score > 0)
+    .sort((a: any, b: any) => b._score - a._score)
+    .slice(0, limit)
+    .map(({ _score, ...t }: any) => t) as GlobalSearchToolResult[];
+
+  const cloudMaterialItems = cloudMaterials?.items;
+  const materialSource = Array.isArray(cloudMaterialItems) && cloudMaterialItems.length
+    ? cloudMaterialItems
+    : getMaterialsLocal();
+  const materials = materialSource
+    .filter((m) => m.status === 'published' || m.status === 'approved')
+    .map((m) => ({
+      id: m.id, name: m.name, slug: m.slug, brand: m.brand,
+      category_name: m.category_name,
+      _score: scoreSearchMatch(cleanQuery, [
+        { value: m.name, weight: 95 }, { value: m.brand, weight: 55 },
+        { value: m.category_name, weight: 40 }, { value: m.short_description, weight: 45 },
+        { value: m.full_description, weight: 25 }, { value: m.keywords, weight: 65 },
+        { value: m.sku, weight: 35 }, { value: m.application_area, weight: 25 },
+      ]),
+    }))
+    .filter((m) => m._score > 0)
+    .sort((a, b) => b._score - a._score)
+    .slice(0, limit)
+    .map(({ _score, ...m }) => m) as GlobalSearchMaterialResult[];
+
+  const matchedBooks: GlobalSearchBookResult[] = cloudBooks
+    .filter((b) => scoreSearchMatch(cleanQuery, [
+      { value: b.title, weight: 90 }, { value: b.author, weight: 45 }, { value: b.description, weight: 30 },
+    ]) > 0)
+    .slice(0, limit)
+    .map((b) => ({ id: b.id, title: b.title, author: b.author || null }));
+
+  const matchedCalcs = PREDEFINED_CALCULATORS
+    .filter((c) => scoreSearchMatch(cleanQuery, [
+      { value: c.name, weight: 90 }, { value: c.description, weight: 50 }, { value: c.tab, weight: 20 },
+    ]) > 0)
+    .slice(0, limit);
 
   return {
-    articles: (arts.data ?? []) as GlobalSearchArticleResult[],
-    categories: (cats.data ?? []) as GlobalSearchCategoryResult[],
-    glossary: (gloss.data ?? []) as GlobalSearchGlossaryResult[],
-    tools: finalTools,
-    books: matchedBooks,
-    users: (users.data ?? []) as GlobalSearchUserResult[],
-    calculators: matchedCalcs,
-    materials: localMaterials,
+    articles, categories, glossary, tools, books: matchedBooks,
+    users: (usersResult.data ?? []) as GlobalSearchUserResult[],
+    calculators: matchedCalcs, materials, knowledge,
   };
 }
