@@ -117,7 +117,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
                 />
               )}
 
-              {!fallbackVideoError && (
+              {Boolean(fallbackSettings.video_url?.trim()) && !fallbackVideoError && (
                 <video
                   ref={(el) => {
                     if (el) {
