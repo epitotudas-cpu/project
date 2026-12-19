@@ -271,13 +271,33 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               }
             }}
           >
-            <div className="et-search-shell relative flex h-12 w-full items-center overflow-hidden rounded-full border border-white/20 bg-white shadow-lg shadow-slate-950/10 transition-all duration-200 focus-within:border-teal-400 focus-within:shadow-[0_0_0_3px_rgba(45,212,191,0.18)]" style={{ '--et-search-travel': 'calc(100% - 4.25rem)' } as React.CSSProperties}><svg className="et-search-vehicle pointer-events-none absolute left-3 top-1/2 z-10 h-8 w-11 -translate-y-1/2" viewBox="0 0 64 44" fill="none" aria-hidden="true"><path d="M7 29h36a7 7 0 0 1 7 7v1H7a4 4 0 0 1-4-4 4 4 0 0 1 4-4Z" fill="#263B58"/><path d="M13 14h21a4 4 0 0 1 4 4v12H9V18a4 4 0 0 1 4-4Z" fill="#18B6A4"/><path d="M16 17h9v8h-9z" fill="#DDF7F4"/><path d="M38 18h8l6 8v4H38V18Z" fill="#0F766E"/><path d="m47 18 8-9 3 2-7 11" stroke="#64748B" strokeWidth="3" strokeLinecap="round"/><path d="m55 10 4-5 3 2-4 5" stroke="#64748B" strokeWidth="3" strokeLinecap="round"/><circle cx="17" cy="35" r="3" fill="#94A3B8"/><circle cx="39" cy="35" r="3" fill="#94A3B8"/></svg><input type="search" name="hero-search" placeholder=" " aria-label="Keresés az ÉpítőTudás tartalmaiban" className="relative z-0 h-full min-w-0 flex-1 border-0 bg-transparent px-5 text-sm text-slate-800 outline-none placeholder:text-transparent focus:ring-0" /><span className="et-search-hint pointer-events-none absolute left-5 top-1/2 z-0 -translate-y-1/2 text-sm text-slate-400">Keress az építőipari tudásanyagok között...</span><button type="submit" aria-label="Keresés indítása" className="relative z-20 mr-1 flex h-10 w-12 shrink-0 items-center justify-center rounded-full bg-teal-500 text-white transition-colors hover:bg-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-300 focus:ring-offset-2 focus:ring-offset-white"><Search size={20} aria-hidden="true" /></button><style>{`
-@keyframes et-search-vehicle-drive { 0% { transform: translateX(0) translateY(-50%); opacity: 0; } 8% { opacity: 1; } 72% { transform: translateX(var(--et-search-travel)) translateY(-50%); opacity: 1; } 88%, 100% { transform: translateX(var(--et-search-travel)) translateY(-50%); opacity: 0; } }
-@keyframes et-search-hint-type { 0%, 15% { width: 0; opacity: 0; } 22% { opacity: 1; } 75%, 100% { width: 100%; opacity: 1; } }
-.et-search-vehicle { animation: et-search-vehicle-drive 3.4s cubic-bezier(.45,0,.2,1) .15s both; }
-.et-search-hint { overflow: hidden; white-space: nowrap; width: 0; animation: et-search-hint-type 3.4s steps(42,end) .15s both; }
-.et-search-shell:focus-within .et-search-vehicle, .et-search-shell:focus-within .et-search-hint, .et-search-shell:has(input:not(:placeholder-shown)) .et-search-vehicle, .et-search-shell:has(input:not(:placeholder-shown)) .et-search-hint { animation: none; opacity: 0; }
-@media (prefers-reduced-motion: reduce) { .et-search-vehicle, .et-search-hint { animation: none; opacity: 0; width: auto; } }
+            <div className="et-search-shell relative flex h-12 max-w-full items-center overflow-hidden rounded-full border border-slate-300 bg-white shadow-lg shadow-slate-950/10 transition-shadow duration-200 focus-within:border-blue-700 focus-within:shadow-[0_0_0_3px_rgba(30,58,95,0.16)]"><svg className="et-search-bulldozer pointer-events-none absolute left-0 top-1/2 z-30 h-10 w-16 -translate-y-1/2" viewBox="0 0 100 62" fill="none" aria-hidden="true">
+  <path d="M12 39h58a10 10 0 0 1 10 10v2H12a8 8 0 0 1 0-12Z" fill="#26364D" stroke="#14243A" strokeWidth="2"/>
+  <path d="M18 42h47a7 7 0 0 1 7 7H17a7 7 0 0 1 1-7Z" fill="#64748B"/>
+  <circle cx="27" cy="48" r="4" fill="#CBD5E1"/><circle cx="42" cy="48" r="4" fill="#CBD5E1"/><circle cx="57" cy="48" r="4" fill="#CBD5E1"/>
+  <path d="M22 18h35l9 23H17l5-23Z" fill="#D6A83D" stroke="#8A6420" strokeWidth="2"/>
+  <path d="M30 11h20l8 17H25l5-17Z" fill="#E8BD52" stroke="#8A6420" strokeWidth="2"/>
+  <path d="M34 14h12l5 11H30l4-11Z" fill="#DCEAF3"/>
+  <path d="M58 25h10l5 8v8H60l-4-10 2-6Z" fill="#C7952E"/>
+  <path d="M69 30h12l3 5-2 5H70l-3-5 2-5Z" fill="#E8BD52" stroke="#8A6420" strokeWidth="1.5"/>
+  <path d="M80 24h7v19h-7z" fill="#9AA8B8"/>
+  <path d="M85 22h9l-2 25h-8l1-25Z" fill="#64748B" stroke="#334155" strokeWidth="1.5"/>
+  <path d="M84 26h11" stroke="#CBD5E1" strokeWidth="2"/>
+</svg><input type="search" name="hero-search" aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="relative z-10 h-full w-full min-w-0 rounded-full border-0 bg-transparent px-5 pr-16 text-sm text-slate-800 outline-none placeholder:text-slate-400 focus:ring-0" /><button type="submit" aria-label="Keresés indítása" className="et-search-submit z-20 flex h-10 w-11 items-center justify-center rounded-full text-white transition-colors focus:outline-none focus:ring-2 focus:ring-blue-300 focus:ring-offset-2 focus:ring-offset-white"><Search size={20} aria-hidden="true" /></button><style>{`
+@keyframes et-search-expand { 0% { width: 68%; } 100% { width: 100%; } }
+@keyframes et-search-button-push { 0% { left: 50%; } 76%, 100% { left: calc(100% - 3.25rem); } }
+@keyframes et-search-bulldozer-push { 0% { left: -4.25rem; opacity: 0; } 8% { opacity: 1; } 72% { left: calc(100% - 6.4rem); opacity: 1; } 88%, 100% { left: calc(100% - 6.4rem); opacity: 0; } }
+@keyframes et-search-placeholder-in { 0%, 62% { opacity: 0; } 100% { opacity: 1; } }
+.et-search-shell { width: 68%; animation: et-search-expand 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; }
+.et-search-submit { position: absolute; left: 50%; top: 50%; transform: translateY(-50%); animation: et-search-button-push 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; background: #1e3a5f; }
+.et-search-submit:hover { background: #294d78; }
+.et-search-bulldozer { animation: et-search-bulldozer-push 2.8s cubic-bezier(.22,.75,.24,1) .15s forwards; }
+.et-search-hint { animation: et-search-placeholder-in 2.8s ease .15s both; }
+@media (prefers-reduced-motion: reduce) {
+ .et-search-shell { width: 100%; animation: none; }
+ .et-search-submit { left: calc(100% - 3.25rem); animation: none; }
+ .et-search-bulldozer, .et-search-hint { animation: none; opacity: 0; }
+}
 `}</style></div>
           </form>
         </div>
