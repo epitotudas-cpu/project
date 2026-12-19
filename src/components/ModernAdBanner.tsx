@@ -711,16 +711,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   return (
     <section className="mx-auto max-w-7xl px-4 py-6 sm:py-8 sm:px-6 lg:px-8">
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/20 p-5 sm:p-8 shadow-xl">
-        {inFeedImageUrl && (
-          <img
-            src={inFeedImageUrl}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/80 to-slate-950/35 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
+        <div className={`relative z-10 grid grid-cols-1 items-center gap-5 ${inFeedImageUrl ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,280px)_auto]' : 'md:grid-cols-[minmax(0,1fr)_auto]'}`}>
           <div className="space-y-2 text-center md:text-left max-w-2xl">
             <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
               <Sparkles size={12} /> {fallbackSettings.sponsor_name || 'Szakmai Hirdetési Hely'}
@@ -733,11 +724,24 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
             </p>
           </div>
 
+          {inFeedImageUrl && (
+            <div className="relative mx-auto w-full max-w-[320px] aspect-video overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-xl md:mx-0">
+              <img
+                src={inFeedImageUrl}
+                alt="Építőipari szakember digitális tervvel az építkezésen"
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover"
+              />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-slate-950/25 via-transparent to-teal-300/10" />
+            </div>
+          )}
+
           <a
             href={getValidAdUrl(fallbackSettings.target_url)}
             target="_blank"
             rel="noopener noreferrer"
-            className="w-full md:w-auto shrink-0 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition-all duration-300 shadow-lg shadow-emerald-500/20 hover:scale-105 flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full md:w-auto min-w-[190px] shrink-0 px-5 sm:px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition-all duration-300 shadow-lg shadow-emerald-500/20 hover:scale-[1.02] flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>{fallbackSettings.cta_text || 'Partneri Program & Kapcsolat'}</span>
             <ArrowRight size={16} />
