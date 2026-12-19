@@ -9,11 +9,7 @@ const rawKey = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABA
 const supabaseUrl = (rawUrl && typeof rawUrl === 'string' && rawUrl.trim()) ? rawUrl.trim() : DEFAULT_URL;
 const supabaseAnonKey = (rawKey && typeof rawKey === 'string' && rawKey.trim()) ? rawKey.trim() : DEFAULT_ANON_KEY;
 
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    lock: async <R,>(_name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> => await fn(),
-  },
-});
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 export type Json =
   | string
