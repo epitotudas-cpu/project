@@ -49,6 +49,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { toggleSaveItem, getSavedItems } from '../services/bookmarkService';
 import { getContentRatingsMap, resolveContentRating, type RatingSummary } from '../services/communityService';
 import AuthPromptModal from '../components/AuthPromptModal';
+import { searchAll, type GlobalSearchAllResult } from '../services/searchService';
 
 interface CategoryPageProps {
   onNavigate: (page: string, params?: { articleSlug?: string }) => void;
@@ -101,6 +102,8 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   const [selectedArticleType, setSelectedArticleType] = useState<'hirek' | 'ujdonsagok' | 'utmutatok'>('hirek');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [globalSearchResults, setGlobalSearchResults] = useState<GlobalSearchAllResult | null>(null);
+  const [globalSearchLoading, setGlobalSearchLoading] = useState(false);
 
   const typePageSettings = useMemo(() => {
     void articleSettings;
@@ -254,6 +257,22 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
     window.addEventListener('hashchange', syncFromHash);
     return () => window.removeEventListener('hashchange', syncFromHash);
   }, [syncFromHash]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const query = searchQuery.trim();
+    if (query.length < 2) {
+      setGlobalSearchResults(null);
+      setGlobalSearchLoading(false);
+      return;
+    }
+    setGlobalSearchLoading(true);
+    searchAll(query, 12, false)
+      .then((results) => { if (!cancelled) setGlobalSearchResults(results); })
+      .catch(() => { if (!cancelled) setGlobalSearchResults(null); })
+      .finally(() => { if (!cancelled) setGlobalSearchLoading(false); });
+    return () => { cancelled = true; };
+  }, [searchQuery]);
 
   // Update URL hash when filters change
   const updateUrlParams = useCallback((type: string, cats: string[], q: string) => {
@@ -428,6 +447,45 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   }
 
 
+
+  if (searchQuery.trim().length >= 2) {
+    const resultGroups = [
+      { key: 'glossary', title: 'Fogalomtár', items: globalSearchResults?.glossary ?? [], getTitle: (item: any) => item.term, getDescription: (item: any) => item.definition, open: (item: any) => onNavigate(`glossary?q=${encodeURIComponent(item.term)}`) },
+      { key: 'articles', title: 'Szakmai cikkek és hírek', items: globalSearchResults?.articles ?? [], getTitle: (item: any) => item.title, getDescription: (item: any) => item.excerpt, open: (item: any) => onNavigate('article', { articleSlug: item.slug }) },
+      { key: 'knowledge', title: 'Tudástár, szabványok és munkavédelem', items: globalSearchResults?.knowledge ?? [], getTitle: (item: any) => item.title, getDescription: (item: any) => item.summary, open: (item: any) => onNavigate(item.hub_type === 'safety' ? 'safety' : item.hub_type === 'standards' ? 'standards' : 'tudastar') },
+      { key: 'tools', title: 'Eszközök és gépek', items: globalSearchResults?.tools ?? [], getTitle: (item: any) => item.name, getDescription: (item: any) => item.type, open: (item: any) => onNavigate(`tool?slug=${encodeURIComponent(item.slug || item.id)}`) },
+      { key: 'materials', title: 'Építőanyagok', items: globalSearchResults?.materials ?? [], getTitle: (item: any) => item.name, getDescription: (item: any) => [item.brand, item.category_name].filter(Boolean).join(' · '), open: (item: any) => onNavigate(`materials?slug=${encodeURIComponent(item.slug || item.id)}`) },
+      { key: 'books', title: 'Szakkönyvek', items: globalSearchResults?.books ?? [], getTitle: (item: any) => item.title, getDescription: (item: any) => item.author, open: () => onNavigate('books') },
+      { key: 'calculators', title: 'Kalkulátorok', items: globalSearchResults?.calculators ?? [], getTitle: (item: any) => item.name, getDescription: (item: any) => item.description, open: (item: any) => onNavigate(`calculations?mode=interactive&tab=${encodeURIComponent(item.tab)}`) },
+      { key: 'categories', title: 'Témakörök', items: globalSearchResults?.categories ?? [], getTitle: (item: any) => item.name, getDescription: () => 'Szakmai témakör', open: (item: any) => onNavigate(`category?cat=${encodeURIComponent(item.id)}`) },
+    ];
+    const total = resultGroups.reduce((sum, group) => sum + group.items.length, 0);
+    return (
+      <div className="min-h-screen bg-slate-50 text-slate-800">
+        <section className="border-b border-slate-200 bg-white">
+          <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8">
+            <div className="mb-3 text-xs font-semibold text-slate-500"><button onClick={() => onNavigate('home')} className="hover:text-primary">Főoldal</button><span className="mx-2">/</span>Keresési eredmények</div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">Keresési eredmények</h1>
+            <p className="mt-2 text-sm text-slate-600">Találatok erre: <strong className="text-primary">„{searchQuery}”</strong></p>
+            <form className="mt-5 max-w-3xl" onSubmit={(event) => { event.preventDefault(); const value = (event.currentTarget.elements.namedItem('results-search') as HTMLInputElement | null)?.value.trim(); if (value) { setSearchQuery(value); updateUrlParams('', [], value); } }}>
+              <div className="relative"><Search size={18} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" /><input name="results-search" defaultValue={searchQuery} aria-label="Keresés az ÉpítőTudás tartalmaiban" placeholder="Keress az építőipari tudásanyagok között..." className="h-12 w-full rounded-xl border border-slate-200 bg-white pl-11 pr-4 text-sm shadow-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10" /></div>
+            </form>
+          </div>
+        </section>
+        <main className="mx-auto grid max-w-[1440px] grid-cols-1 gap-7 px-4 py-8 sm:px-6 lg:grid-cols-[250px_minmax(0,1fr)] lg:px-8">
+          <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <h2 className="text-sm font-bold text-slate-900">Találatok tartalomtípus szerint</h2>
+            <p className="mt-1 text-xs text-slate-500">A keresés az elérhető szakmai tartalmak között fut.</p>
+            <div className="mt-4 space-y-2">{resultGroups.map((group) => <div key={group.key} className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-600">{group.title}</span><span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold tabular-nums text-primary">{group.items.length}</span></div>)}</div>
+          </aside>
+          <section className="min-w-0">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-bold text-slate-900">Találatok</h2><span className="text-xs text-slate-500">{globalSearchLoading ? 'Keresés folyamatban…' : `${total} találat`}</span></div>
+            {globalSearchLoading && !globalSearchResults ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Tartalmak keresése…</div> : total === 0 ? <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center"><Search size={28} className="mx-auto text-slate-300" /><h3 className="mt-3 font-bold text-slate-800">Nincs találat</h3><p className="mt-1 text-sm text-slate-500">Próbálj más kifejezést vagy rövidebb keresést.</p></div> : <div className="space-y-6">{resultGroups.filter((group) => group.items.length > 0).map((group) => <section key={group.key}><h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-primary"><span className="h-5 w-1 rounded-full bg-teal-500" />{group.title}<span className="text-xs font-medium text-slate-400">({group.items.length})</span></h3><div className="grid gap-3">{group.items.map((item: any) => <button key={item.id} type="button" onClick={() => group.open(item)} className="group w-full rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-md"><span className="block text-sm font-bold text-slate-900 transition-colors group-hover:text-primary">{group.getTitle(item)}</span>{group.getDescription(item) && <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-slate-500">{group.getDescription(item)}</span>}<span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary">Megnyitás <ChevronRight size={13} /></span></button>)}</div></section>)}</div>}
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-[#f8fafc] text-[#1e293b] min-h-screen pb-20">
