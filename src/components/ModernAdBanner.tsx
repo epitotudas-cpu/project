@@ -487,6 +487,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   }, [activeCreative?.id, activeCreative?.is_active]);
 
   const activeSlot = slots?.filter((s) => s.location === 'in_feed' && !s.isPlaceholder)?.[0];
+  const inFeedImageUrl = (fallbackSettings as FallbackVideoSettings & { in_feed_image_url?: string }).in_feed_image_url;
 
   const getTransitionClass = (effect?: TransitionEffect) => {
     switch (effect) {
@@ -710,7 +711,16 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   return (
     <section className="mx-auto max-w-7xl px-4 py-6 sm:py-8 sm:px-6 lg:px-8">
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/20 p-5 sm:p-8 shadow-xl">
-        <div className="flex flex-col md:flex-row items-center justify-between gap-6">
+        {inFeedImageUrl && (
+          <img
+            src={inFeedImageUrl}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full object-cover"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/80 to-slate-950/35 pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
           <div className="space-y-2 text-center md:text-left max-w-2xl">
             <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
               <Sparkles size={12} /> {fallbackSettings.sponsor_name || 'Szakmai Hirdetési Hely'}
