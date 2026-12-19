@@ -722,22 +722,33 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
 
   return (
     <section className="mx-auto max-w-7xl px-4 py-6 sm:py-8 sm:px-6 lg:px-8">
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/20 p-5 sm:p-8 shadow-xl">
-        <div className={`relative z-10 grid grid-cols-1 items-center gap-5 ${inFeedImageUrl ? 'md:grid-cols-[minmax(0,1fr)_minmax(220px,280px)_auto]' : 'md:grid-cols-[minmax(0,1fr)_auto]'}`}>
-          <div className="space-y-2 text-center md:text-left max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-[#10243B] to-slate-950 border border-teal-400/20 p-5 sm:p-7 lg:p-8 shadow-xl">
+        <div className={`relative z-10 grid grid-cols-1 items-center gap-6 lg:gap-8 ${inFeedImageUrl ? 'md:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]' : 'md:grid-cols-1'}`}>
+          <div className="space-y-3 text-center md:text-left max-w-2xl">
+            <div className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-teal-300 bg-teal-400/10 border border-teal-300/20 px-3 py-1 rounded-full">
               <Sparkles size={12} /> {fallbackSettings.sponsor_name || 'Szakmai Hirdetési Hely'}
             </div>
-            <h3 className="text-xl md:text-2xl font-extrabold text-white">
+            <h3 className="text-xl md:text-2xl lg:text-[1.7rem] font-extrabold text-white leading-tight">
               {fallbackSettings.title || 'Építőipari Gyártó vagy Forgalmazó Vagy?'}
             </h3>
-            <p className="text-sm text-gray-300">
+            <p className="text-sm text-slate-300 leading-relaxed max-w-xl">
               {fallbackSettings.description || 'Jelenítsd meg termékeidet és szakmai ajánlataidat az ÉpítőTudás több ezer szakembere és tanulója előtt.'}
             </p>
+            <div className="pt-1 flex justify-center md:justify-start">
+              <a
+                href={getValidAdUrl(fallbackSettings.target_url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full sm:w-auto min-w-[190px] px-5 sm:px-6 py-3 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-extrabold text-sm transition-all duration-300 shadow-lg shadow-teal-400/20 hover:scale-[1.02] inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <span>{fallbackSettings.cta_text || 'Partneri Program & Kapcsolat'}</span>
+                <ArrowRight size={16} />
+              </a>
+            </div>
           </div>
 
           {inFeedImageUrl && (
-            <div className="relative mx-auto w-full max-w-[320px] aspect-video overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-xl md:mx-0">
+            <div className="relative mx-auto md:ml-auto w-full max-w-[360px] aspect-video overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-[0_16px_40px_rgba(0,0,0,0.35)]">
               <img
                 src={inFeedImageUrl}
                 alt="Építőipari szakember digitális tervvel az építkezésen"
@@ -745,19 +756,9 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
                 decoding="async"
                 className="h-full w-full object-cover"
               />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-slate-950/25 via-transparent to-teal-300/10" />
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-slate-950/20 via-transparent to-teal-300/10" />
             </div>
           )}
-
-          <a
-            href={getValidAdUrl(fallbackSettings.target_url)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full md:w-auto min-w-[190px] shrink-0 px-5 sm:px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition-all duration-300 shadow-lg shadow-emerald-500/20 hover:scale-[1.02] flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span>{fallbackSettings.cta_text || 'Partneri Program & Kapcsolat'}</span>
-            <ArrowRight size={16} />
-          </a>
         </div>
       </div>
     </section>
