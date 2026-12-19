@@ -661,7 +661,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                       {/* Invisible Hover Bridge spanning gap to trigger button */}
                       <div className="absolute -top-3 left-0 right-0 h-4 bg-transparent" />
 
-                      <div className="w-56 bg-primary-900 rounded-2xl shadow-lg overflow-hidden py-1.5">
+                      <div className="w-max min-w-[9rem] max-w-[16rem] rounded-xl border border-white/15 bg-primary-900/80 py-1.5 shadow-[0_14px_32px_-12px_rgba(2,8,20,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl overflow-hidden">
                         {item.subItems.map((sub) => {
                           const isSubActive = isSubItemActive(sub.page, currentPage, location);
                           return (
@@ -673,7 +673,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                                 setActiveDropdown(null);
                                 onNavigate(sub.page);
                               }}
-                              className={`w-full px-4 py-2 text-left text-xs font-semibold flex items-center justify-between transition-colors ${isSubActive
+                              className={`w-full px-3.5 py-2 text-left text-xs font-semibold leading-5 whitespace-nowrap flex items-center justify-between transition-colors ${isSubActive
                                   ? 'text-accent bg-accent/10 font-bold'
                                   : 'text-gray-300 hover:text-white hover:bg-white/5'
                                 }`}
