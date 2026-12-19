@@ -4,6 +4,7 @@ function createQueryBuilder(result: { data: unknown[]; error: null }) {
   const builder = {
     select: () => builder,
     ilike: () => builder,
+    eq: () => builder,
     or: () => builder,
     order: () => builder,
     limit: () => Promise.resolve(result),
@@ -49,6 +50,17 @@ vi.mock('../lib/supabase', () => ({
   supabase: {
     from: (table: string) => mockFrom(table),
   },
+}));
+
+vi.mock('./knowledgeHubService', () => ({
+  fetchKnowledgeItemsFromCloud: vi.fn().mockResolvedValue(null),
+  getKnowledgeItemsLocal: vi.fn().mockReturnValue([]),
+}));
+
+vi.mock('./materialsService', () => ({
+  fetchMaterialsFromCloud: vi.fn().mockResolvedValue({ items: [], categories: [] }),
+  getMaterialsLocal: vi.fn().mockReturnValue([]),
+  DEFAULT_MATERIALS: [],
 }));
 
 vi.mock('./bookService', () => ({
