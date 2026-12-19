@@ -651,7 +651,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                   {/* Dropdown Menu Wrapper (Always rendered for smooth CSS transition & unbroken hover zone) */}
                   {hasSub && (
                     <div
-                      className={`absolute left-0 top-full pt-1.5 z-50 transition-all duration-150 ease-out ${isOpen
+                      className={`absolute left-0 top-full pt-0 z-50 transition-all duration-150 ease-out ${isOpen
                           ? 'opacity-100 pointer-events-auto translate-y-0'
                           : 'opacity-0 pointer-events-none -translate-y-1 group-hover:opacity-100 group-hover:pointer-events-auto group-hover:translate-y-0'
                         }`}
@@ -661,7 +661,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                       {/* Invisible Hover Bridge spanning gap to trigger button */}
                       <div className="absolute -top-3 left-0 right-0 h-4 bg-transparent" />
 
-                      <div className="w-max min-w-[9rem] max-w-[16rem] rounded-xl border border-white/15 bg-primary-900/80 py-1.5 shadow-[0_14px_32px_-12px_rgba(2,8,20,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] backdrop-blur-xl overflow-hidden">
+                      <div className="w-max min-w-[9rem] max-w-[16rem] rounded-b-xl rounded-t-none border-x border-b border-white/10 bg-primary-900/90 py-1.5 shadow-[0_14px_28px_-16px_rgba(2,8,20,0.72)] backdrop-blur-xl overflow-hidden">
                         {item.subItems.map((sub) => {
                           const isSubActive = isSubItemActive(sub.page, currentPage, location);
                           return (
