@@ -98,20 +98,35 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
       setSearchLoading(false);
       return;
     }
+    let active = true;
     setSearchLoading(true);
     const timer = setTimeout(async () => {
       try {
-        const res = await searchAll(trimmed, 4);
-        setSearchResults(res);
+        const res = await searchAll(trimmed, 8);
+        if (active) setSearchResults(res);
       } catch (err) {
         console.warn('Search query error in Header:', err);
+        if (active) setSearchResults(null);
       } finally {
-        setSearchLoading(false);
+        if (active) setSearchLoading(false);
       }
     }, 250);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [searchQuery, searchOpen]);
+
+  useEffect(() => {
+    const handleGlobalSearchRequest = (event: Event) => {
+      const customEvent = event as CustomEvent<{ query?: string }>;
+      setSearchQuery(customEvent.detail?.query?.trim() ?? '');
+      setSearchOpen(true);
+    };
+    window.addEventListener('epitotudas:open-global-search', handleGlobalSearchRequest);
+    return () => window.removeEventListener('epitotudas:open-global-search', handleGlobalSearchRequest);
+  }, []);
 
   const handleMouseEnter = (pageKey: string) => {
     if (closeTimeoutRef.current) {
@@ -935,12 +950,28 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                     if (e.key === 'Escape') {
                       setSearchOpen(false);
                     } else if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                      if (searchResults?.articles?.length) {
+                      if (searchResults?.glossary?.length) {
+                        onNavigate('glossary');
+                        setSearchOpen(false);
+                      } else if (searchResults?.knowledge?.length) {
+                        const item = searchResults.knowledge[0];
+                        const page = item.hub_type === 'safety' ? 'safety' : item.hub_type === 'standards' ? 'standards' : 'tudastar';
+                        onNavigate(page, { slug: item.slug });
+                        setSearchOpen(false);
+                      } else if (searchResults?.articles?.length) {
                         const art = searchResults.articles[0];
                         onNavigate('article', { articleSlug: art.slug || art.id });
                         setSearchOpen(false);
-                      } else if (searchResults?.glossary?.length) {
-                        onNavigate('glossary');
+                      } else if (searchResults?.tools?.length) {
+                        const tool = searchResults.tools[0];
+                        onNavigate(tool.slug ? 'tool?slug=' + encodeURIComponent(tool.slug) : 'tool');
+                        setSearchOpen(false);
+                      } else if (searchResults?.materials?.length) {
+                        onNavigate('materials');
+                        setSearchOpen(false);
+                      } else if (searchResults?.calculators?.length) {
+                        const calc = searchResults.calculators[0];
+                        onNavigate('calculations?mode=interactive&tab=' + calc.tab);
                         setSearchOpen(false);
                       } else {
                         onNavigate('category');
@@ -982,6 +1013,45 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
 
                 {searchResults && (
                   <>
+                    {/* Glossary Terms */}
+                    {searchResults.glossary.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-400 px-2 py-1 flex items-center gap-1.5">
+                          <BookOpen size={13} /> Szakmai Fogalmak ({searchResults.glossary.length})
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1">
+                          {searchResults.glossary.map((gloss) => (
+                            <button key={gloss.id} onClick={() => { onNavigate('glossary'); setSearchOpen(false); }}
+                              className="text-left px-3 py-2 rounded-xl bg-slate-900/60 hover:bg-teal-500/10 hover:border-teal-500/30 border border-slate-800 transition-all group">
+                              <span className="text-xs font-semibold text-gray-200 group-hover:text-teal-300 block truncate">{gloss.term}</span>
+                              {gloss.definition && <span className="text-[10px] text-gray-400 block line-clamp-2">{gloss.definition}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Knowledge Hub, Standards and Safety */}
+                    {searchResults.knowledge.length > 0 && (
+                      <div>
+                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-300 px-2 py-1 flex items-center gap-1.5">
+                          <BookOpen size={13} /> Tudástár, szabványok és munkavédelem ({searchResults.knowledge.length})
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1">
+                          {searchResults.knowledge.map((item) => {
+                            const page = item.hub_type === 'safety' ? 'safety' : item.hub_type === 'standards' ? 'standards' : 'tudastar';
+                            return (
+                              <button key={item.id} onClick={() => { onNavigate(page, { slug: item.slug }); setSearchOpen(false); }}
+                                className="text-left px-3 py-2 rounded-xl bg-slate-900/60 hover:bg-cyan-500/10 hover:border-cyan-500/30 border border-slate-800 transition-all group">
+                                <span className="text-xs font-semibold text-gray-200 group-hover:text-cyan-300 block truncate">{item.title}</span>
+                                <span className="text-[10px] text-gray-400 block line-clamp-2">{item.summary}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Articles */}
                     {searchResults.articles.length > 0 && (
                       <div>
@@ -1002,39 +1072,6 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                                 {art.title}
                               </span>
                               <ArrowRight size={13} className="text-gray-500 group-hover:text-amber-400 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Glossary Terms */}
-                    {searchResults.glossary.length > 0 && (
-                      <div>
-                        <div className="text-[11px] font-extrabold uppercase tracking-wider text-teal-400 px-2 py-1 flex items-center gap-1.5">
-                          <BookOpen size={13} /> Szakmai Fogalmak ({searchResults.glossary.length})
-                        </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-1">
-                          {searchResults.glossary.map((gloss) => (
-                            <button
-                              key={gloss.id}
-                              onClick={() => {
-                                onNavigate('glossary');
-                                setSearchOpen(false);
-                              }}
-                              className="text-left px-3 py-2 rounded-xl bg-slate-900/60 hover:bg-teal-500/10 hover:border-teal-500/30 border border-slate-800 transition-all group flex items-center justify-between gap-2"
-                            >
-                              <div className="truncate">
-                                <span className="text-xs font-semibold text-gray-200 group-hover:text-teal-300 block truncate">
-                                  {gloss.term}
-                                </span>
-                                {gloss.category && (
-                                  <span className="text-[10px] text-gray-400 block truncate">
-                                    {gloss.category}
-                                  </span>
-                                )}
-                              </div>
-                              <ArrowRight size={13} className="text-gray-500 group-hover:text-teal-400 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
                             </button>
                           ))}
                         </div>
@@ -1168,6 +1205,7 @@ export default function Header({ onNavigate, currentPage }: HeaderProps) {
                     {/* No results in any category */}
                     {searchResults.articles.length === 0 &&
                       searchResults.glossary.length === 0 &&
+                      searchResults.knowledge.length === 0 &&
                       searchResults.categories.length === 0 &&
                       searchResults.tools.length === 0 &&
                       searchResults.books.length === 0 &&
