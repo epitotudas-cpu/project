@@ -285,7 +285,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 .et-search-submit { position: absolute; z-index: 3; top: 50%; left: 47%; display: flex; height: 2.5rem; width: 2.5rem; align-items: center; justify-content: center; border-radius: 9999px; color: #fff; background: #1e3a5f; box-shadow: 0 5px 12px rgba(15,23,42,.42), 0 2px 5px rgba(15,23,42,.28); transform: translateY(-50%); animation: et-search-icon-arrive 1.35s linear .1s both; }
 .et-search-submit:hover { background: #294d78; }
 .et-search-input { position: relative; z-index: 1; padding-left: 1.25rem; padding-right: 3.75rem; opacity: 0; animation: et-search-input-reveal .7s ease 1s forwards; }
-@media (max-width: 640px) { .et-search-shell::before { animation-duration: 1.35s; } .et-search-input { animation-duration: .7s; animation-delay: 1s; } }
+@media (max-width: 640px) { .et-search-shell::before { animation-duration: 1.05s; } .et-search-submit { animation-duration: 1.05s; } .et-search-input { animation-duration: .7s; animation-delay: .78s; } }
 @media (prefers-reduced-motion: reduce) { .et-search-shell::before { transform: none; animation: none; } .et-search-submit { left: calc(100% - 2.75rem); transform: translateY(-50%); animation: none; } .et-search-input { opacity: 1; animation: none; } }
 `}</style></div>
           </form>
