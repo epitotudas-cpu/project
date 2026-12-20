@@ -250,17 +250,16 @@ export function getAdvertisers(): Advertiser[] {
 export async function saveAdvertisers(advertisers: Advertiser[]): Promise<void> {
   try {
     const sanitized = advertisers.filter((a) => a.id !== 'adv-leier' && !a.name?.includes('Leier'));
+    await writeAppConfig('__SYSTEM_CONFIG_ADVERTISERS__', sanitized, {
+      id: SUPABASE_SYSTEM_ID_ADVERTISERS,
+      slug: 'system-advertisers-config',
+    });
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_ADVERTISERS, JSON.stringify(sanitized));
     }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('advertisers-changed'));
     }
-
-    await writeAppConfig('__SYSTEM_CONFIG_ADVERTISERS__', sanitized, {
-      id: SUPABASE_SYSTEM_ID_ADVERTISERS,
-      slug: 'system-advertisers-config',
-    });
   } catch (e) {
     console.error('Hiba a hirdetők mentésekor:', e);
     throw e;
@@ -305,10 +304,10 @@ export function getPlacements(): AdPlacement[] {
 
 export async function savePlacements(placements: AdPlacement[]): Promise<void> {
   try {
+    await writeAppConfig('__SYSTEM_CONFIG_AD_PLACEMENTS__', placements);
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_PLACEMENTS, JSON.stringify(placements));
     }
-    await writeAppConfig('__SYSTEM_CONFIG_AD_PLACEMENTS__', placements);
   } catch (e) {
     console.error('Hiba az elhelyezések mentésekor:', e);
     throw e;
@@ -347,10 +346,10 @@ export function getPayments(): AdPayment[] {
 export async function savePayments(payments: AdPayment[]): Promise<void> {
   try {
     const sanitized = payments.filter((p) => p.id !== 'pay-101' && !p.advertiserName?.includes('Leier'));
+    await writeAppConfig('__SYSTEM_CONFIG_AD_PAYMENTS__', sanitized);
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_PAYMENTS, JSON.stringify(sanitized));
     }
-    await writeAppConfig('__SYSTEM_CONFIG_AD_PAYMENTS__', sanitized);
   } catch (e) {
     console.error('Hiba a fizetések mentésekor:', e);
     throw e;
@@ -390,10 +389,10 @@ export function getNotifications(): AdNotification[] {
 export async function saveNotifications(notifications: AdNotification[]): Promise<void> {
   try {
     const sanitized = notifications.filter((n) => n.id !== 'notif-4' && !n.message?.includes('Leier'));
+    await writeAppConfig('__SYSTEM_CONFIG_AD_NOTIFICATIONS__', sanitized);
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_NOTIFICATIONS, JSON.stringify(sanitized));
     }
-    await writeAppConfig('__SYSTEM_CONFIG_AD_NOTIFICATIONS__', sanitized);
   } catch (e) {
     console.error('Hiba az értesítések mentésekor:', e);
     throw e;

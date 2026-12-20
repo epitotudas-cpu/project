@@ -159,11 +159,12 @@ function saveLocalCampaignsOnly(campaigns: ExtendedAdCampaign[]): ExtendedAdCamp
 }
 
 export async function saveStoredCampaigns(campaigns: ExtendedAdCampaign[]): Promise<void> {
-  const sanitized = saveLocalCampaignsOnly(campaigns);
+  const sanitized = sanitizeCampaignList(campaigns);
   await writeAppConfig('__SYSTEM_CONFIG_AD_CAMPAIGNS__', sanitized, {
     id: SUPABASE_SYSTEM_ID,
     slug: 'system-ad-campaigns-config',
   });
+  saveLocalCampaignsOnly(sanitized);
 }
 
 function sanitizeCampaignList(campaigns: ExtendedAdCampaign[]): ExtendedAdCampaign[] {

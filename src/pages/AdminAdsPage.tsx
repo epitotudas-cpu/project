@@ -33,7 +33,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import {
   listAdCampaigns,
   createAdCampaign,
-  saveStoredCampaigns,
+  deleteAdCampaign,
 } from '../services/advertisementService';
 import { AdminAdPackagesManager } from '../components/AdminAdPackagesManager';
 import {
@@ -400,7 +400,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   };
 
   // Handlers for Payment Creation
-  const handleCreatePaymentSubmit = (e: React.FormEvent) => {
+  const handleCreatePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payAdvertiserName.trim() || !payCampaignTitle.trim()) {
       setModalFeedback({ type: 'error', message: '⚠️ Kérjük, töltsd ki a hirdető nevét és a kampány címét!' });
@@ -426,8 +426,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       };
 
       const updated = [newPayment, ...payments];
+      await savePayments(updated);
       setPayments(updated);
-      savePayments(updated);
       setModalFeedback({ type: 'success', message: '✓ Fizetési tétel sikeresen rögzítve!' });
       setSavedSuccess(true);
       setTimeout(() => {
@@ -448,15 +448,19 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     setConfirmClearNotifsOpen(true);
   };
 
-  const confirmClearAllNotifications = () => {
-    setNotifications([]);
-    saveNotifications([]);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+  const confirmClearAllNotifications = async () => {
+    try {
+      await saveNotifications([]);
+      setNotifications([]);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err: unknown) {
+      toast.error(`Hiba az értesítések törlésekor: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`);
+    }
   };
 
   // Handlers for Advertiser Creation / Edit
-  const handleSaveAdvertiserSubmit = (e: React.FormEvent) => {
+  const handleSaveAdvertiserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!advName.trim()) {
       setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a cégnevet!' });
@@ -482,8 +486,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
               }
             : a
         );
+        await saveAdvertisers(updated);
         setAdvertisers(updated);
-        saveAdvertisers(updated);
       } else {
         const newAdv: Advertiser = {
           id: `adv-${Date.now()}`,
@@ -500,8 +504,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
           updatedAt: new Date().toISOString(),
         };
         const updated = [...currentList, newAdv];
+        await saveAdvertisers(updated);
         setAdvertisers(updated);
-        saveAdvertisers(updated);
       }
 
       setModalFeedback({ type: 'success', message: editingAdvertiser ? '✓ Hirdető adatai frissítve!' : '✓ Új hirdető sikeresen elmentve!' });
@@ -544,35 +548,39 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     if (!deleteConfirmId) return;
     const { id, type } = deleteConfirmId;
 
-    if (type === 'advertiser') {
-      const updated = advertisers.filter((a) => a.id !== id);
-      setAdvertisers(updated);
-      saveAdvertisers(updated);
-    } else if (type === 'campaign') {
-      const updated = campaigns.filter((c) => c.id !== id);
-      setCampaigns(updated);
-      saveStoredCampaigns(updated);
-    } else if (type === 'placement') {
-      const updated = placements.filter((p) => p.id !== id);
-      setPlacements(updated);
-      savePlacements(updated);
-    } else if (type === 'payment') {
-      const updated = payments.filter((p) => p.id !== id);
-      setPayments(updated);
-      savePayments(updated);
-    } else if (type === 'contract') {
-      const updated = contracts.filter((c) => c.id !== id);
-      setContracts(updated);
-      await saveContracts(updated);
-      await deleteContractInCloud(id);
-    } else if (type === 'notification') {
-      const updated = notifications.filter((n) => n.id !== id);
-      setNotifications(updated);
-      saveNotifications(updated);
-    }
+    try {
+      if (type === 'advertiser') {
+        const updated = advertisers.filter((a) => a.id !== id);
+        await saveAdvertisers(updated);
+        setAdvertisers(updated);
+      } else if (type === 'campaign') {
+        await deleteAdCampaign(id);
+        setCampaigns((prev) => prev.filter((c) => c.id !== id));
+      } else if (type === 'placement') {
+        const updated = placements.filter((p) => p.id !== id);
+        await savePlacements(updated);
+        setPlacements(updated);
+      } else if (type === 'payment') {
+        const updated = payments.filter((p) => p.id !== id);
+        await savePayments(updated);
+        setPayments(updated);
+      } else if (type === 'contract') {
+        await deleteContractInCloud(id);
+        const updated = contracts.filter((c) => c.id !== id);
+        await saveContracts(updated);
+        setContracts(updated);
+      } else if (type === 'notification') {
+        const updated = notifications.filter((n) => n.id !== id);
+        await saveNotifications(updated);
+        setNotifications(updated);
+      }
 
-    setDeleteConfirmId(null);
-    triggerSaveToast();
+      setDeleteConfirmId(null);
+      triggerSaveToast();
+    } catch (err: unknown) {
+      setDeleteConfirmId(null);
+      toast.error(`Hiba a törlés során: ${err instanceof Error ? err.message : 'Sikertelen törlés'}`);
+    }
   }
 
   function triggerSaveToast() {
@@ -736,11 +744,19 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 <input
                   type="checkbox"
                   checked={fallbackSettings.enabled}
-                  onChange={(e) => {
+                  onChange={async (e) => {
+                    const prev = fallbackSettings;
                     const updated = { ...fallbackSettings, enabled: e.target.checked };
                     setFallbackSettings(updated);
-                    saveFallbackVideoSettings(updated);
-                    triggerSaveToast();
+                    try {
+                      await saveFallbackVideoSettings(updated);
+                      triggerSaveToast();
+                    } catch (err: unknown) {
+                      setFallbackSettings(prev);
+                      const msg = `⚠️ Hiba: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`;
+                      setFallbackSaveStatus({ type: 'error', message: msg });
+                      toast.error(msg);
+                    }
                   }}
                   className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
                 />
@@ -844,9 +860,9 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   )}
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       try {
-                        saveFallbackVideoSettings(fallbackSettings);
+                        await saveFallbackVideoSettings(fallbackSettings);
                         setFallbackSaveStatus({ type: 'success', message: '✓ Tartalék beállítások sikeresen mentve!' });
                         setTimeout(() => setFallbackSaveStatus(null), 3500);
                       } catch (err: unknown) {
@@ -884,12 +900,20 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 <input
                   type="checkbox"
                   checked={tileAdSettings.enabled}
-                  onChange={(e) => {
+                  onChange={async (e) => {
+                    const prev = tileAdSettings;
                     const updated = { ...tileAdSettings, enabled: e.target.checked };
                     setTileAdSettings(updated);
-                    saveTileAdSettings(updated);
-                    setTileSaveStatus({ type: 'success', message: '✓ Frissítve!' });
-                    setTimeout(() => setTileSaveStatus(null), 3000);
+                    try {
+                      await saveTileAdSettings(updated);
+                      setTileSaveStatus({ type: 'success', message: '✓ Frissítve!' });
+                      setTimeout(() => setTileSaveStatus(null), 3000);
+                    } catch (err: unknown) {
+                      setTileAdSettings(prev);
+                      const msg = `⚠️ Hiba: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`;
+                      setTileSaveStatus({ type: 'error', message: msg });
+                      toast.error(msg);
+                    }
                   }}
                   className="w-4 h-4 accent-amber-500 rounded cursor-pointer"
                 />
@@ -916,12 +940,20 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                       <button
                         key={freq}
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
+                          const prev = tileAdSettings;
                           const updated = { ...tileAdSettings, frequency: freq };
                           setTileAdSettings(updated);
-                          saveTileAdSettings(updated);
-                          setTileSaveStatus({ type: 'success', message: `✓ Beállítva: Minden ${freq}. hír után!` });
-                          setTimeout(() => setTileSaveStatus(null), 3000);
+                          try {
+                            await saveTileAdSettings(updated);
+                            setTileSaveStatus({ type: 'success', message: `✓ Beállítva: Minden ${freq}. hír után!` });
+                            setTimeout(() => setTileSaveStatus(null), 3000);
+                          } catch (err: unknown) {
+                            setTileAdSettings(prev);
+                            const msg = `⚠️ Hiba: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`;
+                            setTileSaveStatus({ type: 'error', message: msg });
+                            toast.error(msg);
+                          }
                         }}
                         className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
                           tileAdSettings.frequency === freq
@@ -945,9 +977,9 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                     )}
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         try {
-                          saveTileAdSettings(tileAdSettings);
+                          await saveTileAdSettings(tileAdSettings);
                           setTileSaveStatus({ type: 'success', message: '✓ Csempe beállítások mentve!' });
                           setTimeout(() => setTileSaveStatus(null), 3500);
                         } catch (err: unknown) {

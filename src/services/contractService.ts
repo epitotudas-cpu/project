@@ -321,6 +321,7 @@ export async function deleteContractInCloud(contractId: string): Promise<void> {
 
   if (error) {
     console.warn('partner_contracts delete fallback notice:', error.message);
+    throw new Error(error.message || 'A szerződés felhőből történő törlése sikertelen.');
   }
 }
 
