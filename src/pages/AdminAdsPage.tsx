@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   Megaphone,
   Plus,
@@ -174,6 +174,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [contracts, setContracts] = useState<AdvertisementContract[]>([]);
   const [advertisers, setAdvertisers] = useState<Advertiser[]>([]);
   const [placements, setPlacements] = useState<AdPlacement[]>([]);
+  const [savingPlacementKey, setSavingPlacementKey] = useState<string | null>(null);
+  const savingPlacementLockRef = useRef(false);
   const [payments, setPayments] = useState<AdPayment[]>([]);
   const [notifications, setNotifications] = useState<AdNotification[]>([]);
 
@@ -586,6 +588,32 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   function triggerSaveToast() {
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 3000);
+  }
+
+  async function handleTogglePlacementActive(targetKey: AdPlacement['placementKey']) {
+    if (savingPlacementLockRef.current || savingPlacementKey !== null) return;
+    savingPlacementLockRef.current = true;
+    const prev = placements;
+    const updated = placements.map((p) =>
+      p.placementKey === targetKey
+        ? { ...p, isActive: !p.isActive, updatedAt: new Date().toISOString() }
+        : p
+    );
+
+    try {
+      setSavingPlacementKey(targetKey);
+      await savePlacements(updated);
+      setPlacements(updated);
+      triggerSaveToast();
+    } catch (err: unknown) {
+      setPlacements(prev);
+      toast.error(
+        `Hiba a reklámhely állapotának mentésekor: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`
+      );
+    } finally {
+      savingPlacementLockRef.current = false;
+      setSavingPlacementKey(null);
+    }
   }
 
   return (
@@ -1252,23 +1280,54 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 <Layers size={20} style={{ color: cardHighlight }} /> Hirdetési Felületek &amp; Pozíciók
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {placements.map((place) => (
-                  <div key={place.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-5 rounded-2xl border space-y-3 shadow">
-                    <div className="flex items-center justify-between">
-                      <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase bg-accent/20 text-accent">
-                        {place.placementKey}
-                      </span>
-                      <span className="text-xs font-bold text-emerald-400">Aktív</span>
+                {placements.map((place) => {
+                  const isSavingThis = savingPlacementKey === place.placementKey;
+                  const isAnySaving = savingPlacementKey !== null;
+                  return (
+                    <div key={place.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-5 rounded-2xl border space-y-3 shadow">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="px-2.5 py-1 rounded font-mono text-[10px] font-bold uppercase bg-accent/20 text-accent">
+                          {place.placementKey}
+                        </span>
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`text-xs font-bold ${
+                              place.isActive ? 'text-emerald-400' : 'text-red-400'
+                            }`}
+                          >
+                            {isSavingThis ? 'Mentés...' : place.isActive ? 'Aktív' : 'Kikapcsolva'}
+                          </span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={place.isActive}
+                            aria-label={`${place.name} reklámhely ${place.isActive ? 'kikapcsolása' : 'bekapcsolása'}`}
+                            disabled={isAnySaving}
+                            onClick={() => handleTogglePlacementActive(place.placementKey)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus:outline-none focus:ring-2 focus:ring-amber-400 ${
+                              place.isActive
+                                ? 'bg-emerald-500 border-emerald-400'
+                                : 'bg-slate-700 border-slate-600'
+                            } ${isAnySaving ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            <span
+                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                                place.isActive ? 'translate-x-6' : 'translate-x-1'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                      <h3 className="font-bold text-white text-base">{place.name}</h3>
+                      <p className="text-xs text-gray-400">{place.description}</p>
+                      <div className="text-xs space-y-1 pt-2 border-t border-white/10 text-gray-300">
+                        <p>💻 Asztali méret: <strong className="text-white font-mono">{place.desktopDimensions}</strong></p>
+                        <p>📱 Mobil méret: <strong className="text-white font-mono">{place.mobileDimensions}</strong></p>
+                        <p>📁 Formátumok: <span className="text-amber-400 font-mono">{place.allowedFormats.join(', ')}</span></p>
+                      </div>
                     </div>
-                    <h3 className="font-bold text-white text-base">{place.name}</h3>
-                    <p className="text-xs text-gray-400">{place.description}</p>
-                    <div className="text-xs space-y-1 pt-2 border-t border-white/10 text-gray-300">
-                      <p>💻 Asztali méret: <strong className="text-white font-mono">{place.desktopDimensions}</strong></p>
-                      <p>📱 Mobil méret: <strong className="text-white font-mono">{place.mobileDimensions}</strong></p>
-                      <p>📁 Formátumok: <span className="text-amber-400 font-mono">{place.allowedFormats.join(', ')}</span></p>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
