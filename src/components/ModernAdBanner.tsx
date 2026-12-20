@@ -6,6 +6,7 @@ import {
   getCreativesByPlacementSync,
   listBannerCreatives,
   sortAdCreativesByOrder,
+  isCreativeWithinSchedule,
   getFallbackVideoSettings,
   listFallbackVideoSettings,
   type FallbackVideoSettings,
@@ -17,6 +18,10 @@ import {
   isPlacementActiveSync,
 } from '../services/adService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
+
+function handleAdImageError(e: React.SyntheticEvent<HTMLImageElement>) {
+  e.currentTarget.style.display = 'none';
+}
 
 function usePlacementActive(placementKey: AdPlacement['placementKey']): boolean {
   const [isActive, setIsActive] = useState<boolean>(() => isPlacementActiveSync(placementKey));
@@ -92,7 +97,9 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
         ]);
         if (!isMounted) return;
         const activeTop = sortAdCreativesByOrder(
-          allCloud.filter((c) => c.placement_key === 'top_banner' && c.is_active)
+          allCloud.filter(
+            (c) => c.placement_key === 'top_banner' && c.is_active && isCreativeWithinSchedule(c)
+          )
         );
         setCreatives(activeTop);
         setFallbackSettings(cloudFallback);
@@ -172,6 +179,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
                 <img
                   src={fallbackSettings.poster_url}
                   alt={fallbackSettings.title}
+                  onError={handleAdImageError}
                   className="absolute inset-0 w-full h-full object-cover z-0"
                 />
               )}
@@ -316,6 +324,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
                       <img
                         src={desktopImg || mobileImg}
                         alt={activeCreative.headline}
+                        onError={handleAdImageError}
                         className={`w-full h-full object-cover z-0 ${animationClass}`}
                       />
                     </picture>
@@ -365,6 +374,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
                   <img
                     src={desktopImg}
                     alt={activeCreative.headline}
+                    onError={handleAdImageError}
                     className={`w-full h-full object-cover z-0 ${animationClass}`}
                   />
                 </picture>
@@ -395,6 +405,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
                     <img
                       src={activeCreative.logo_url}
                       alt={activeCreative.partner_name}
+                      onError={handleAdImageError}
                       className="h-full w-auto object-contain drop-shadow-sm"
                     />
                   </div>
@@ -519,7 +530,9 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
         ]);
         if (!isMounted) return;
         const activeInFeed = sortAdCreativesByOrder(
-          allCloud.filter((c) => c.placement_key === 'in_feed' && c.is_active)
+          allCloud.filter(
+            (c) => c.placement_key === 'in_feed' && c.is_active && isCreativeWithinSchedule(c)
+          )
         );
         setCreatives(activeInFeed);
         setFallbackSettings(cloudFallback);
@@ -617,6 +630,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
                           <img
                             src={activeCreative.image_url || activeCreative.mobile_image_url || ''}
                             alt={activeCreative.headline}
+                            onError={handleAdImageError}
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                           />
                         </picture>
@@ -665,6 +679,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
                       <img
                         src={activeCreative.image_url || activeCreative.mobile_image_url || ''}
                         alt={activeCreative.headline}
+                        onError={handleAdImageError}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                     </picture>
@@ -761,6 +776,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
                 <img
                   src={activeSlot.imageUrl || 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80'}
                   alt={activeSlot.title}
+                  onError={handleAdImageError}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
               </div>
@@ -817,6 +833,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
                 alt="Építőipari szakemberek tervrajzot egyeztetnek egy építkezésen"
                 loading="lazy"
                 decoding="async"
+                onError={handleAdImageError}
                 className="h-full w-full object-cover"
               />
             </div>
@@ -856,7 +873,9 @@ export function SidebarAdBanner() {
         ]);
         if (!isMounted) return;
         const activeSidebar = sortAdCreativesByOrder(
-          allCloud.filter((c) => c.placement_key === 'sidebar' && c.is_active)
+          allCloud.filter(
+            (c) => c.placement_key === 'sidebar' && c.is_active && isCreativeWithinSchedule(c)
+          )
         );
         setCreatives(activeSidebar);
         setFallbackSettings(cloudFallback);
@@ -941,7 +960,7 @@ export function SidebarAdBanner() {
 
       {activeCreative.image_url && (
         <div className="rounded-xl overflow-hidden aspect-video border border-white/10">
-          <img src={optimizeImageUrl(activeCreative.image_url, 600)} alt={activeCreative.headline} loading="lazy" decoding="async" className="w-full h-full object-cover" />
+          <img src={optimizeImageUrl(activeCreative.image_url, 600)} alt={activeCreative.headline} loading="lazy" decoding="async" onError={handleAdImageError} className="w-full h-full object-cover" />
         </div>
       )}
 
@@ -986,7 +1005,9 @@ export function FooterAdBanner() {
         ]);
         if (!isMounted) return;
         const activeFooter = sortAdCreativesByOrder(
-          allCloud.filter((c) => c.placement_key === 'footer_banner' && c.is_active)
+          allCloud.filter(
+            (c) => c.placement_key === 'footer_banner' && c.is_active && isCreativeWithinSchedule(c)
+          )
         );
         setCreatives(activeFooter);
         setFallbackSettings(cloudFallback);
@@ -1062,7 +1083,7 @@ export function FooterAdBanner() {
         <div className="flex items-center gap-4 text-center md:text-left">
           {activeCreative.image_url && (
             <div className="w-12 h-12 rounded-xl overflow-hidden border border-white/10 shrink-0 hidden sm:block">
-              <img src={activeCreative.image_url} alt={activeCreative.partner_name} className="w-full h-full object-cover" />
+              <img src={activeCreative.image_url} alt={activeCreative.partner_name} onError={handleAdImageError} className="w-full h-full object-cover" />
             </div>
           )}
           <div>
@@ -1108,7 +1129,9 @@ export function InGridTileAd() {
         ]);
         if (!isMounted) return;
         const activeTile = sortAdCreativesByOrder(
-          allCloud.filter((c) => c.placement_key === 'tile_ad' && c.is_active)
+          allCloud.filter(
+            (c) => c.placement_key === 'tile_ad' && c.is_active && isCreativeWithinSchedule(c)
+          )
         );
         setCreatives(activeTile);
         setFallbackSettings(cloudFallback);
@@ -1161,6 +1184,7 @@ export function InGridTileAd() {
               <img
                 src={optimizeImageUrl(fallbackSettings.poster_url, 600)}
                 alt={fallbackSettings.title}
+                onError={handleAdImageError}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
             ) : (
@@ -1236,6 +1260,7 @@ export function InGridTileAd() {
                   <img
                     src={activeCreative.image_url || activeCreative.mobile_image_url || ''}
                     alt={activeCreative.headline}
+                    onError={handleAdImageError}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                   />
                 </picture>
@@ -1286,6 +1311,7 @@ export function InGridTileAd() {
                 alt={activeCreative.headline}
                 loading="lazy"
                 decoding="async"
+                onError={handleAdImageError}
                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
               />
             </picture>

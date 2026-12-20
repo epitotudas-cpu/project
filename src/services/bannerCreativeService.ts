@@ -181,6 +181,36 @@ export async function resetCreativeToDefaults(placementKey?: string): Promise<Ad
   return DEFAULT_AD_CREATIVES[0];
 }
 
+export function isCreativeWithinSchedule(creative: AdCreative, now: Date = new Date()): boolean {
+  let startMs: number | null = null;
+  let endMs: number | null = null;
+
+  if (creative.starts_at !== undefined && creative.starts_at !== null) {
+    if (typeof creative.starts_at !== 'string' || creative.starts_at.trim() === '') return false;
+    const parsed = Date.parse(creative.starts_at);
+    if (Number.isNaN(parsed)) return false;
+    startMs = parsed;
+  }
+
+  if (creative.ends_at !== undefined && creative.ends_at !== null) {
+    if (typeof creative.ends_at !== 'string' || creative.ends_at.trim() === '') return false;
+    const parsed = Date.parse(creative.ends_at);
+    if (Number.isNaN(parsed)) return false;
+    endMs = parsed;
+  }
+
+  if (startMs !== null && endMs !== null && startMs > endMs) {
+    return false;
+  }
+
+  const nowMs = now.getTime();
+  if (Number.isNaN(nowMs)) return false;
+  if (startMs !== null && nowMs < startMs) return false;
+  if (endMs !== null && nowMs > endMs) return false;
+
+  return true;
+}
+
 export function sortAdCreativesByOrder(creatives: AdCreative[]): AdCreative[] {
   return [...creatives].sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999));
 }
@@ -188,7 +218,9 @@ export function sortAdCreativesByOrder(creatives: AdCreative[]): AdCreative[] {
 export function getCreativesByPlacementSync(placementKey: string): AdCreative[] {
   const creatives = getStoredCreatives();
   return sortAdCreativesByOrder(
-    creatives.filter((c) => c.placement_key === placementKey && c.is_active)
+    creatives.filter(
+      (c) => c.placement_key === placementKey && c.is_active && isCreativeWithinSchedule(c)
+    )
   );
 }
 
