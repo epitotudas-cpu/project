@@ -25,6 +25,11 @@ import {
   AlertTriangle,
   Upload,
   Loader2,
+  Copy,
+  Search,
+  FolderOpen,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import {
   getStoredCreatives,
@@ -183,6 +188,170 @@ export async function uploadAdMediaFile(
   };
 }
 
+export interface AdMediaLibraryItem {
+  key: string;
+  url: string;
+  mime: string;
+  size: number;
+  lastModified: string;
+}
+
+export interface AdMediaListResponse {
+  items: AdMediaLibraryItem[];
+  isTruncated: boolean;
+  nextContinuationToken: string | null;
+}
+
+export function extractR2MediaKeyFromUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (!host.endsWith('.r2.dev') && !host.includes('r2.cloudflarestorage.com')) {
+      return null;
+    }
+    let path = parsed.pathname.replace(/^\/+/, '');
+    if (host.includes('r2.cloudflarestorage.com') && path.startsWith('media/')) {
+      path = path.slice('media/'.length);
+    }
+    if (!path) return null;
+    try {
+      return decodeURIComponent(path);
+    } catch {
+      return path;
+    }
+  } catch {
+    return null;
+  }
+}
+
+export function findCreativeMediaUsages(
+  creatives: AdCreative[],
+  fallback: FallbackVideoSettings,
+  activeCreative?: AdCreative | null
+): Record<string, string[]> {
+  const usageMap: Record<string, string[]> = {};
+  const addUsage = (url: string | null | undefined, label: string) => {
+    const key = extractR2MediaKeyFromUrl(url);
+    if (!key) return;
+    if (!usageMap[key]) usageMap[key] = [];
+    if (!usageMap[key].includes(label)) {
+      usageMap[key].push(label);
+    }
+  };
+
+  const mergedCreatives = activeCreative
+    ? [
+        ...creatives.filter((c) => c.id !== activeCreative.id),
+        activeCreative,
+      ]
+    : creatives;
+
+  for (const c of mergedCreatives) {
+    const prefix = `${c.partner_name || c.id} (${c.placement_key})`;
+    addUsage(c.image_url, `${prefix} · desktop kép`);
+    addUsage(c.mobile_image_url, `${prefix} · mobil kép`);
+    addUsage(c.video_url, `${prefix} · desktop videó`);
+    addUsage(c.mobile_video_url, `${prefix} · mobil videó`);
+  }
+
+  addUsage(fallback.video_url, 'Fallback videó');
+  addUsage(fallback.poster_url, 'Fallback poster');
+
+  return usageMap;
+}
+
+export async function listAdMediaLibrary(opts?: {
+  prefix?: string;
+  continuationToken?: string | null;
+  maxKeys?: number;
+}): Promise<AdMediaListResponse> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionError || !accessToken) {
+    throw new Error('A médiatár megtekintéséhez érvényes adminisztrátori bejelentkezés szükséges.');
+  }
+
+  const { url, anonKey } = getAdMediaEdgeConfig();
+  const resp = await fetch(`${url}?action=list`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      action: 'list',
+      prefix: opts?.prefix || '',
+      continuationToken: opts?.continuationToken || undefined,
+      maxKeys: opts?.maxKeys || 50,
+    }),
+  });
+
+  const body = await resp.json().catch(() => ({} as Record<string, unknown>));
+  if (!resp.ok || body.success !== true || !Array.isArray(body.items)) {
+    if (resp.status === 401) {
+      throw new Error('A munkamenet lejárt vagy érvénytelen. Jelentkezz be újra.');
+    }
+    if (resp.status === 403) {
+      throw new Error('Nincs adminisztrátori jogosultság a médiatár eléréséhez.');
+    }
+    throw new Error(
+      typeof body.error === 'string' && body.error.trim()
+        ? body.error
+        : `Médiatár betöltési hiba (HTTP ${resp.status}).`
+    );
+  }
+
+  return {
+    items: body.items as AdMediaLibraryItem[],
+    isTruncated: Boolean(body.isTruncated),
+    nextContinuationToken:
+      typeof body.nextContinuationToken === 'string' && body.nextContinuationToken.trim()
+        ? body.nextContinuationToken
+        : null,
+  };
+}
+
+export async function deleteAdMediaObject(key: string): Promise<{ deletedKey: string }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionError || !accessToken) {
+    throw new Error('A média törléséhez érvényes adminisztrátori bejelentkezés szükséges.');
+  }
+
+  const { url, anonKey } = getAdMediaEdgeConfig();
+  const resp = await fetch(`${url}?action=delete`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ action: 'delete', key }),
+  });
+
+  const body = await resp.json().catch(() => ({} as Record<string, unknown>));
+  if (!resp.ok || body.success !== true) {
+    if (resp.status === 401) {
+      throw new Error('A munkamenet lejárt vagy érvénytelen. Jelentkezz be újra.');
+    }
+    if (resp.status === 403) {
+      throw new Error('Nincs adminisztrátori jogosultság a média törléséhez.');
+    }
+    throw new Error(
+      typeof body.error === 'string' && body.error.trim()
+        ? body.error
+        : `Médiatár törlési hiba (HTTP ${resp.status}).`
+    );
+  }
+
+  return { deletedKey: typeof body.deletedKey === 'string' ? body.deletedKey : key };
+}
+
 export function BannerCreativeEditor() {
   const [storedCreatives, setStoredCreatives] = useState<AdCreative[]>([]);
   const [deleteCreativeId, setDeleteCreativeId] = useState<string | null>(null);
@@ -209,6 +378,21 @@ export function BannerCreativeEditor() {
   const activeCreativeIdRef = useRef<string | null>(null);
   activeCreativeIdRef.current = activeCreative?.id ?? null;
 
+  // R2 Media Library state
+  const [showMediaLibrary, setShowMediaLibrary] = useState(false);
+  const [mediaLibraryItems, setMediaLibraryItems] = useState<AdMediaLibraryItem[]>([]);
+  const [mediaLibraryLoading, setMediaLibraryLoading] = useState(false);
+  const [mediaLibraryError, setMediaLibraryError] = useState<string | null>(null);
+  const [mediaLibraryNextToken, setMediaLibraryNextToken] = useState<string | null>(null);
+  const [mediaLibrarySearch, setMediaLibrarySearch] = useState('');
+  const [mediaLibraryFilter, setMediaLibraryFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [referencesVerified, setReferencesVerified] = useState(false);
+  const [pendingDeleteMediaKey, setPendingDeleteMediaKey] = useState<string | null>(null);
+  const [deletingMediaKey, setDeletingMediaKey] = useState<string | null>(null);
+  const deletingMediaKeyRef = useRef<string | null>(null);
+  const [copiedMediaKey, setCopiedMediaKey] = useState<string | null>(null);
+  const [mediaLibraryNotice, setMediaLibraryNotice] = useState<string | null>(null);
+
   const siteSettings = useSiteSettings();
   const cardBg = siteSettings.adminCardBgColor || '#111111';
   const cardHighlight = siteSettings.adminCardHighlightColor || '#FFC400';
@@ -219,15 +403,136 @@ export function BannerCreativeEditor() {
   useEffect(() => {
     refreshCreativesList();
     async function loadInitialData() {
-      const [cloudCreatives, cloudFallback] = await Promise.all([
-        listBannerCreatives(),
-        listFallbackVideoSettings(),
-      ]);
-      setStoredCreatives([...cloudCreatives]);
-      setFallbackSettings(cloudFallback);
+      try {
+        const [{ error: cloudCheckError }, cloudCreatives, cloudFallback] = await Promise.all([
+          supabase
+            .from('app_configs')
+            .select('key')
+            .in('key', ['__SYSTEM_CONFIG_AD_CREATIVES__', '__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__']),
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        setStoredCreatives([...cloudCreatives]);
+        setFallbackSettings(cloudFallback);
+        setReferencesVerified(!cloudCheckError);
+      } catch {
+        setReferencesVerified(false);
+      }
     }
     loadInitialData();
   }, []);
+
+  async function verifyReferencesReliable(): Promise<{
+    verified: boolean;
+    creatives: AdCreative[];
+    fallback: FallbackVideoSettings;
+  }> {
+    try {
+      const [{ error: cloudCheckError }, cloudCreatives, cloudFallback] = await Promise.all([
+        supabase
+          .from('app_configs')
+          .select('key')
+          .in('key', ['__SYSTEM_CONFIG_AD_CREATIVES__', '__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__']),
+        listBannerCreatives(),
+        listFallbackVideoSettings(),
+      ]);
+      const verified = !cloudCheckError;
+      setStoredCreatives([...cloudCreatives]);
+      setFallbackSettings(cloudFallback);
+      setReferencesVerified(verified);
+      return { verified, creatives: cloudCreatives, fallback: cloudFallback };
+    } catch {
+      setReferencesVerified(false);
+      return { verified: false, creatives: storedCreatives, fallback: fallbackSettings };
+    }
+  }
+
+  async function loadMediaLibrary(append = false) {
+    setMediaLibraryLoading(true);
+    setMediaLibraryError(null);
+    if (!append) setMediaLibraryNotice(null);
+
+    try {
+      const [, listRes] = await Promise.all([
+        verifyReferencesReliable(),
+        listAdMediaLibrary({
+          continuationToken: append ? mediaLibraryNextToken : null,
+          maxKeys: 30,
+        }),
+      ]);
+      setMediaLibraryItems((prev) => {
+        if (!append) return listRes.items;
+        const existing = new Set(prev.map((i) => i.key));
+        return [...prev, ...listRes.items.filter((i) => !existing.has(i.key))];
+      });
+      setMediaLibraryNextToken(listRes.nextContinuationToken);
+    } catch (err: unknown) {
+      setMediaLibraryError(
+        err instanceof Error ? err.message : 'Nem sikerült betölteni a médiatárat.'
+      );
+    } finally {
+      setMediaLibraryLoading(false);
+    }
+  }
+
+  function handleSelectMediaForField(fieldKey: AdMediaFieldKey, url: string) {
+    if (!activeCreative) return;
+    setActiveCreative((prev) => (prev ? { ...prev, [fieldKey]: url } : null));
+    setSaveStatus(null);
+    setMediaLibraryNotice(
+      `✓ Kiválasztva (${fieldKey}). A véglegesítéshez kattints a Mentés gombra.`
+    );
+  }
+
+  async function handleConfirmDeleteMedia() {
+    const key = pendingDeleteMediaKey;
+    if (!key) return;
+    if (deletingMediaKeyRef.current === key) return;
+
+    deletingMediaKeyRef.current = key;
+    setDeletingMediaKey(key);
+    setMediaLibraryError(null);
+    setMediaLibraryNotice(null);
+
+    try {
+      const refCheck = await verifyReferencesReliable();
+      if (!refCheck.verified) {
+        setMediaLibraryError(
+          'A hivatkozás-ellenőrzés nem végezhető el megbízhatóan, ezért a törlés le van tiltva.'
+        );
+        setPendingDeleteMediaKey(null);
+        return;
+      }
+
+      const usages = findCreativeMediaUsages(
+        refCheck.creatives,
+        refCheck.fallback,
+        activeCreative
+      );
+      if (usages[key]?.length) {
+        setMediaLibraryError(
+          `A fájl használatban van (${usages[key].join(', ')}). Előbb szüntesd meg a hozzárendelést.`
+        );
+        setPendingDeleteMediaKey(null);
+        return;
+      }
+
+      await deleteAdMediaObject(key);
+      setMediaLibraryItems((prev) => prev.filter((item) => item.key !== key));
+      setMediaLibraryNotice(`✓ Médiaobjektum törölve: ${key}`);
+      setPendingDeleteMediaKey(null);
+    } catch (err: unknown) {
+      setMediaLibraryError(
+        err instanceof Error ? err.message : 'Sikertelen törlés az R2 tárhelyről.'
+      );
+      setPendingDeleteMediaKey(null);
+    } finally {
+      if (deletingMediaKeyRef.current === key) {
+        deletingMediaKeyRef.current = null;
+      }
+      setDeletingMediaKey(null);
+    }
+  }
 
   async function handleToggleFallbackEnabled() {
     const updated = { ...fallbackSettings, enabled: !fallbackSettings.enabled };
@@ -464,6 +769,366 @@ export function BannerCreativeEditor() {
             {state.message}
           </p>
         )}
+      </div>
+    );
+  }
+
+  function formatMediaBytes(bytes: number): string {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function renderMediaLibraryPanel() {
+    const usagesMap = findCreativeMediaUsages(storedCreatives, fallbackSettings, activeCreative);
+    const searchLower = mediaLibrarySearch.trim().toLowerCase();
+    const filteredItems = mediaLibraryItems.filter((item) => {
+      const isVideo = item.mime.startsWith('video/');
+      if (mediaLibraryFilter === 'image' && isVideo) return false;
+      if (mediaLibraryFilter === 'video' && !isVideo) return false;
+      if (searchLower) {
+        const fileName = item.key.split('/').pop() || item.key;
+        if (
+          !item.key.toLowerCase().includes(searchLower) &&
+          !fileName.toLowerCase().includes(searchLower)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    return (
+      <div
+        style={{ backgroundColor: cardBg, borderColor: cardBorder }}
+        className="border rounded-2xl p-5 shadow-lg space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <FolderOpen size={18} className="text-accent" />
+              <h3 style={{ color: textColor }} className="text-base font-extrabold">
+                Központi Reklámmédiatár (R2 media bucket)
+              </h3>
+            </div>
+            <p className="text-xs text-gray-400">
+              Korábban feltöltött reklámképek, GIF-ek és videók böngészése, előnézete, kiválasztása és biztonságos törlése.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {showMediaLibrary && (
+              <button
+                type="button"
+                onClick={() => void loadMediaLibrary(false)}
+                disabled={mediaLibraryLoading}
+                style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+                className="px-3 py-2 border rounded-xl text-xs font-bold hover:opacity-85 transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={mediaLibraryLoading ? 'animate-spin' : ''} />
+                <span>Frissítés</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showMediaLibrary;
+                setShowMediaLibrary(next);
+                if (next && mediaLibraryItems.length === 0 && !mediaLibraryLoading) {
+                  void loadMediaLibrary(false);
+                }
+              }}
+              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
+              className="px-3.5 py-2 border rounded-xl text-xs font-bold hover:opacity-85 transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              {showMediaLibrary ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <span>{showMediaLibrary ? 'Médiatár bezárása' : 'Médiatár megnyitása'}</span>
+            </button>
+          </div>
+        </div>
+
+        {showMediaLibrary && (
+          <div className="space-y-4 pt-2 border-t border-[#222]">
+            {!referencesVerified && (
+              <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs rounded-xl p-3 flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>
+                  A kreatív hivatkozások ellenőrzése nem erősíthető meg megbízhatóan, ezért a törlés biztonsági okból le van tiltva.
+                </span>
+              </div>
+            )}
+
+            {mediaLibraryError && (
+              <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs rounded-xl p-3 flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>{mediaLibraryError}</span>
+              </div>
+            )}
+
+            {mediaLibraryNotice && (
+              <div className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs rounded-xl p-3 flex items-center gap-2">
+                <CheckCircle2 size={14} className="shrink-0" />
+                <span>{mediaLibraryNotice}</span>
+              </div>
+            )}
+
+            {/* Filter & Search Toolbar */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+              <div className="relative flex-1">
+                <Search
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"
+                />
+                <input
+                  type="text"
+                  value={mediaLibrarySearch}
+                  onChange={(e) => setMediaLibrarySearch(e.target.value)}
+                  placeholder="Keresés fájlnév vagy kulcs alapján (pl. top_banner, logó)..."
+                  className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl pl-8 pr-3 py-2 text-xs text-white focus:outline-none focus:border-accent"
+                />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                {(['all', 'image', 'video'] as const).map((filterKey) => (
+                  <button
+                    key={filterKey}
+                    type="button"
+                    onClick={() => setMediaLibraryFilter(filterKey)}
+                    className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      mediaLibraryFilter === filterKey
+                        ? 'bg-accent text-black border-accent'
+                        : 'bg-[#1A1A1A] text-gray-300 border-[#2A2A2A] hover:border-[#444]'
+                    }`}
+                  >
+                    {filterKey === 'all'
+                      ? 'Összes'
+                      : filterKey === 'image'
+                      ? 'Képek / GIF'
+                      : 'Videók'}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Loading / Error / Empty / Grid */}
+            {mediaLibraryLoading && mediaLibraryItems.length === 0 ? (
+              <div className="py-10 text-center text-xs text-gray-400 flex items-center justify-center gap-2">
+                <Loader2 size={16} className="animate-spin text-accent" />
+                <span>Médiatár betöltése az R2 tárhelyről...</span>
+              </div>
+            ) : !mediaLibraryError && filteredItems.length === 0 ? (
+              <div className="py-8 text-center text-xs text-gray-400 bg-[#141414] border border-[#222] rounded-xl">
+                Nincs a szűrési feltételeknek megfelelő médiafájl a médiatárban.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredItems.map((item) => {
+                  const isVideo = item.mime.startsWith('video/');
+                  const usages = usagesMap[item.key] || [];
+                  const isInUse = usages.length > 0;
+                  const isDeleting = deletingMediaKey === item.key;
+                  const deleteDisabled = isInUse || !referencesVerified || isDeleting;
+                  const isGif = item.mime === 'image/gif';
+
+                  return (
+                    <div
+                      key={item.key}
+                      className="bg-[#141414] border border-[#262626] rounded-2xl p-3.5 flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-2.5">
+                        {/* Preview */}
+                        <div className="w-full h-36 rounded-xl overflow-hidden bg-black/50 border border-[#222] flex items-center justify-center">
+                          {isVideo ? (
+                            <video
+                              src={item.url}
+                              controls
+                              preload="metadata"
+                              muted
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <img
+                              src={item.url}
+                              alt={item.key}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                        </div>
+
+                        {/* Key & Metadata */}
+                        <div className="space-y-1">
+                          <p
+                            title={item.key}
+                            className="text-[11px] font-mono text-white font-semibold truncate"
+                          >
+                            {item.key}
+                          </p>
+                          <div className="flex items-center justify-between text-[10px] text-gray-400 font-mono">
+                            <span>{item.mime}</span>
+                            <span>{formatMediaBytes(item.size)}</span>
+                          </div>
+                          {item.lastModified && (
+                            <p className="text-[10px] text-gray-500">
+                              Feltöltve: {new Date(item.lastModified).toLocaleString('hu-HU')}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Usage badge */}
+                        <div>
+                          {isInUse ? (
+                            <div
+                              title={usages.join(' | ')}
+                              className="text-[10px] bg-amber-500/10 border border-amber-500/30 text-amber-300 rounded-lg px-2 py-1 leading-snug"
+                            >
+                              <span className="font-bold">Használatban ({usages.length}):</span>{' '}
+                              <span className="line-clamp-2">{usages.join(', ')}</span>
+                            </div>
+                          ) : (
+                            <span className="inline-block text-[10px] bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 rounded-lg px-2 py-0.5 font-bold">
+                              Nem használt (törölhető)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Selection & Actions */}
+                      <div className="space-y-2 pt-2 border-t border-[#1F1F1F]">
+                        {activeCreative && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {isVideo ? (
+                              activeCreative.media_type === 'video' ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectMediaForField('video_url', item.url)}
+                                    className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[10px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    Desktop videó
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleSelectMediaForField('mobile_video_url', item.url)
+                                    }
+                                    className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[10px] font-bold cursor-pointer transition-colors"
+                                  >
+                                    Mobil videó
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="text-[10px] text-gray-500">
+                                  Videó kiválasztásához válassz „Videó” médiatípust.
+                                </span>
+                              )
+                            ) : activeCreative.media_type === 'gif' && !isGif ? (
+                              <span className="text-[10px] text-gray-500">
+                                GIF médiatípushoz csak .gif fájl választható.
+                              </span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSelectMediaForField('image_url', item.url)}
+                                  className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[10px] font-bold cursor-pointer transition-colors"
+                                >
+                                  {activeCreative.media_type === 'video'
+                                    ? 'Desktop poster'
+                                    : 'Desktop kép'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleSelectMediaForField('mobile_image_url', item.url)
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-accent/15 hover:bg-accent text-accent hover:text-black border border-accent/30 text-[10px] font-bold cursor-pointer transition-colors"
+                                >
+                                  {activeCreative.media_type === 'video'
+                                    ? 'Mobil poster'
+                                    : 'Mobil kép'}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(item.url);
+                              setCopiedMediaKey(item.key);
+                              setTimeout(() => setCopiedMediaKey((cur) => (cur === item.key ? null : cur)), 2000);
+                            }}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-[#1F1F1F] hover:bg-[#2A2A2A] border border-[#333] text-gray-200 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Copy size={11} />
+                            <span>{copiedMediaKey === item.key ? 'Másolva!' : 'URL másolása'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={deleteDisabled}
+                            title={
+                              !referencesVerified
+                                ? 'Hivatkozás-ellenőrzés sikertelen'
+                                : isInUse
+                                ? 'Használatban lévő média nem törölhető'
+                                : 'Média törlése az R2-ből'
+                            }
+                            onClick={() => setPendingDeleteMediaKey(item.key)}
+                            className={`py-1.5 px-2.5 rounded-lg border text-[11px] font-bold flex items-center gap-1 transition-colors ${
+                              deleteDisabled
+                                ? 'bg-[#1A1A1A] border-[#262626] text-gray-600 cursor-not-allowed'
+                                : 'bg-red-500/10 hover:bg-red-500 border-red-500/30 text-red-400 hover:text-white cursor-pointer'
+                            }`}
+                          >
+                            {isDeleting ? (
+                              <Loader2 size={11} className="animate-spin" />
+                            ) : (
+                              <Trash2 size={11} />
+                            )}
+                            <span>Törlés</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Pagination */}
+            {mediaLibraryNextToken && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => void loadMediaLibrary(true)}
+                  disabled={mediaLibraryLoading}
+                  className="px-4 py-2 rounded-xl bg-[#1F1F1F] hover:bg-[#2A2A2A] border border-[#333] text-xs font-bold text-white flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {mediaLibraryLoading && <Loader2 size={13} className="animate-spin" />}
+                  <span>További fájlok betöltése</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        <ConfirmDialog
+          open={Boolean(pendingDeleteMediaKey)}
+          title="Médiafájl végleges törlése"
+          message={`Biztosan törölni szeretnéd ezt a fájlt az R2 tárhelyről? (${pendingDeleteMediaKey || ''})`}
+          confirmLabel="Törlés"
+          destructive
+          onConfirm={() => void handleConfirmDeleteMedia()}
+          onCancel={() => {
+            if (!deletingMediaKey) setPendingDeleteMediaKey(null);
+          }}
+        />
       </div>
     );
   }
@@ -842,6 +1507,9 @@ export function BannerCreativeEditor() {
             </div>
           )}
         </div>
+
+        {/* R2 Media Library Panel */}
+        {renderMediaLibraryPanel()}
 
         {/* CREATIVE CARDS GRID GROUPED BY PLACEMENT */}
         {filteredCreatives.length === 0 ? (
@@ -1300,6 +1968,9 @@ export function BannerCreativeEditor() {
                 </div>
               )}
             </div>
+
+            {/* R2 Media Library Panel */}
+            {renderMediaLibraryPanel()}
 
             {/* Visual Styling Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-[#161616] border border-[#222] rounded-2xl">

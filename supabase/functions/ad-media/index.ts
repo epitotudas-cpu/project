@@ -262,19 +262,301 @@ function getAdR2Config(): AdR2Config | null {
   return { accountId, accessKeyId, secretAccessKey, bucketName, publicUrl };
 }
 
-async function signedR2Put(
+const ALLOWED_MEDIA_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'webm']);
+const DEFAULT_LIST_MAX_KEYS = 50;
+const MAX_LIST_MAX_KEYS = 100;
+const CREATIVES_CONFIG_KEY = '__SYSTEM_CONFIG_AD_CREATIVES__';
+const CREATIVES_LEGACY_ID = '00000000-0000-0000-0000-000000000013';
+const FALLBACK_CONFIG_KEY = '__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__';
+const FALLBACK_LEGACY_ID = '00000000-0000-0000-0000-000000000019';
+
+function normalizeMediaReferenceKey(rawRef: unknown, bucketName: string, publicUrl: string): string | null {
+  if (typeof rawRef !== 'string') return null;
+  const trimmed = rawRef.trim();
+  if (!trimmed) return null;
+
+  let candidate = '';
+  const normalizedPublic = publicUrl.replace(/\/+$/, '');
+  if (normalizedPublic && trimmed.startsWith(normalizedPublic)) {
+    candidate = trimmed.slice(normalizedPublic.length);
+  } else {
+    try {
+      const parsed = new URL(trimmed);
+      candidate = parsed.pathname;
+      if (parsed.hostname.toLowerCase().includes('r2.cloudflarestorage.com')) {
+        const bucketPrefix = `/${bucketName}/`;
+        if (candidate.startsWith(bucketPrefix)) {
+          candidate = candidate.slice(bucketPrefix.length);
+        }
+      }
+    } catch {
+      candidate = trimmed;
+    }
+  }
+
+  candidate = candidate.split('#')[0].split('?')[0].replace(/^\/+/, '');
+  if (!candidate) return null;
+  try {
+    candidate = decodeURIComponent(candidate);
+  } catch {
+    // Keep raw candidate if percent-encoding is malformed
+  }
+  return candidate.replace(/^\/+/, '') || null;
+}
+
+async function readAppConfigStrict(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
+  key: string,
+  legacyId: string
+): Promise<unknown> {
+  let primaryError: string | null = null;
+
+  const { data, error } = await userClient
+    .from('app_configs')
+    .select('value')
+    .eq('key', key)
+    .maybeSingle();
+
+  if (error) {
+    primaryError = error.message || 'app_configs olvasási hiba';
+  } else if (data?.value !== undefined && data?.value !== null) {
+    return data.value;
+  }
+
+  const { data: legacyData, error: legacyError } = await userClient
+    .from('categories')
+    .select('description')
+    .eq('id', legacyId)
+    .maybeSingle();
+
+  if (legacyError) {
+    throw new Error(
+      `Konfiguráció-olvasási hiba (${key}): ${primaryError || legacyError.message || 'categories olvasási hiba'}`
+    );
+  }
+
+  if (legacyData?.description) {
+    try {
+      return JSON.parse(legacyData.description);
+    } catch {
+      throw new Error(`Érvénytelen örökölt JSON konfiguráció (${key}).`);
+    }
+  }
+
+  if (primaryError) {
+    throw new Error(`Konfiguráció-olvasási hiba (${key}): ${primaryError}`);
+  }
+
+  return null;
+}
+
+async function findMediaReferencesServerSide(
+  // deno-lint-ignore no-explicit-any
+  userClient: any,
   cfg: AdR2Config,
-  objectKey: string,
-  body: Uint8Array,
-  contentType: string
+  targetKey: string
+): Promise<string[]> {
+  const [creativesRaw, fallbackRaw] = await Promise.all([
+    readAppConfigStrict(userClient, CREATIVES_CONFIG_KEY, CREATIVES_LEGACY_ID),
+    readAppConfigStrict(userClient, FALLBACK_CONFIG_KEY, FALLBACK_LEGACY_ID),
+  ]);
+
+  if (creativesRaw !== null && !Array.isArray(creativesRaw)) {
+    throw new Error('Érvénytelen kreatív konfiguráció a hivatkozás-ellenőrzésnél.');
+  }
+  if (fallbackRaw !== null && (typeof fallbackRaw !== 'object' || Array.isArray(fallbackRaw))) {
+    throw new Error('Érvénytelen fallback konfiguráció a hivatkozás-ellenőrzésnél.');
+  }
+
+  const normalizedTarget = normalizeMediaReferenceKey(targetKey, cfg.bucketName, cfg.publicUrl) || targetKey;
+  const usages: string[] = [];
+
+  const matchesTarget = (rawUrl: unknown): boolean => {
+    const refKey = normalizeMediaReferenceKey(rawUrl, cfg.bucketName, cfg.publicUrl);
+    if (!refKey) return false;
+    return refKey === targetKey || refKey === normalizedTarget;
+  };
+
+  if (Array.isArray(creativesRaw)) {
+    for (const item of creativesRaw) {
+      if (!item || typeof item !== 'object') continue;
+      const c = item as Record<string, unknown>;
+      const labelBase = `${String(c.partner_name || c.id || 'Kreatív')} (${String(c.placement_key || 'ismeretlen')})`;
+      if (matchesTarget(c.image_url)) usages.push(`${labelBase} · desktop kép`);
+      if (matchesTarget(c.mobile_image_url)) usages.push(`${labelBase} · mobil kép`);
+      if (matchesTarget(c.video_url)) usages.push(`${labelBase} · desktop videó`);
+      if (matchesTarget(c.mobile_video_url)) usages.push(`${labelBase} · mobil videó`);
+    }
+  }
+
+  if (fallbackRaw && typeof fallbackRaw === 'object') {
+    const fb = fallbackRaw as Record<string, unknown>;
+    if (matchesTarget(fb.video_url)) usages.push('Fallback videó');
+    if (matchesTarget(fb.poster_url)) usages.push('Fallback poster');
+  }
+
+  return usages;
+}
+
+function inferMimeFromKey(key: string): string | null {
+  const lower = key.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  if (dot === -1) return null;
+  const ext = lower.slice(dot + 1);
+  switch (ext) {
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'png':
+      return 'image/png';
+    case 'webp':
+      return 'image/webp';
+    case 'gif':
+      return 'image/gif';
+    case 'mp4':
+      return 'video/mp4';
+    case 'webm':
+      return 'video/webm';
+    default:
+      return null;
+  }
+}
+
+export function validateMediaObjectKey(rawKey: unknown, bucketName = 'media'): string | null {
+  if (typeof rawKey !== 'string') return null;
+  const key = rawKey.trim();
+  if (!key || key.length > 512) return null;
+  if (/^https?:\/\//i.test(key) || key.includes('://')) return null;
+  if (key.startsWith('/') || key.endsWith('/')) return null;
+  if (key.includes('\\') || key.includes('?') || key.includes('#')) return null;
+  for (let i = 0; i < key.length; i += 1) {
+    const code = key.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+
+  const segments = key.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+    return null;
+  }
+  if (segments[0] === bucketName && segments.length > 1) {
+    return null;
+  }
+
+  const mime = inferMimeFromKey(key);
+  if (!mime) return null;
+  const ext = key.slice(key.lastIndexOf('.') + 1).toLowerCase();
+  if (!ALLOWED_MEDIA_EXTENSIONS.has(ext)) return null;
+
+  return key;
+}
+
+export function validateListPrefix(rawPrefix: unknown): string | null {
+  if (rawPrefix === undefined || rawPrefix === null || rawPrefix === '') return '';
+  if (typeof rawPrefix !== 'string') return null;
+  const prefix = rawPrefix.trim();
+  if (!prefix) return '';
+  if (prefix.length > 256) return null;
+  if (/^https?:\/\//i.test(prefix) || prefix.includes('://')) return null;
+  if (prefix.startsWith('/') || prefix.includes('\\') || prefix.includes('?') || prefix.includes('#')) {
+    return null;
+  }
+  for (let i = 0; i < prefix.length; i += 1) {
+    const code = prefix.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  const trimmedTrailing = prefix.endsWith('/') ? prefix.slice(0, -1) : prefix;
+  if (!trimmedTrailing) return null;
+  const segments = trimmedTrailing.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) return null;
+  return prefix;
+}
+
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+function extractXmlTag(xml: string, tag: string): string | null {
+  const match = xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
+  return match ? decodeXmlEntities(match[1].trim()) : null;
+}
+
+export interface ListedMediaItem {
+  key: string;
+  url: string;
+  mime: string;
+  size: number;
+  lastModified: string;
+}
+
+export function parseR2ListObjectsXml(
+  xmlText: string,
+  publicUrl: string
+): {
+  items: ListedMediaItem[];
+  isTruncated: boolean;
+  nextContinuationToken: string | null;
+} {
+  const isTruncated = extractXmlTag(xmlText, 'IsTruncated') === 'true';
+  const nextContinuationToken = extractXmlTag(xmlText, 'NextContinuationToken') || null;
+  const items: ListedMediaItem[] = [];
+
+  const contentRegex = /<Contents>([\s\S]*?)<\/Contents>/g;
+  let match: RegExpExecArray | null;
+  while ((match = contentRegex.exec(xmlText)) !== null) {
+    const block = match[1];
+    const key = extractXmlTag(block, 'Key');
+    if (!key) continue;
+    const mime = inferMimeFromKey(key);
+    if (!mime) continue;
+    const sizeRaw = extractXmlTag(block, 'Size') || '0';
+    const size = Number.parseInt(sizeRaw, 10);
+    const lastModified = extractXmlTag(block, 'LastModified') || '';
+
+    items.push({
+      key,
+      url: `${publicUrl}/${key}`,
+      mime,
+      size: Number.isFinite(size) && size >= 0 ? size : 0,
+      lastModified,
+    });
+  }
+
+  return { items, isTruncated, nextContinuationToken };
+}
+
+async function signedR2Request(
+  cfg: AdR2Config,
+  opts: {
+    method: 'PUT' | 'GET' | 'HEAD' | 'DELETE';
+    objectKey?: string;
+    queryParams?: Record<string, string>;
+    body?: Uint8Array;
+    contentType?: string;
+  }
 ): Promise<Response> {
   const host = `${cfg.accountId}.r2.cloudflarestorage.com`;
-  const encodedKey = objectKey
-    .split('/')
-    .map((seg) => encodeURIComponent(seg))
-    .join('/');
-  const canonicalUri = `/${encodeURIComponent(cfg.bucketName)}/${encodedKey}`;
-  const url = `https://${host}${canonicalUri}`;
+  let canonicalUri = `/${encodeURIComponent(cfg.bucketName)}`;
+  if (opts.objectKey) {
+    const encodedKey = opts.objectKey
+      .split('/')
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    canonicalUri = `${canonicalUri}/${encodedKey}`;
+  }
+
+  const queryEntries = Object.entries(opts.queryParams || {})
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => [encodeURIComponent(k), encodeURIComponent(v)] as const)
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+
+  const canonicalQueryString = queryEntries.map(([k, v]) => `${k}=${v}`).join('&');
+  const url = `https://${host}${canonicalUri}${canonicalQueryString ? `?${canonicalQueryString}` : ''}`;
 
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
@@ -282,22 +564,24 @@ async function signedR2Put(
   const region = 'auto';
   const service = 's3';
 
-  const payloadHash = await sha256Hex(body);
+  const payloadHash = await sha256Hex(opts.body ?? '');
   const headersToSign: Record<string, string> = {
-    'content-type': contentType,
     host,
     'x-amz-content-sha256': payloadHash,
     'x-amz-date': amzDate,
   };
+  if (opts.contentType) {
+    headersToSign['content-type'] = opts.contentType;
+  }
 
   const sortedHeaderKeys = Object.keys(headersToSign).sort();
   const canonicalHeaders = sortedHeaderKeys.map((k) => `${k}:${headersToSign[k]}\n`).join('');
   const signedHeaders = sortedHeaderKeys.join(';');
 
   const canonicalRequest = [
-    'PUT',
+    opts.method,
     canonicalUri,
-    '',
+    canonicalQueryString,
     canonicalHeaders,
     signedHeaders,
     payloadHash,
@@ -322,12 +606,26 @@ async function signedR2Put(
     `SignedHeaders=${signedHeaders}, Signature=${signature}`;
 
   return await fetch(url, {
-    method: 'PUT',
+    method: opts.method,
     headers: {
       ...headersToSign,
       Authorization: authorization,
     },
-    body: body as BodyInit,
+    ...(opts.body ? { body: opts.body as BodyInit } : {}),
+  });
+}
+
+async function signedR2Put(
+  cfg: AdR2Config,
+  objectKey: string,
+  body: Uint8Array,
+  contentType: string
+): Promise<Response> {
+  return signedR2Request(cfg, {
+    method: 'PUT',
+    objectKey,
+    body,
+    contentType,
   });
 }
 
@@ -383,7 +681,156 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (roleError || !isAdmin) {
       return jsonResponse(corsHeaders, 403, {
         success: false,
-        error: 'Nincs adminisztrátori jogosultság reklámmédia feltöltéséhez.',
+        error: 'Nincs adminisztrátori jogosultság reklámmédia kezeléséhez.',
+      });
+    }
+
+    const reqUrl = new URL(req.url);
+    const queryAction = (reqUrl.searchParams.get('action') || '').trim().toLowerCase();
+    const reqContentType = (req.headers.get('content-type') || '').toLowerCase();
+
+    let jsonPayload: Record<string, unknown> | null = null;
+    if (reqContentType.includes('application/json')) {
+      jsonPayload = await req.json().catch(() => null);
+      if (!jsonPayload || typeof jsonPayload !== 'object') {
+        return jsonResponse(corsHeaders, 400, {
+          success: false,
+          error: 'Érvénytelen JSON kérelem.',
+        });
+      }
+    }
+
+    const action = queryAction || (typeof jsonPayload?.action === 'string' ? jsonPayload.action.trim().toLowerCase() : '');
+
+    if (action === 'list') {
+      const rawPrefix = reqUrl.searchParams.get('prefix') ?? jsonPayload?.prefix ?? '';
+      const prefix = validateListPrefix(rawPrefix);
+      if (prefix === null) {
+        return jsonResponse(corsHeaders, 400, {
+          success: false,
+          error: 'Érvénytelen listázási prefix.',
+        });
+      }
+
+      const rawToken =
+        reqUrl.searchParams.get('continuationToken') ??
+        (typeof jsonPayload?.continuationToken === 'string' ? jsonPayload.continuationToken : '');
+      const continuationToken = rawToken.trim();
+
+      const rawMaxKeys = reqUrl.searchParams.get('maxKeys') ?? jsonPayload?.maxKeys;
+      let maxKeys = DEFAULT_LIST_MAX_KEYS;
+      if (rawMaxKeys !== undefined && rawMaxKeys !== null && String(rawMaxKeys).trim() !== '') {
+        const parsedMax = Number(rawMaxKeys);
+        if (!Number.isInteger(parsedMax) || parsedMax < 1 || parsedMax > MAX_LIST_MAX_KEYS) {
+          return jsonResponse(corsHeaders, 400, {
+            success: false,
+            error: `A maxKeys paraméter 1 és ${MAX_LIST_MAX_KEYS} közötti egész szám lehet.`,
+          });
+        }
+        maxKeys = parsedMax;
+      }
+
+      const queryParams: Record<string, string> = {
+        'list-type': '2',
+        'max-keys': String(maxKeys),
+      };
+      if (prefix) queryParams.prefix = prefix;
+      if (continuationToken) queryParams['continuation-token'] = continuationToken;
+
+      const listResp = await signedR2Request(r2Config, {
+        method: 'GET',
+        queryParams,
+      });
+
+      if (!listResp.ok) {
+        return jsonResponse(corsHeaders, 502, {
+          success: false,
+          error: `Cloudflare R2 listázási hiba (HTTP ${listResp.status}).`,
+        });
+      }
+
+      const xmlText = await listResp.text();
+      const parsed = parseR2ListObjectsXml(xmlText, r2Config.publicUrl);
+      return jsonResponse(corsHeaders, 200, {
+        success: true,
+        bucket: r2Config.bucketName,
+        items: parsed.items,
+        isTruncated: parsed.isTruncated,
+        nextContinuationToken: parsed.nextContinuationToken,
+      });
+    }
+
+    if (action === 'delete') {
+      const rawKey = reqUrl.searchParams.get('key') ?? jsonPayload?.key;
+      const objectKey = validateMediaObjectKey(rawKey, r2Config.bucketName);
+      if (!objectKey) {
+        return jsonResponse(corsHeaders, 400, {
+          success: false,
+          error: 'Érvénytelen vagy nem támogatott objektumkulcs.',
+        });
+      }
+
+      let usages: string[];
+      try {
+        usages = await findMediaReferencesServerSide(userClient, r2Config, objectKey);
+      } catch (refErr: unknown) {
+        console.error('ad-media reference check failed:', refErr);
+        return jsonResponse(corsHeaders, 502, {
+          success: false,
+          error: 'A hivatkozás-ellenőrzés sikertelen volt, ezért a törlés biztonsági okból leállt.',
+        });
+      }
+
+      if (usages.length > 0) {
+        return jsonResponse(corsHeaders, 409, {
+          success: false,
+          error: `A médiafájl használatban van (${usages.join(', ')}), ezért nem törölhető.`,
+          usages,
+        });
+      }
+
+      const headResp = await signedR2Request(r2Config, {
+        method: 'HEAD',
+        objectKey,
+      });
+
+      if (headResp.status === 404) {
+        return jsonResponse(corsHeaders, 404, {
+          success: false,
+          error: 'A megadott médiaobjektum nem található a media bucketben.',
+        });
+      }
+
+      if (!headResp.ok) {
+        return jsonResponse(corsHeaders, 502, {
+          success: false,
+          error: `Cloudflare R2 ellenőrzési hiba törlés előtt (HTTP ${headResp.status}).`,
+        });
+      }
+
+      const delResp = await signedR2Request(r2Config, {
+        method: 'DELETE',
+        objectKey,
+      });
+
+      if (!delResp.ok) {
+        return jsonResponse(corsHeaders, 502, {
+          success: false,
+          error: `Cloudflare R2 törlési hiba (HTTP ${delResp.status}).`,
+        });
+      }
+
+      return jsonResponse(corsHeaders, 200, {
+        success: true,
+        bucket: r2Config.bucketName,
+        deletedKey: objectKey,
+      });
+    }
+
+    if (action && action !== 'upload') {
+      return jsonResponse(corsHeaders, 400, {
+        success: false,
+        error: 'Nem támogatott művelet.',
       });
     }
 
