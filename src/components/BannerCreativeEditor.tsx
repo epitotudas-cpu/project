@@ -80,15 +80,23 @@ export function BannerCreativeEditor() {
     loadFallback();
   }, []);
 
-  function handleToggleFallbackEnabled() {
+  async function handleToggleFallbackEnabled() {
     const updated = { ...fallbackSettings, enabled: !fallbackSettings.enabled };
-    setFallbackSettings(updated);
-    saveFallbackVideoSettings(updated);
+    try {
+      await saveFallbackVideoSettings(updated);
+      setFallbackSettings(updated);
+    } catch (err: unknown) {
+      setSaveStatus({
+        type: 'error',
+        message: `⚠️ Hiba a mentés során: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`,
+      });
+    }
   }
 
-  function handleSaveFallbackSettings() {
+  async function handleSaveFallbackSettings() {
     try {
-      saveFallbackVideoSettings(fallbackSettings);
+      setSaveStatus({ type: 'loading', message: 'Mentés folyamatban...' });
+      await saveFallbackVideoSettings(fallbackSettings);
       setSaveStatus({ type: 'success', message: '✓ Videó beállítások sikeresen mentve!' });
       setSaveSuccessMessage('🎬 Videó fallback beállítások mentve!');
       setTimeout(() => setSaveStatus(null), 3500);
@@ -145,11 +153,18 @@ export function BannerCreativeEditor() {
   }
 
   // Toggle active status directly from selector card
-  function handleToggleActive(creative: AdCreative, e: React.MouseEvent) {
+  async function handleToggleActive(creative: AdCreative, e: React.MouseEvent) {
     e.stopPropagation();
     const updated = { ...creative, is_active: !creative.is_active, updated_at: new Date().toISOString() };
-    saveBannerCreative(updated);
-    refreshCreativesList();
+    try {
+      await saveBannerCreative(updated);
+      refreshCreativesList();
+    } catch (err: unknown) {
+      setSaveStatus({
+        type: 'error',
+        message: `⚠️ Hiba az állapot mentésekor: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`,
+      });
+    }
   }
 
   // Delete creative record
@@ -217,13 +232,23 @@ export function BannerCreativeEditor() {
   }
 
   // Reset current creative to default settings
-  function handleReset() {
+  async function handleReset() {
     if (!activeCreative) return;
-    const resetItem = resetCreativeToDefaults(activeCreative.placement_key);
-    setActiveCreative({ ...resetItem });
-    refreshCreativesList();
-    setSaveSuccessMessage('🔄 Alaphelyzet sikeresen visszaállítva!');
-    setTimeout(() => setSaveSuccessMessage(null), 3000);
+    try {
+      setSaveStatus({ type: 'loading', message: 'Visszaállítás folyamatban...' });
+      const resetItem = await resetCreativeToDefaults(activeCreative.placement_key);
+      setActiveCreative({ ...resetItem });
+      refreshCreativesList();
+      setSaveStatus({ type: 'success', message: '🔄 Alaphelyzet sikeresen visszaállítva!' });
+      setSaveSuccessMessage('🔄 Alaphelyzet sikeresen visszaállítva!');
+      setTimeout(() => setSaveStatus(null), 3000);
+      setTimeout(() => setSaveSuccessMessage(null), 3000);
+    } catch (err: unknown) {
+      setSaveStatus({
+        type: 'error',
+        message: `⚠️ Hiba az alaphelyzet visszaállításakor: ${err instanceof Error ? err.message : 'Sikertelen mentés'}`,
+      });
+    }
   }
 
   // Visual style helpers for live preview & selector
@@ -1380,11 +1405,18 @@ export function BannerCreativeEditor() {
         message="Biztosan törölni szeretnéd ezt a hirdetési kreatívot?"
         confirmLabel="Törlés"
         destructive
-        onConfirm={() => {
+        onConfirm={async () => {
           if (deleteCreativeId) {
-            const filtered = storedCreatives.filter((c) => c.id !== deleteCreativeId);
-            saveStoredCreatives(filtered);
-            refreshCreativesList();
+            try {
+              const filtered = storedCreatives.filter((c) => c.id !== deleteCreativeId);
+              await saveStoredCreatives(filtered);
+              refreshCreativesList();
+            } catch (err: unknown) {
+              setSaveStatus({
+                type: 'error',
+                message: `⚠️ Hiba a kreatív törlésekor: ${err instanceof Error ? err.message : 'Sikertelen törlés'}`,
+              });
+            }
           }
           setDeleteCreativeId(null);
         }}

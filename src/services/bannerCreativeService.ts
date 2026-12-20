@@ -81,22 +81,19 @@ export function getStoredCreatives(): AdCreative[] {
   return DEFAULT_AD_CREATIVES.filter((c) => c.id !== 'creative-top-banner-leier');
 }
 
-export function saveStoredCreatives(creatives: AdCreative[]): void {
-  try {
-    const sanitized = creatives.filter((c) => c.id !== 'creative-top-banner-leier' && !c.partner_name?.includes('Leier'));
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(CREATIVES_STORAGE_KEY, JSON.stringify(sanitized));
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('ad-creative-changed'));
-    }
+export async function saveStoredCreatives(creatives: AdCreative[]): Promise<void> {
+  const sanitized = creatives.filter((c) => c.id !== 'creative-top-banner-leier' && !c.partner_name?.includes('Leier'));
 
-    void writeAppConfig('__SYSTEM_CONFIG_AD_CREATIVES__', sanitized, {
-      id: SUPABASE_SYSTEM_ID,
-      slug: 'system-ad-creatives-config',
-    }).catch(() => { });
-  } catch (err) {
-    console.error('Hiba a kreatívok mentésekor:', err);
+  await writeAppConfig('__SYSTEM_CONFIG_AD_CREATIVES__', sanitized, {
+    id: SUPABASE_SYSTEM_ID,
+    slug: 'system-ad-creatives-config',
+  });
+
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(CREATIVES_STORAGE_KEY, JSON.stringify(sanitized));
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ad-creative-changed'));
   }
 }
 
@@ -148,7 +145,7 @@ export async function createBannerCreative(payload: Partial<AdCreative>): Promis
   };
 
   creatives.push(newCreative);
-  saveStoredCreatives(creatives);
+  await saveStoredCreatives(creatives);
   return newCreative;
 }
 
@@ -162,7 +159,7 @@ export async function updateBannerCreative(id: string, updates: Partial<AdCreati
       ...updates,
       updated_at: new Date().toISOString(),
     };
-    saveStoredCreatives(creatives);
+    await saveStoredCreatives(creatives);
     return creatives[index];
   }
 
@@ -176,8 +173,8 @@ export async function saveBannerCreative(creative: Partial<AdCreative>): Promise
   return createBannerCreative(creative);
 }
 
-export function resetCreativeToDefaults(placementKey?: string): AdCreative {
-  saveStoredCreatives(DEFAULT_AD_CREATIVES);
+export async function resetCreativeToDefaults(placementKey?: string): Promise<AdCreative> {
+  await saveStoredCreatives(DEFAULT_AD_CREATIVES);
   if (placementKey) {
     return DEFAULT_AD_CREATIVES.find((c) => c.placement_key === placementKey) || DEFAULT_AD_CREATIVES[0];
   }
@@ -234,21 +231,17 @@ export function getFallbackVideoSettings(): FallbackVideoSettings {
   return DEFAULT_FALLBACK_VIDEO_SETTINGS;
 }
 
-export function saveFallbackVideoSettings(settings: FallbackVideoSettings): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(FALLBACK_VIDEO_STORAGE_KEY, JSON.stringify(settings));
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('ad-fallback-video-changed'));
-    }
+export async function saveFallbackVideoSettings(settings: FallbackVideoSettings): Promise<void> {
+  await writeAppConfig('__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__', settings, {
+    id: SUPABASE_FALLBACK_SYSTEM_ID,
+    slug: 'system-ad-fallback-video-config',
+  });
 
-    void writeAppConfig('__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__', settings, {
-      id: SUPABASE_FALLBACK_SYSTEM_ID,
-      slug: 'system-ad-fallback-video-config',
-    }).catch(() => { });
-  } catch (err) {
-    console.error('Hiba a videó fallback beállítások mentésekor:', err);
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(FALLBACK_VIDEO_STORAGE_KEY, JSON.stringify(settings));
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ad-fallback-video-changed'));
   }
 }
 
@@ -304,21 +297,17 @@ export function getTileAdSettings(): TileAdSettings {
   return DEFAULT_TILE_AD_SETTINGS;
 }
 
-export function saveTileAdSettings(settings: TileAdSettings): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(TILE_AD_STORAGE_KEY, JSON.stringify(settings));
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('ad-tile-settings-changed'));
-    }
+export async function saveTileAdSettings(settings: TileAdSettings): Promise<void> {
+  await writeAppConfig('__SYSTEM_CONFIG_AD_TILE_SETTINGS__', settings, {
+    id: SUPABASE_TILE_AD_SYSTEM_ID,
+    slug: 'system-ad-tile-settings-config',
+  });
 
-    void writeAppConfig('__SYSTEM_CONFIG_AD_TILE_SETTINGS__', settings, {
-      id: SUPABASE_TILE_AD_SYSTEM_ID,
-      slug: 'system-ad-tile-settings-config',
-    }).catch(() => { });
-  } catch (err) {
-    console.error('Hiba a csempe reklám beállítások mentésekor:', err);
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(TILE_AD_STORAGE_KEY, JSON.stringify(settings));
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('ad-tile-settings-changed'));
   }
 }
 
