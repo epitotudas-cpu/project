@@ -181,9 +181,15 @@ export async function resetCreativeToDefaults(placementKey?: string): Promise<Ad
   return DEFAULT_AD_CREATIVES[0];
 }
 
+export function sortAdCreativesByOrder(creatives: AdCreative[]): AdCreative[] {
+  return [...creatives].sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999));
+}
+
 export function getCreativesByPlacementSync(placementKey: string): AdCreative[] {
   const creatives = getStoredCreatives();
-  return creatives.filter((c) => c.placement_key === placementKey && c.is_active);
+  return sortAdCreativesByOrder(
+    creatives.filter((c) => c.placement_key === placementKey && c.is_active)
+  );
 }
 
 export interface FallbackVideoSettings {

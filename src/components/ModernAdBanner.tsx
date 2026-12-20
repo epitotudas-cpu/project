@@ -5,6 +5,7 @@ import { recordAdClick, recordAdImpression, type AdvertisementSlot } from '../se
 import {
   getCreativesByPlacementSync,
   listBannerCreatives,
+  sortAdCreativesByOrder,
   getFallbackVideoSettings,
   listFallbackVideoSettings,
   type FallbackVideoSettings,
@@ -38,15 +39,25 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
   const [fallbackVideoError, setFallbackVideoError] = useState(false);
 
   useEffect(() => {
-    async function syncCloud() {
-      const allCloud = await listBannerCreatives();
-      const activeTop = allCloud.filter((c) => c.placement_key === 'top_banner' && c.is_active);
-      setCreatives(activeTop);
+    let isMounted = true;
 
-      const cloudFallback = await listFallbackVideoSettings();
-      setFallbackSettings(cloudFallback);
+    async function syncCloud() {
+      try {
+        const [allCloud, cloudFallback] = await Promise.all([
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        if (!isMounted) return;
+        const activeTop = sortAdCreativesByOrder(
+          allCloud.filter((c) => c.placement_key === 'top_banner' && c.is_active)
+        );
+        setCreatives(activeTop);
+        setFallbackSettings(cloudFallback);
+      } catch (err) {
+        console.error('TopAdBanner cloud sync error:', err);
+      }
     }
-    syncCloud();
+    void syncCloud();
 
     function handleCreativeChange() {
       const updated = getCreativesByPlacementSync('top_banner');
@@ -62,6 +73,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
     window.addEventListener('ad-creative-changed', handleCreativeChange);
     window.addEventListener('ad-fallback-video-changed', handleFallbackChange);
     return () => {
+      isMounted = false;
       window.removeEventListener('ad-creative-changed', handleCreativeChange);
       window.removeEventListener('ad-fallback-video-changed', handleFallbackChange);
     };
@@ -451,14 +463,24 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   useEffect(() => {
     let isMounted = true;
 
-    async function syncFallbackSettings() {
-      const cloudFallback = await listFallbackVideoSettings();
-      if (isMounted) {
+    async function syncCloud() {
+      try {
+        const [allCloud, cloudFallback] = await Promise.all([
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        if (!isMounted) return;
+        const activeInFeed = sortAdCreativesByOrder(
+          allCloud.filter((c) => c.placement_key === 'in_feed' && c.is_active)
+        );
+        setCreatives(activeInFeed);
         setFallbackSettings(cloudFallback);
+      } catch (err) {
+        console.error('InFeedAdBanner cloud sync error:', err);
       }
     }
 
-    void syncFallbackSettings();
+    void syncCloud();
 
     function handleCreativeChange() {
       const updated = getCreativesByPlacementSync('in_feed');
@@ -771,6 +793,27 @@ export function SidebarAdBanner() {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
+    let isMounted = true;
+
+    async function syncCloud() {
+      try {
+        const [allCloud, cloudFallback] = await Promise.all([
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        if (!isMounted) return;
+        const activeSidebar = sortAdCreativesByOrder(
+          allCloud.filter((c) => c.placement_key === 'sidebar' && c.is_active)
+        );
+        setCreatives(activeSidebar);
+        setFallbackSettings(cloudFallback);
+      } catch (err) {
+        console.error('SidebarAdBanner cloud sync error:', err);
+      }
+    }
+
+    void syncCloud();
+
     function handleCreativeChange() {
       const updated = getCreativesByPlacementSync('sidebar');
       setCreatives(updated ? [...updated] : []);
@@ -782,6 +825,7 @@ export function SidebarAdBanner() {
     window.addEventListener('ad-creative-changed', handleCreativeChange);
     window.addEventListener('ad-fallback-video-changed', handleFallbackChange);
     return () => {
+      isMounted = false;
       window.removeEventListener('ad-creative-changed', handleCreativeChange);
       window.removeEventListener('ad-fallback-video-changed', handleFallbackChange);
     };
@@ -874,6 +918,27 @@ export function FooterAdBanner() {
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
+    let isMounted = true;
+
+    async function syncCloud() {
+      try {
+        const [allCloud, cloudFallback] = await Promise.all([
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        if (!isMounted) return;
+        const activeFooter = sortAdCreativesByOrder(
+          allCloud.filter((c) => c.placement_key === 'footer_banner' && c.is_active)
+        );
+        setCreatives(activeFooter);
+        setFallbackSettings(cloudFallback);
+      } catch (err) {
+        console.error('FooterAdBanner cloud sync error:', err);
+      }
+    }
+
+    void syncCloud();
+
     function handleCreativeChange() {
       const updated = getCreativesByPlacementSync('footer_banner');
       setCreatives(updated ? [...updated] : []);
@@ -885,6 +950,7 @@ export function FooterAdBanner() {
     window.addEventListener('ad-creative-changed', handleCreativeChange);
     window.addEventListener('ad-fallback-video-changed', handleFallbackChange);
     return () => {
+      isMounted = false;
       window.removeEventListener('ad-creative-changed', handleCreativeChange);
       window.removeEventListener('ad-fallback-video-changed', handleFallbackChange);
     };
@@ -963,41 +1029,35 @@ export function FooterAdBanner() {
 }
 
 export function InGridTileAd() {
-  const [creatives, setCreatives] = useState<AdCreative[]>(() => {
-    const tile = getCreativesByPlacementSync('tile_ad');
-    if (tile && tile.length > 0) return tile;
-    const inFeed = getCreativesByPlacementSync('in_feed');
-    if (inFeed && inFeed.length > 0) return inFeed;
-    return getCreativesByPlacementSync('top_banner');
-  });
+  const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('tile_ad'));
 
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
 
   useEffect(() => {
+    let isMounted = true;
+
     async function syncCloud() {
-      const allCloud = await listBannerCreatives();
-      const activeTile = allCloud.filter((c) => c.is_active && (c.placement_key === 'tile_ad' || c.placement_key === 'in_feed' || c.placement_key === 'top_banner'));
-      if (activeTile.length > 0) {
+      try {
+        const [allCloud, cloudFallback] = await Promise.all([
+          listBannerCreatives(),
+          listFallbackVideoSettings(),
+        ]);
+        if (!isMounted) return;
+        const activeTile = sortAdCreativesByOrder(
+          allCloud.filter((c) => c.placement_key === 'tile_ad' && c.is_active)
+        );
         setCreatives(activeTile);
+        setFallbackSettings(cloudFallback);
+      } catch (err) {
+        console.error('InGridTileAd cloud sync error:', err);
       }
-      const cloudFallback = await listFallbackVideoSettings();
-      setFallbackSettings(cloudFallback);
     }
-    syncCloud();
+    void syncCloud();
 
     function handleCreativeChange() {
-      const tile = getCreativesByPlacementSync('tile_ad');
-      if (tile && tile.length > 0) {
-        setCreatives(tile);
-      } else {
-        const inFeed = getCreativesByPlacementSync('in_feed');
-        if (inFeed && inFeed.length > 0) {
-          setCreatives(inFeed);
-        } else {
-          setCreatives(getCreativesByPlacementSync('top_banner') || []);
-        }
-      }
+      const updated = getCreativesByPlacementSync('tile_ad');
+      setCreatives(updated ? [...updated] : []);
       setCurrentIndex(0);
     }
 
@@ -1008,6 +1068,7 @@ export function InGridTileAd() {
     window.addEventListener('ad-creative-changed', handleCreativeChange);
     window.addEventListener('ad-fallback-video-changed', handleFallbackChange);
     return () => {
+      isMounted = false;
       window.removeEventListener('ad-creative-changed', handleCreativeChange);
       window.removeEventListener('ad-fallback-video-changed', handleFallbackChange);
     };
