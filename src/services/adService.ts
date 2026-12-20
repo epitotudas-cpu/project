@@ -388,6 +388,9 @@ export async function savePlacements(placements: AdPlacement[]): Promise<void> {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_KEY_PLACEMENTS, JSON.stringify(merged));
     }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ad-placements-changed'));
+    }
   } catch (e) {
     console.error('Hiba az elhelyezések mentésekor:', e);
     throw e;
@@ -403,6 +406,18 @@ export async function listPlacements(): Promise<AdPlacement[]> {
     }
   } catch { /* ignore */ }
   return getPlacements();
+}
+
+export function isPlacementActiveInList(
+  placements: AdPlacement[],
+  placementKey: AdPlacement['placementKey']
+): boolean {
+  const matched = placements.find((p) => p && p.placementKey === placementKey);
+  return matched ? matched.isActive !== false : true;
+}
+
+export function isPlacementActiveSync(placementKey: AdPlacement['placementKey']): boolean {
+  return isPlacementActiveInList(getPlacements(), placementKey);
 }
 
 // Helper: Payments

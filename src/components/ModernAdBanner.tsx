@@ -10,8 +10,50 @@ import {
   listFallbackVideoSettings,
   type FallbackVideoSettings,
 } from '../services/bannerCreativeService';
-import type { AdCreative, TransitionEffect } from '../lib/supabase';
+import type { AdCreative, AdPlacement, TransitionEffect } from '../lib/supabase';
+import {
+  listPlacements,
+  isPlacementActiveInList,
+  isPlacementActiveSync,
+} from '../services/adService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
+
+function usePlacementActive(placementKey: AdPlacement['placementKey']): boolean {
+  const [isActive, setIsActive] = useState<boolean>(() => isPlacementActiveSync(placementKey));
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function syncPlacementState() {
+      try {
+        const cloudPlacements = await listPlacements();
+        if (!isMounted) return;
+        setIsActive(isPlacementActiveInList(cloudPlacements, placementKey));
+      } catch (err) {
+        console.error(`Placement sync error (${placementKey}):`, err);
+      }
+    }
+
+    void syncPlacementState();
+
+    function handlePlacementsChange() {
+      setIsActive(isPlacementActiveSync(placementKey));
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ad-placements-changed', handlePlacementsChange);
+    }
+
+    return () => {
+      isMounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('ad-placements-changed', handlePlacementsChange);
+      }
+    };
+  }, [placementKey]);
+
+  return isActive;
+}
 
 function getValidAdUrl(url?: string | null): string {
   if (!url || url.trim() === '' || url.trim() === '#' || url.includes('#contact') || url.includes('contact')) {
@@ -30,6 +72,7 @@ interface TopBannerProps {
 
 export function TopAdBanner({ slots: _slots }: TopBannerProps) {
   void _slots;
+  const isPlacementActive = usePlacementActive('top_banner');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('top_banner'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -83,7 +126,7 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
 
   // Dynamic Auto-rotation timer - pauses on hover OR keyboard focus
   useEffect(() => {
-    if (creatives.length <= 1 || isHovered || isFocused) return;
+    if (!isPlacementActive || creatives.length <= 1 || isHovered || isFocused) return;
 
     const durationSeconds = activeCreative?.rotation_seconds || 6;
     const timer = setTimeout(() => {
@@ -91,13 +134,17 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
     }, Math.max(2, durationSeconds) * 1000);
 
     return () => clearTimeout(timer);
-  }, [currentIndex, creatives.length, isHovered, isFocused, activeCreative?.rotation_seconds]);
+  }, [isPlacementActive, currentIndex, creatives.length, isHovered, isFocused, activeCreative?.rotation_seconds]);
 
   useEffect(() => {
-    if (activeCreative?.id && activeCreative.is_active) {
+    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+
+  if (!isPlacementActive) {
+    return null;
+  }
 
   if (!activeCreative || !activeCreative.is_active || creatives.length === 0) {
     if (!fallbackSettings.enabled) {
@@ -456,6 +503,7 @@ interface InFeedAdBannerProps {
 }
 
 export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
+  const isPlacementActive = usePlacementActive('in_feed');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('in_feed'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -504,7 +552,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
 
   // Dynamic Auto-rotation timer reading each ad's rotation_seconds
   useEffect(() => {
-    if (creatives.length <= 1) return;
+    if (!isPlacementActive || creatives.length <= 1) return;
 
     const durationSeconds = activeCreative?.rotation_seconds || 6;
     const timer = setTimeout(() => {
@@ -512,13 +560,17 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
     }, Math.max(2, durationSeconds) * 1000);
 
     return () => clearTimeout(timer);
-  }, [currentIndex, creatives.length, activeCreative?.rotation_seconds]);
+  }, [isPlacementActive, currentIndex, creatives.length, activeCreative?.rotation_seconds]);
 
   useEffect(() => {
-    if (activeCreative?.id && activeCreative.is_active) {
+    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+
+  if (!isPlacementActive) {
+    return null;
+  }
 
   const activeSlot = slots?.filter((s) => s.location === 'in_feed' && !s.isPlaceholder)?.[0];
   const inFeedImageUrl = (fallbackSettings as FallbackVideoSettings & { in_feed_image_url?: string }).in_feed_image_url;
@@ -788,6 +840,7 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
 }
 
 export function SidebarAdBanner() {
+  const isPlacementActive = usePlacementActive('sidebar');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('sidebar'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -834,10 +887,14 @@ export function SidebarAdBanner() {
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (activeCreative?.id && activeCreative.is_active) {
+    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+
+  if (!isPlacementActive) {
+    return null;
+  }
 
   if (!activeCreative || !activeCreative.is_active) {
     if (!fallbackSettings.enabled) return null;
@@ -913,6 +970,7 @@ export function SidebarAdBanner() {
 }
 
 export function FooterAdBanner() {
+  const isPlacementActive = usePlacementActive('footer_banner');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('footer_banner'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -959,10 +1017,14 @@ export function FooterAdBanner() {
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (activeCreative?.id && activeCreative.is_active) {
+    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+
+  if (!isPlacementActive) {
+    return null;
+  }
 
   if (!activeCreative || !activeCreative.is_active) {
     if (!fallbackSettings.enabled) return null;
@@ -1029,6 +1091,7 @@ export function FooterAdBanner() {
 }
 
 export function InGridTileAd() {
+  const isPlacementActive = usePlacementActive('tile_ad');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('tile_ad'));
 
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
@@ -1077,10 +1140,14 @@ export function InGridTileAd() {
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (activeCreative?.id && activeCreative.is_active) {
+    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+
+  if (!isPlacementActive) {
+    return null;
+  }
 
   if (!activeCreative || !activeCreative.is_active) {
     if (!fallbackSettings.enabled) return null;
