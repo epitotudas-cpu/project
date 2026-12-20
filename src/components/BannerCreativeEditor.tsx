@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import {
   getStoredCreatives,
+  listBannerCreatives,
   saveBannerCreative,
   saveStoredCreatives,
   resetCreativeToDefaults,
@@ -217,11 +218,15 @@ export function BannerCreativeEditor() {
 
   useEffect(() => {
     refreshCreativesList();
-    async function loadFallback() {
-      const cloud = await listFallbackVideoSettings();
-      setFallbackSettings(cloud);
+    async function loadInitialData() {
+      const [cloudCreatives, cloudFallback] = await Promise.all([
+        listBannerCreatives(),
+        listFallbackVideoSettings(),
+      ]);
+      setStoredCreatives([...cloudCreatives]);
+      setFallbackSettings(cloudFallback);
     }
-    loadFallback();
+    loadInitialData();
   }, []);
 
   async function handleToggleFallbackEnabled() {
@@ -492,7 +497,8 @@ export function BannerCreativeEditor() {
         updated_at: new Date().toISOString(),
       };
 
-      await saveBannerCreative(toSave);
+      const saved = await saveBannerCreative(toSave);
+      setActiveCreative({ ...saved });
       refreshCreativesList();
 
       const successMsg = isDraft

@@ -1,4 +1,4 @@
-import type { AdCreative } from '../lib/supabase';
+import { supabase, type AdCreative } from '../lib/supabase';
 import { readAppConfig, writeAppConfig } from './appConfigService';
 
 const CREATIVES_STORAGE_KEY = 'epitotudas_ad_creatives_v1';
@@ -116,10 +116,85 @@ export async function listBannerCreatives(): Promise<AdCreative[]> {
   return list;
 }
 
-export async function createBannerCreative(payload: Partial<AdCreative>): Promise<AdCreative> {
-  const creatives = getStoredCreatives();
-  const newCreative: AdCreative = {
-    id: `creative-${Date.now()}`,
+async function readCloudCreativesStrict(): Promise<AdCreative[] | null> {
+  let primaryErrorMessage: string | null = null;
+
+  try {
+    const { data, error } = await supabase
+      .from('app_configs')
+      .select('value')
+      .eq('key', '__SYSTEM_CONFIG_AD_CREATIVES__')
+      .maybeSingle();
+
+    if (error) {
+      primaryErrorMessage = error.message;
+    } else if (data?.value !== undefined && data?.value !== null) {
+      if (!Array.isArray(data.value)) {
+        throw new Error('Érvénytelen felhőbeli kreatív konfiguráció.');
+      }
+      return (data.value as AdCreative[]).filter(
+        (c) => c.id !== 'creative-top-banner-leier' && !c.partner_name?.includes('Leier')
+      );
+    }
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message === 'Érvénytelen felhőbeli kreatív konfiguráció.') {
+      throw err;
+    }
+    primaryErrorMessage = err instanceof Error ? err.message : 'Ismeretlen felhőolvasási hiba.';
+  }
+
+  let legacyData: { description?: string | null } | null = null;
+  let legacyErrorMessage: string | null = null;
+
+  try {
+    const { data, error } = await supabase
+      .from('categories')
+      .select('description')
+      .eq('id', SUPABASE_SYSTEM_ID)
+      .maybeSingle();
+
+    if (error) {
+      legacyErrorMessage = error.message;
+    } else {
+      legacyData = data;
+    }
+  } catch (err: unknown) {
+    legacyErrorMessage = err instanceof Error ? err.message : 'Ismeretlen örökölt olvasási hiba.';
+  }
+
+  if (legacyErrorMessage) {
+    throw new Error(
+      `Felhőolvasási hiba a kreatívok betöltésekor: ${primaryErrorMessage || legacyErrorMessage}`
+    );
+  }
+
+  if (legacyData?.description) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(legacyData.description);
+    } catch {
+      throw new Error('Érvénytelen örökölt felhőbeli kreatív JSON.');
+    }
+    if (!Array.isArray(parsed)) {
+      throw new Error('Érvénytelen örökölt felhőbeli kreatív konfiguráció.');
+    }
+    return (parsed as AdCreative[]).filter(
+      (c) => c.id !== 'creative-top-banner-leier' && !c.partner_name?.includes('Leier')
+    );
+  }
+
+  if (primaryErrorMessage) {
+    throw new Error(`Felhőolvasási hiba a kreatívok betöltésekor: ${primaryErrorMessage}`);
+  }
+
+  return null;
+}
+
+function buildNewCreative(payload: Partial<AdCreative>, sortOrderFallback: number): AdCreative {
+  const customId = typeof payload.id === 'string' ? payload.id.trim() : '';
+  return {
+    ...payload,
+    id: customId || `creative-${Date.now()}`,
     placement_key: payload.placement_key || 'top_banner',
     partner_name: payload.partner_name || 'Új Partner',
     badge_text: payload.badge_text || 'Ajánlat',
@@ -127,8 +202,8 @@ export async function createBannerCreative(payload: Partial<AdCreative>): Promis
     description: payload.description || '',
     cta_text: payload.cta_text || 'Megtekintem',
     cta_url: payload.cta_url || '#',
-    image_url: payload.image_url || null,
-    mobile_image_url: payload.mobile_image_url || null,
+    image_url: payload.image_url ?? null,
+    mobile_image_url: payload.mobile_image_url ?? null,
     background_style: payload.background_style || 'light_neutral',
     overlay_style: payload.overlay_style || 'none',
     button_style: payload.button_style || 'petrol_teal',
@@ -137,12 +212,17 @@ export async function createBannerCreative(payload: Partial<AdCreative>): Promis
     transition_effect: payload.transition_effect || 'fade',
     rotation_seconds: payload.rotation_seconds || 5,
     is_active: payload.is_active !== undefined ? payload.is_active : true,
-    starts_at: payload.starts_at || new Date().toISOString(),
-    ends_at: payload.ends_at || null,
-    sort_order: payload.sort_order || creatives.length + 1,
-    created_by: 'Admin',
+    starts_at: payload.starts_at !== undefined ? payload.starts_at : new Date().toISOString(),
+    ends_at: payload.ends_at !== undefined ? payload.ends_at : null,
+    sort_order: payload.sort_order || sortOrderFallback,
+    created_by: payload.created_by || 'Admin',
     updated_at: new Date().toISOString(),
   };
+}
+
+export async function createBannerCreative(payload: Partial<AdCreative>): Promise<AdCreative> {
+  const creatives = getStoredCreatives();
+  const newCreative = buildNewCreative(payload, creatives.length + 1);
 
   creatives.push(newCreative);
   await saveStoredCreatives(creatives);
@@ -167,10 +247,27 @@ export async function updateBannerCreative(id: string, updates: Partial<AdCreati
 }
 
 export async function saveBannerCreative(creative: Partial<AdCreative>): Promise<AdCreative> {
+  const cloudCreatives = await readCloudCreativesStrict();
+  const baseList = cloudCreatives !== null ? [...cloudCreatives] : getStoredCreatives();
+
   if (creative.id) {
-    return updateBannerCreative(creative.id, creative);
+    const existingIndex = baseList.findIndex((c) => c.id === creative.id);
+    if (existingIndex !== -1) {
+      const updatedCreative: AdCreative = {
+        ...baseList[existingIndex],
+        ...creative,
+        updated_at: new Date().toISOString(),
+      };
+      baseList[existingIndex] = updatedCreative;
+      await saveStoredCreatives(baseList);
+      return updatedCreative;
+    }
   }
-  return createBannerCreative(creative);
+
+  const newCreative = buildNewCreative(creative, baseList.length + 1);
+  baseList.push(newCreative);
+  await saveStoredCreatives(baseList);
+  return newCreative;
 }
 
 export async function resetCreativeToDefaults(placementKey?: string): Promise<AdCreative> {
