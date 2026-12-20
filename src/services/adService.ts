@@ -1,10 +1,11 @@
 import { readAppConfig, writeAppConfig } from './appConfigService';
-import type {
-  ExtendedAdCampaign,
-  Advertiser,
-  AdPlacement,
-  AdPayment,
-  AdNotification,
+import {
+  supabase,
+  type ExtendedAdCampaign,
+  type Advertiser,
+  type AdPlacement,
+  type AdPayment,
+  type AdNotification,
 } from '../lib/supabase';
 import { getStoredCreatives } from './bannerCreativeService';
 
@@ -67,7 +68,7 @@ export const DEFAULT_PLACEMENTS: AdPlacement[] = [
     id: 'place-top-banner',
     placementKey: 'top_banner',
     name: 'Főoldali Fejléc (Top Banner)',
-    description: 'Exkluzív kiemelt sáv a főoldal és a portál tetején.',
+    description: 'Exkluzív kiemelt sáv a főoldal, a kategóriák és a cikkek tetején.',
     desktopDimensions: '1200 × 300 px',
     mobileDimensions: '400 × 250 px',
     maxFileSizeKb: 5000,
@@ -77,40 +78,27 @@ export const DEFAULT_PLACEMENTS: AdPlacement[] = [
     updatedAt: new Date().toISOString(),
   },
   {
-    id: 'place-home-in-feed',
-    placementKey: 'home_in_feed',
-    name: 'Főoldali Köztes Banner (In-Feed)',
-    description: 'A főoldali cikkek és kategóriák közötti kiemelt szponzorált kártya.',
+    id: 'place-tile-ad',
+    placementKey: 'tile_ad',
+    name: 'Hírek Csempe (In-Grid Tile)',
+    description: 'A kategóriaoldali cikk-rácsban megjelenő szponzorált csempekártya.',
+    desktopDimensions: '600 × 338 px',
+    mobileDimensions: '400 × 225 px',
+    maxFileSizeKb: 2500,
+    allowedFormats: ['PNG', 'WebP', 'SVG', 'GIF'],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'place-in-feed',
+    placementKey: 'in_feed',
+    name: 'Cikkek Közötti Banner (In-Feed)',
+    description: 'A főoldali, kategória- és cikkoldali tartalmak közötti kiemelt szponzorált sáv.',
     desktopDimensions: '970 × 250 px',
     mobileDimensions: '360 × 200 px',
     maxFileSizeKb: 3000,
-    allowedFormats: ['PNG', 'WebP', 'SVG'],
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'place-article-top',
-    placementKey: 'article_top',
-    name: 'Cikkoldali Felső Banner',
-    description: 'A cikkek fejléce alatti kiemelt reklámhely.',
-    desktopDimensions: '800 × 200 px',
-    mobileDimensions: '360 × 180 px',
-    maxFileSizeKb: 3000,
-    allowedFormats: ['PNG', 'WebP', 'SVG'],
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'place-article-in-feed',
-    placementKey: 'article_in_feed',
-    name: 'Cikkoldali Köztes Banner',
-    description: 'Szakmai cikkek bekezdései közé beágyazott ajánlat.',
-    desktopDimensions: '728 × 180 px',
-    mobileDimensions: '320 × 160 px',
-    maxFileSizeKb: 2000,
-    allowedFormats: ['PNG', 'WebP', 'SVG'],
+    allowedFormats: ['PNG', 'WebP', 'SVG', 'GIF', 'MP4'],
     isActive: true,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -118,7 +106,7 @@ export const DEFAULT_PLACEMENTS: AdPlacement[] = [
   {
     id: 'place-sidebar',
     placementKey: 'sidebar',
-    name: 'Oldalsáv Banner (Sidebar)',
+    name: 'Oldalsáv Partnerkártya (Sidebar)',
     description: 'Cikkek, kategóriák és tudásbázis oldalsávjában megjelenő kártya.',
     desktopDimensions: '336 × 280 px',
     mobileDimensions: '300 × 250 px',
@@ -129,27 +117,14 @@ export const DEFAULT_PLACEMENTS: AdPlacement[] = [
     updatedAt: new Date().toISOString(),
   },
   {
-    id: 'place-category-banner',
-    placementKey: 'category_banner',
-    name: 'Kategóriaoldali Banner',
-    description: 'Szakmai kategóriák (pl. Szerkezetépítés, Burkolás) fejléc bannerje.',
-    desktopDimensions: '1140 × 200 px',
-    mobileDimensions: '380 × 180 px',
-    maxFileSizeKb: 4000,
-    allowedFormats: ['PNG', 'WebP', 'SVG'],
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'place-mobile-sticky',
-    placementKey: 'mobile_sticky',
-    name: 'Mobil Alsó Tapadó Banner',
-    description: 'Mobilon a képernyő alján megjelenő rögzített banner.',
-    desktopDimensions: 'N/A (Csak mobil)',
-    mobileDimensions: '320 × 50 px',
-    maxFileSizeKb: 1000,
-    allowedFormats: ['PNG', 'WebP', 'SVG'],
+    id: 'place-footer-banner',
+    placementKey: 'footer_banner',
+    name: 'Lábléc Reklámsáv (Footer Banner)',
+    description: 'Az oldal alsó lábléce felett megjelenő kiemelt partneri sáv.',
+    desktopDimensions: '1200 × 120 px',
+    mobileDimensions: '360 × 120 px',
+    maxFileSizeKb: 2500,
+    allowedFormats: ['PNG', 'WebP', 'SVG', 'GIF'],
     isActive: true,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -287,26 +262,131 @@ export async function listAdvertisers(): Promise<Advertiser[]> {
 
 
 // Helper: Placements
+export function normalizePlacements(rawPlacements?: AdPlacement[] | null): AdPlacement[] {
+  const safeInput = Array.isArray(rawPlacements) ? rawPlacements : [];
+
+  return DEFAULT_PLACEMENTS.map((base) => {
+    const exactMatch = safeInput.find((p) => p && p.placementKey === base.placementKey);
+    const legacyMatch =
+      !exactMatch && base.placementKey === 'in_feed'
+        ? safeInput.find((p) => p && p.placementKey === 'home_in_feed')
+        : undefined;
+
+    if (exactMatch) {
+      return {
+        ...base,
+        id: typeof exactMatch.id === 'string' && exactMatch.id ? exactMatch.id : base.id,
+        name: typeof exactMatch.name === 'string' && exactMatch.name.trim() ? exactMatch.name : base.name,
+        description:
+          typeof exactMatch.description === 'string' ? exactMatch.description : base.description,
+        desktopDimensions:
+          typeof exactMatch.desktopDimensions === 'string' && exactMatch.desktopDimensions
+            ? exactMatch.desktopDimensions
+            : base.desktopDimensions,
+        mobileDimensions:
+          typeof exactMatch.mobileDimensions === 'string' && exactMatch.mobileDimensions
+            ? exactMatch.mobileDimensions
+            : base.mobileDimensions,
+        maxFileSizeKb:
+          typeof exactMatch.maxFileSizeKb === 'number' &&
+          Number.isFinite(exactMatch.maxFileSizeKb) &&
+          exactMatch.maxFileSizeKb > 0
+            ? exactMatch.maxFileSizeKb
+            : base.maxFileSizeKb,
+        allowedFormats:
+          Array.isArray(exactMatch.allowedFormats) &&
+          exactMatch.allowedFormats.every((fmt) => typeof fmt === 'string')
+            ? [...exactMatch.allowedFormats]
+            : [...base.allowedFormats],
+        isActive: typeof exactMatch.isActive === 'boolean' ? exactMatch.isActive : base.isActive,
+        createdAt:
+          typeof exactMatch.createdAt === 'string' && exactMatch.createdAt
+            ? exactMatch.createdAt
+            : base.createdAt,
+        updatedAt:
+          typeof exactMatch.updatedAt === 'string' && exactMatch.updatedAt
+            ? exactMatch.updatedAt
+            : base.updatedAt,
+      };
+    }
+
+    if (legacyMatch) {
+      return {
+        ...base,
+        allowedFormats: [...base.allowedFormats],
+        isActive: typeof legacyMatch.isActive === 'boolean' ? legacyMatch.isActive : base.isActive,
+        createdAt:
+          typeof legacyMatch.createdAt === 'string' && legacyMatch.createdAt
+            ? legacyMatch.createdAt
+            : base.createdAt,
+        updatedAt:
+          typeof legacyMatch.updatedAt === 'string' && legacyMatch.updatedAt
+            ? legacyMatch.updatedAt
+            : base.updatedAt,
+      };
+    }
+
+    return {
+      ...base,
+      allowedFormats: [...base.allowedFormats],
+    };
+  });
+}
+
 export function getPlacements(): AdPlacement[] {
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(STORAGE_KEY_PLACEMENTS);
       if (raw !== null) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) {
+          return normalizePlacements(parsed);
+        }
       }
     }
   } catch (e) {
     console.error('Hiba az elhelyezések olvasásakor:', e);
   }
-  return DEFAULT_PLACEMENTS;
+  return normalizePlacements(DEFAULT_PLACEMENTS);
 }
 
 export async function savePlacements(placements: AdPlacement[]): Promise<void> {
   try {
-    await writeAppConfig('__SYSTEM_CONFIG_AD_PLACEMENTS__', placements);
+    const { data: cloudRow, error: readError } = await supabase
+      .from('app_configs')
+      .select('value')
+      .eq('key', '__SYSTEM_CONFIG_AD_PLACEMENTS__')
+      .maybeSingle();
+
+    if (readError) {
+      throw new Error(readError.message || 'A felhőbeli reklámhelyek beolvasása sikertelen.');
+    }
+
+    const cloud = cloudRow?.value;
+    if (cloud !== undefined && cloud !== null && !Array.isArray(cloud)) {
+      throw new Error('Érvénytelen felhőbeli reklámhely-konfiguráció.');
+    }
+
+    const mergedByKey = new Map<string, AdPlacement>();
+
+    for (const item of placements) {
+      if (item && item.placementKey && !mergedByKey.has(item.placementKey)) {
+        mergedByKey.set(item.placementKey, item);
+      }
+    }
+
+    if (Array.isArray(cloud)) {
+      for (const existing of cloud) {
+        if (existing && existing.placementKey && !mergedByKey.has(existing.placementKey)) {
+          mergedByKey.set(existing.placementKey, existing);
+        }
+      }
+    }
+
+    const merged = Array.from(mergedByKey.values());
+    await writeAppConfig('__SYSTEM_CONFIG_AD_PLACEMENTS__', merged);
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY_PLACEMENTS, JSON.stringify(placements));
+      localStorage.setItem(STORAGE_KEY_PLACEMENTS, JSON.stringify(merged));
     }
   } catch (e) {
     console.error('Hiba az elhelyezések mentésekor:', e);
@@ -319,7 +399,7 @@ export async function listPlacements(): Promise<AdPlacement[]> {
     const cloud = await readAppConfig<AdPlacement[]>('__SYSTEM_CONFIG_AD_PLACEMENTS__');
     if (Array.isArray(cloud)) {
       try { localStorage.setItem(STORAGE_KEY_PLACEMENTS, JSON.stringify(cloud)); } catch { /* ignore */ }
-      return cloud;
+      return normalizePlacements(cloud);
     }
   } catch { /* ignore */ }
   return getPlacements();

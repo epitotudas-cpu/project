@@ -1275,7 +1275,17 @@ export interface Advertiser {
 
 export interface AdPlacement {
   id: string;
-  placementKey: 'top_banner' | 'home_in_feed' | 'article_top' | 'article_in_feed' | 'sidebar' | 'category_banner' | 'mobile_sticky';
+  placementKey:
+    | 'top_banner'
+    | 'tile_ad'
+    | 'in_feed'
+    | 'sidebar'
+    | 'footer_banner'
+    | 'home_in_feed'
+    | 'article_top'
+    | 'article_in_feed'
+    | 'category_banner'
+    | 'mobile_sticky';
   name: string;
   description: string;
   desktopDimensions: string;
