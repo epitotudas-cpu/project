@@ -1,0 +1,40 @@
+-- WP1-B.3: Allow public (anon + authenticated) read access to __SYSTEM_CONFIG_AD_PLACEMENTS__
+-- Preserves all 21 existing public keys from 20261126_005_secure_app_configs_editor_and_roles_rls.sql
+-- and adds only __SYSTEM_CONFIG_AD_PLACEMENTS__ (22 keys total).
+
+BEGIN;
+
+DROP POLICY IF EXISTS "Public read app_configs" ON public.app_configs;
+
+CREATE POLICY "Public read app_configs"
+ON public.app_configs
+FOR SELECT
+TO anon, authenticated
+USING (
+  key IN (
+    '__SYSTEM_CONFIG_NAV_STRUCTURE__',
+    '__SYSTEM_CONFIG_SITE_SETTINGS__',
+    '__SYSTEM_CONFIG_HERO_STATE__',
+    '__SYSTEM_CONFIG_ABOUT_SETTINGS__',
+    '__SYSTEM_CONFIG_LEGAL_DOCS__',
+    '__SYSTEM_CONFIG_IMPRESSUM__',
+    '__SYSTEM_CONFIG_CALCULATOR_PRICES__',
+    '__SYSTEM_CONFIG_TRADES__',
+    '__SYSTEM_CONFIG_BOOKS__',
+    '__SYSTEM_CONFIG_BOOK_CATEGORIES__',
+    '__SYSTEM_CONFIG_MATERIAL_CATEGORIES__',
+    '__SYSTEM_CONFIG_SOFTWARE_CATALOG__',
+    '__SYSTEM_CONFIG_GLOSSARY_CATEGORY_SETTINGS__',
+    '__SYSTEM_CONFIG_AD_FALLBACK_VIDEO__',
+    '__SYSTEM_CONFIG_AD_TILE_SETTINGS__',
+    '__SYSTEM_CONFIG_AD_CREATIVES__',
+    '__SYSTEM_CONFIG_AD_PLACEMENTS__',
+    '__SYSTEM_CONFIG_KNOWLEDGE_HUB_ITEMS__',
+    '__SYSTEM_CONFIG_COURSES__',
+    '__SYSTEM_CONFIG_ARTICLE_ORDER__',
+    '__SYSTEM_CONFIG_ARTICLE_SETTINGS__',
+    '__SYSTEM_CONFIG_ARTICLE_REDIRECTS__'
+  )
+);
+
+COMMIT;
