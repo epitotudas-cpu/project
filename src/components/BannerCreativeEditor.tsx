@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   Sparkles,
@@ -23,6 +23,8 @@ import {
   Layers,
   Film,
   AlertTriangle,
+  Upload,
+  Loader2,
 } from 'lucide-react';
 import {
   getStoredCreatives,
@@ -36,14 +38,149 @@ import {
 } from '../services/bannerCreativeService';
 import ConfirmDialog from './ConfirmDialog';
 import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
-import type {
-  AdCreative,
-  BackgroundStyle,
-  ButtonStyle,
-  TextAlign,
-  AnimationType,
-  TransitionEffect,
+import {
+  supabase,
+  type AdCreative,
+  type BackgroundStyle,
+  type ButtonStyle,
+  type TextAlign,
+  type AnimationType,
+  type TransitionEffect,
 } from '../lib/supabase';
+
+const MAX_AD_IMAGE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_AD_VIDEO_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
+const DEFAULT_SUPABASE_URL = 'https://olmavxcmkvvcebgqxohe.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY =
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im9sbWF2eGNta3Z2Y2ViZ3F4b2hlIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODAyNjAzNzksImV4cCI6MjA5NTgzNjM3OX0.uwz9kRkODHafloihBfDauFTAGk4dTb2X9TJrnF_vwHw';
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+]);
+const ALLOWED_IMAGE_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+const ALLOWED_VIDEO_MIME_TYPES = new Set(['video/mp4', 'video/webm']);
+const ALLOWED_VIDEO_EXTENSIONS = new Set(['mp4', 'webm']);
+
+export type AdMediaFieldKey = 'image_url' | 'mobile_image_url' | 'video_url' | 'mobile_video_url';
+export type AdMediaTargetKind = 'image' | 'video';
+
+export function getAdMediaEdgeConfig(): { url: string; anonKey: string } {
+  const rawUrl = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_URL : undefined;
+  const rawKey =
+    typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_ANON_KEY : undefined;
+  const baseUrl =
+    rawUrl && typeof rawUrl === 'string' && rawUrl.trim()
+      ? rawUrl.trim().replace(/\/+$/, '')
+      : DEFAULT_SUPABASE_URL;
+  const anonKey =
+    rawKey && typeof rawKey === 'string' && rawKey.trim()
+      ? rawKey.trim()
+      : DEFAULT_SUPABASE_ANON_KEY;
+  return { url: `${baseUrl}/functions/v1/ad-media`, anonKey };
+}
+
+export function validateAdMediaFile(
+  file: File,
+  targetKind: AdMediaTargetKind,
+  creativeMediaType: AdCreative['media_type'] = 'image'
+): string | null {
+  if (!file || file.size <= 0) {
+    return 'Üres fájl nem tölthető fel.';
+  }
+
+  const lowerName = (file.name || '').toLowerCase();
+  const ext = lowerName.includes('.') ? lowerName.split('.').pop() || '' : '';
+  const mime = (file.type || '').toLowerCase().trim();
+
+  if (mime === 'image/svg+xml' || ext === 'svg') {
+    return 'Az SVG formátum nem engedélyezett. Csak JPEG, PNG, WebP, GIF, MP4 vagy WebM tölthető fel.';
+  }
+
+  if (targetKind === 'video') {
+    const mimeOk = !mime || mime === 'application/octet-stream' || ALLOWED_VIDEO_MIME_TYPES.has(mime);
+    const extOk = !ext || ALLOWED_VIDEO_EXTENSIONS.has(ext);
+    if (!mimeOk || !extOk || (!mime && !ext)) {
+      return 'Videó mezőhöz csak MP4 vagy WebM fájl tölthető fel.';
+    }
+    if (file.size > MAX_AD_VIDEO_SIZE_BYTES) {
+      return 'A videófájl mérete legfeljebb 20 MB lehet.';
+    }
+    return null;
+  }
+
+  if (creativeMediaType === 'gif') {
+    const mimeOk = !mime || mime === 'application/octet-stream' || mime === 'image/gif';
+    const extOk = !ext || ext === 'gif';
+    if (!mimeOk || !extOk || (!mime && !ext)) {
+      return 'GIF média típushoz csak .gif fájl tölthető fel.';
+    }
+  } else {
+    const mimeOk =
+      !mime || mime === 'application/octet-stream' || ALLOWED_IMAGE_MIME_TYPES.has(mime);
+    const extOk = !ext || ALLOWED_IMAGE_EXTENSIONS.has(ext);
+    if (!mimeOk || !extOk || (!mime && !ext)) {
+      return 'Kép mezőhöz csak JPEG, PNG, WebP vagy GIF fájl tölthető fel.';
+    }
+  }
+
+  if (file.size > MAX_AD_IMAGE_SIZE_BYTES) {
+    return 'A kép vagy GIF mérete legfeljebb 5 MB lehet.';
+  }
+
+  return null;
+}
+
+export async function uploadAdMediaFile(
+  file: File,
+  placementKey: AdCreative['placement_key']
+): Promise<{ url: string; key: string; mime: string; size: number }> {
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const accessToken = sessionData?.session?.access_token;
+  if (sessionError || !accessToken) {
+    throw new Error('A fájlfeltöltéshez érvényes adminisztrátori bejelentkezés szükséges.');
+  }
+
+  const { url, anonKey } = getAdMediaEdgeConfig();
+  const form = new FormData();
+  form.append('placementKey', placementKey);
+  form.append('file', file);
+
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: anonKey,
+    },
+    body: form,
+  });
+
+  const body = await resp.json().catch(() => ({} as Record<string, unknown>));
+
+  if (!resp.ok || body.success !== true || typeof body.url !== 'string' || !body.url.trim()) {
+    if (resp.status === 401) {
+      throw new Error('A munkamenet lejárt vagy érvénytelen. Jelentkezz be újra.');
+    }
+    if (resp.status === 403) {
+      throw new Error('Nincs adminisztrátori jogosultság a reklámmédia feltöltéséhez.');
+    }
+    const serverMessage =
+      typeof body.error === 'string' && body.error.trim()
+        ? body.error
+        : `Szerveroldali feltöltési hiba (HTTP ${resp.status}).`;
+    throw new Error(serverMessage);
+  }
+
+  return {
+    url: body.url,
+    key: typeof body.key === 'string' ? body.key : '',
+    mime: typeof body.mime === 'string' ? body.mime : file.type || '',
+    size: typeof body.size === 'number' ? body.size : file.size,
+  };
+}
 
 export function BannerCreativeEditor() {
   const [storedCreatives, setStoredCreatives] = useState<AdCreative[]>([]);
@@ -63,6 +200,13 @@ export function BannerCreativeEditor() {
   const [simulateReducedMotion, setSimulateReducedMotion] = useState(false);
   const [saveSuccessMessage, setSaveSuccessMessage] = useState<string | null>(null);
   const [saveStatus, setSaveStatus] = useState<{ type: 'success' | 'error' | 'loading'; message: string } | null>(null);
+  const [uploadStates, setUploadStates] = useState<
+    Partial<Record<AdMediaFieldKey, { status: 'idle' | 'uploading' | 'success' | 'error'; message?: string }>>
+  >({});
+  const uploadingFieldsRef = useRef<Partial<Record<AdMediaFieldKey, number>>>({});
+  const uploadLockSeqRef = useRef(0);
+  const activeCreativeIdRef = useRef<string | null>(null);
+  activeCreativeIdRef.current = activeCreative?.id ?? null;
 
   const siteSettings = useSiteSettings();
   const cardBg = siteSettings.adminCardBgColor || '#111111';
@@ -113,10 +257,13 @@ export function BannerCreativeEditor() {
 
   // Open editor for a specific creative
   function handleEditCreative(creative: AdCreative) {
+    activeCreativeIdRef.current = creative.id;
     setActiveCreative({ ...creative });
     setEditorView('editing');
     setSaveSuccessMessage(null);
     setSaveStatus(null);
+    setUploadStates({});
+    uploadingFieldsRef.current = {};
   }
 
   // Create a brand new creative for a placement
@@ -146,10 +293,13 @@ export function BannerCreativeEditor() {
       updated_at: new Date().toISOString(),
     };
 
+    activeCreativeIdRef.current = newCreative.id;
     setActiveCreative(newCreative);
     setEditorView('editing');
     setSaveSuccessMessage(null);
     setSaveStatus(null);
+    setUploadStates({});
+    uploadingFieldsRef.current = {};
   }
 
   // Toggle active status directly from selector card
@@ -176,9 +326,141 @@ export function BannerCreativeEditor() {
   // Return from editor to selector dashboard
   function handleBackToSelector() {
     refreshCreativesList();
+    activeCreativeIdRef.current = null;
     setEditorView('selector');
     setActiveCreative(null);
     setSaveStatus(null);
+    setUploadStates({});
+    uploadingFieldsRef.current = {};
+  }
+
+  async function handleMediaFileSelect(
+    fieldKey: AdMediaFieldKey,
+    targetKind: AdMediaTargetKind,
+    file: File | null
+  ) {
+    if (!file || !activeCreative) return;
+    if (uploadingFieldsRef.current[fieldKey] !== undefined) return;
+
+    const targetCreativeId = activeCreative.id;
+    const targetPlacementKey = activeCreative.placement_key;
+
+    const validationError = validateAdMediaFile(file, targetKind, activeCreative.media_type);
+    if (validationError) {
+      if (activeCreativeIdRef.current === targetCreativeId) {
+        setUploadStates((prev) => ({
+          ...prev,
+          [fieldKey]: { status: 'error', message: validationError },
+        }));
+      }
+      return;
+    }
+
+    uploadLockSeqRef.current += 1;
+    const uploadLockToken = uploadLockSeqRef.current;
+    uploadingFieldsRef.current[fieldKey] = uploadLockToken;
+    setUploadStates((prev) => ({
+      ...prev,
+      [fieldKey]: { status: 'uploading', message: 'Feltöltés folyamatban...' },
+    }));
+
+    try {
+      const result = await uploadAdMediaFile(file, targetPlacementKey);
+      if (activeCreativeIdRef.current !== targetCreativeId) {
+        return;
+      }
+      setActiveCreative((prev) =>
+        prev && prev.id === targetCreativeId ? { ...prev, [fieldKey]: result.url } : prev
+      );
+      setSaveStatus(null);
+      setUploadStates((prev) =>
+        activeCreativeIdRef.current === targetCreativeId
+          ? {
+              ...prev,
+              [fieldKey]: {
+                status: 'success',
+                message: 'Feltöltve az R2 tárhelyre. A véglegesítéshez kattints a Mentés gombra.',
+              },
+            }
+          : prev
+      );
+    } catch (err: unknown) {
+      if (activeCreativeIdRef.current !== targetCreativeId) {
+        return;
+      }
+      setUploadStates((prev) =>
+        activeCreativeIdRef.current === targetCreativeId
+          ? {
+              ...prev,
+              [fieldKey]: {
+                status: 'error',
+                message: err instanceof Error ? err.message : 'Sikertelen feltöltés.',
+              },
+            }
+          : prev
+      );
+    } finally {
+      if (uploadingFieldsRef.current[fieldKey] === uploadLockToken) {
+        delete uploadingFieldsRef.current[fieldKey];
+      }
+    }
+  }
+
+  function renderMediaUploadControls(
+    fieldKey: AdMediaFieldKey,
+    targetKind: AdMediaTargetKind,
+    accept: string
+  ) {
+    const state = uploadStates[fieldKey];
+    const isUploading = state?.status === 'uploading';
+    const limitHint = targetKind === 'video' ? 'MP4, WebM · max. 20 MB' : 'JPEG, PNG, WebP, GIF · max. 5 MB';
+
+    return (
+      <div className="mt-2 space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors ${
+              isUploading
+                ? 'bg-[#222] border-[#333] text-gray-400 cursor-not-allowed'
+                : 'bg-[#1F1F1F] hover:bg-[#2A2A2A] border-[#333] text-gray-200 cursor-pointer'
+            }`}
+          >
+            {isUploading ? (
+              <Loader2 size={12} className="animate-spin text-accent" />
+            ) : (
+              <Upload size={12} className="text-accent" />
+            )}
+            <span>{isUploading ? 'Feltöltés...' : 'Fájl feltöltése (R2)'}</span>
+            <input
+              type="file"
+              accept={accept}
+              disabled={isUploading}
+              className="sr-only"
+              onChange={(e) => {
+                const selectedFile = e.target.files?.[0] ?? null;
+                e.target.value = '';
+                void handleMediaFileSelect(fieldKey, targetKind, selectedFile);
+              }}
+            />
+          </label>
+          <span className="text-[10px] text-gray-500">{limitHint}</span>
+        </div>
+
+        {state && state.status !== 'idle' && state.message && (
+          <p
+            className={`text-[11px] leading-snug ${
+              state.status === 'error'
+                ? 'text-rose-400'
+                : state.status === 'success'
+                ? 'text-emerald-400'
+                : 'text-amber-300'
+            }`}
+          >
+            {state.message}
+          </p>
+        )}
+      </div>
+    );
   }
 
   // Editor form input change handler
@@ -920,6 +1202,7 @@ export function BannerCreativeEditor() {
                         placeholder="https://domain.hu/banner-video.mp4"
                         className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                       />
+                      {renderMediaUploadControls('video_url', 'video', 'video/mp4,video/webm,.mp4,.webm')}
                     </div>
 
                     <div>
@@ -933,6 +1216,7 @@ export function BannerCreativeEditor() {
                         placeholder="https://domain.hu/mobile-video.mp4"
                         className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                       />
+                      {renderMediaUploadControls('mobile_video_url', 'video', 'video/mp4,video/webm,.mp4,.webm')}
                     </div>
                   </div>
 
@@ -948,6 +1232,7 @@ export function BannerCreativeEditor() {
                         placeholder="https://images.unsplash..."
                         className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                       />
+                      {renderMediaUploadControls('image_url', 'image', 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif')}
                     </div>
 
                     <div>
@@ -961,6 +1246,7 @@ export function BannerCreativeEditor() {
                         placeholder="https://images.unsplash..."
                         className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                       />
+                      {renderMediaUploadControls('mobile_image_url', 'image', 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif')}
                     </div>
                   </div>
                 </>
@@ -977,6 +1263,13 @@ export function BannerCreativeEditor() {
                       placeholder="https://images.unsplash... vagy .gif link"
                       className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                     />
+                    {renderMediaUploadControls(
+                      'image_url',
+                      'image',
+                      activeCreative.media_type === 'gif'
+                        ? 'image/gif,.gif'
+                        : 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif'
+                    )}
                   </div>
 
                   <div>
@@ -990,6 +1283,13 @@ export function BannerCreativeEditor() {
                       placeholder="https://images.unsplash... vagy .gif link"
                       className="w-full bg-[#1A1A1A] border border-[#2A2A2A] rounded-xl px-3 py-2 text-white font-mono text-[11px] focus:outline-none focus:border-accent"
                     />
+                    {renderMediaUploadControls(
+                      'mobile_image_url',
+                      'image',
+                      activeCreative.media_type === 'gif'
+                        ? 'image/gif,.gif'
+                        : 'image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif'
+                    )}
                   </div>
                 </div>
               )}
