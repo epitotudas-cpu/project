@@ -1,15 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X, Save, AlertCircle, Calculator, Sparkles, Plus, Trash2,
   ChevronUp, ChevronDown, Eye, Image as ImageIcon,
   Wrench, ShieldAlert, ShieldCheck, FileText, Table as TableIcon, CheckSquare,
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
-  List, Video, Lock
+  List, Video, Lock, ArrowLeft
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
 import type { Article, Category } from '../lib/supabase';
 import { createArticle, updateArticle } from '../services/articleService';
-import { adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
+import { adjustColorBrightness } from '../services/siteSettingsService';
 import { useAdminTheme } from './admin/adminTheme';
 import { addArticleRedirect } from '../services/articleRedirectsService';
 import { useAuth } from '../contexts/AuthContext';
@@ -55,6 +55,7 @@ export interface GalleryImage {
   alt: string;
   caption: string;
   source?: string;
+  sourceUrl?: string;
   prompt: string;
 }
 
@@ -74,6 +75,7 @@ export interface ContentBlock {
   imageAlt?: string;
   imageCaption?: string;
   imageSource?: string;
+  imageSourceUrl?: string;
   imagePrompt?: string;
   imageWidth?: 'full' | 'large' | 'medium' | 'small';
   imageAlign?: 'left' | 'center' | 'right';
@@ -957,6 +959,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
   const [dirty, setDirty] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     if (
@@ -995,13 +999,24 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   }, [article, lockedArticleType, profile?.role]);
 
 
+  const handleRequestClose = useCallback(() => {
+    if (savingRef.current || saving) return;
+    if (dirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  }, [saving, dirty, onClose]);
+
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !saving) onClose();
+      if (e.key === 'Escape' && !saving && !confirmDiscardOpen && !pendingTemplateKey) {
+        handleRequestClose();
+      }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [saving, onClose]);
+  }, [saving, confirmDiscardOpen, pendingTemplateKey, handleRequestClose]);
 
   function handleAddSource() {
     setSources((prev) => [
@@ -1172,6 +1187,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (savingRef.current) return;
 
     const requiredAction = isCreate ? 'create' : 'edit';
     if (!hasModuleActionPermission(profile?.role, moduleKey, requiredAction)) {
@@ -1210,6 +1226,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     setSaveStatus('saving');
     setError(null);
@@ -1267,6 +1284,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       }
       setSaveStatus('error');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }
@@ -1275,18 +1293,27 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     cardBg,
     cardHighlight,
     cardBorder,
-    headerBg,
     inputBg,
     innerCardBg,
     textColor,
     inputTextColor,
     mutedTextColor,
-    badgeTextColor,
-    badgeBgColor,
+    isLightCard,
   } = useAdminTheme();
-  const highlightTextColor = getContrastTextColor(cardHighlight);
   const sectionBg = innerCardBg;
   const blockBg = adjustColorBrightness(cardBg, -3);
+
+  // ÉpítőTudás arculati színek (mélykék, teal, törtfehér, visszafogott lila)
+  const pageBg = isLightCard ? '#f8fafc' : '#0b1324';
+  const toolbarBg = isLightCard ? 'rgba(248, 250, 252, 0.92)' : 'rgba(15, 23, 42, 0.92)';
+  const surfaceBg = isLightCard ? '#ffffff' : 'rgba(15, 23, 42, 0.72)';
+  const tealAccent = '#0d9488';
+  const tealSoftBg = isLightCard ? 'rgba(13, 148, 136, 0.08)' : 'rgba(20, 184, 166, 0.12)';
+  const purpleAccent = '#7c3aed';
+  const purpleSoftBg = isLightCard ? 'rgba(124, 58, 237, 0.08)' : 'rgba(139, 92, 246, 0.14)';
+  const resolvedText = isLightCard ? '#0f172a' : '#f8fafc';
+  const resolvedMuted = isLightCard ? '#475569' : '#94a3b8';
+  const resolvedBorder = isLightCard ? 'rgba(15, 23, 42, 0.12)' : 'rgba(148, 163, 184, 0.18)';
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -1299,343 +1326,306 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     color: mutedTextColor,
   };
 
+  const articleTypeLabel =
+    lockedArticleType === 'hirek' || form.article_type === 'hirek'
+      ? 'Hír'
+      : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
+      ? 'Újdonság'
+      : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
+      ? 'Útmutató'
+      : 'Szakmai Cikk';
+
+  const backButtonLabel =
+    lockedArticleType === 'hirek' || form.article_type === 'hirek'
+      ? 'Vissza a hírekhez'
+      : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
+      ? 'Vissza az újdonságokhoz'
+      : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
+      ? 'Vissza az útmutatókhoz'
+      : 'Vissza';
+
   return (
-    <div className="fixed inset-0 z-[1100] flex justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md overflow-y-auto">
-      <div
-        style={{ borderColor: cardBorder, color: textColor }}
-        className="et-admin-glass et-admin-modal border w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden my-auto"
+    <div
+      style={{
+        backgroundColor: pageBg,
+        color: resolvedText,
+        backgroundImage: isLightCard
+          ? 'radial-gradient(circle at 0% 0%, rgba(13, 148, 136, 0.06), transparent 40%), radial-gradient(circle at 100% 0%, rgba(124, 58, 237, 0.05), transparent 36%)'
+          : 'radial-gradient(circle at 0% 0%, rgba(20, 184, 166, 0.11), transparent 42%), radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.09), transparent 38%)',
+      }}
+      className="fixed inset-0 z-[1100] flex flex-col w-full h-[100dvh] overflow-hidden"
+      role="region"
+      aria-label={isCreate ? `Új ${articleTypeLabel} létrehozása` : `${articleTypeLabel} szerkesztése`}
+    >
+      {/* FELSŐ RÖGZÍTETT ESZKÖZTÁR (TELJES SZÉLESSÉG) */}
+      <header
+        style={{ backgroundColor: toolbarBg, borderColor: resolvedBorder }}
+        className="w-full shrink-0 border-b backdrop-blur-md z-20 px-3 sm:px-6 py-2.5 sm:py-3"
       >
-        {/* MODAL HEADER */}
-        <div
-          style={{ backgroundColor: headerBg, borderColor: cardBorder }}
-          className="flex items-center justify-between px-6 py-4 border-b shrink-0"
-        >
-          <div className="flex items-center gap-3">
-            <div
-              style={{
-                backgroundColor: badgeBgColor,
-                borderColor: `${cardHighlight}45`,
-                color: badgeTextColor,
-              }}
-              className="p-2 border rounded-lg"
+        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+          {/* Bal oldal: Vissza + Cím */}
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              disabled={saving}
+              style={{ borderColor: resolvedBorder, color: resolvedText, backgroundColor: surfaceBg }}
+              className="et-focus-ring inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold hover:opacity-85 transition-opacity shrink-0 cursor-pointer disabled:opacity-50"
             >
-              <Wrench size={20} />
-            </div>
-            <div>
-              <h2 className="text-base font-black flex items-center gap-2" style={{ color: textColor }}>
-                <span>
-                  {isCreate
-                    ? `Új ${
-                        lockedArticleType === 'hirek' || form.article_type === 'hirek'
-                          ? 'Hír'
-                          : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
-                          ? 'Újdonság'
-                          : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
-                          ? 'Útmutató'
-                          : 'Szakmai Cikk'
-                      } Létrehozása`
-                    : `${
-                        lockedArticleType === 'hirek' || form.article_type === 'hirek'
-                          ? 'Hír'
-                          : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
-                          ? 'Újdonság'
-                          : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
-                          ? 'Útmutató'
-                          : 'Szakmai Cikk'
-                      } Szerkesztése`}
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline">{backButtonLabel}</span>
+              <span className="sm:hidden">Vissza</span>
+            </button>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  style={{ backgroundColor: purpleSoftBg, color: isLightCard ? '#6d28d9' : '#c4b5fd', borderColor: `${purpleAccent}40` }}
+                  className="hidden md:inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wider shrink-0"
+                >
+                  {articleTypeLabel}
                 </span>
-              </h2>
-              <p className="text-xs text-gray-400">
+                <h2 className="text-sm sm:text-base font-black truncate" style={{ color: resolvedText }}>
+                  {form.title.trim()
+                    ? form.title.trim()
+                    : isCreate
+                    ? `Új ${articleTypeLabel.toLowerCase()} létrehozása`
+                    : `${articleTypeLabel} szerkesztése`}
+                </h2>
+              </div>
+              <p className="hidden lg:block text-[11px] truncate mt-0.5" style={{ color: resolvedMuted }}>
                 {lockedArticleType === 'hirek' || form.article_type === 'hirek'
                   ? 'Publikálás után kizárólag a Hírek oldalon jelenik meg.'
                   : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
                   ? 'Publikálás után kizárólag az Újdonságok oldalon jelenik meg.'
                   : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
                   ? 'Publikálás után kizárólag az Útmutatók oldalon jelenik meg.'
-                  : 'Rugalmas, blokkalapú építőipari cikkszerkesztő'}
+                  : 'Teljes oldalas, blokkalapú CMS szerkesztő'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Save Status Indicator */}
+          {/* Jobb oldal: Állapotjelző + Előnézet + Mentés + Bezárás */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap justify-end">
+            {/* Mentési állapotjelző */}
             <span
-              style={{ backgroundColor: adjustColorBrightness(cardBg, -3), borderColor: cardBorder }}
-              className="text-xs font-medium flex items-center gap-1.5 px-3 py-1 border rounded-full text-gray-400"
+              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+              className="text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1 border rounded-full"
             >
               {saving ? (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                  <span className="text-amber-400 font-bold">Mentés...</span>
+                  <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0" />
+                  <span className="text-amber-400 font-bold">Mentés folyamatban</span>
+                </>
+              ) : saveStatus === 'error' || error ? (
+                <>
+                  <span className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                  <span className="text-red-400 font-bold">Hiba</span>
                 </>
               ) : dirty ? (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span className="text-amber-400">Módosítások vannak</span>
+                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                  <span className="text-amber-400">Módosítások</span>
                 </>
               ) : (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="text-emerald-400">Mentve</span>
+                  <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
+                  <span style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }}>Mentve</span>
                 </>
               )}
             </span>
 
-            {/* Editor vs Preview Toggle */}
+            {/* Szerkesztő / Előnézet váltó */}
             <div
-              style={{ backgroundColor: inputBg, borderColor: cardBorder }}
-              className="flex p-1 border rounded-xl"
+              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+              className="flex p-0.5 border rounded-xl"
             >
               <button
                 type="button"
                 onClick={() => setActiveTab('editor')}
                 style={
                   activeTab === 'editor'
-                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
-                    : { color: mutedTextColor }
+                    ? { backgroundColor: tealAccent, color: '#ffffff' }
+                    : { color: resolvedMuted }
                 }
-                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'editor' ? 'shadow-sm' : 'hover:opacity-80'
-                }`}
+                className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
               >
-                <FileText size={14} /> Szerkesztő
+                <FileText size={14} />
+                <span className="hidden sm:inline">Szerkesztő</span>
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('preview')}
                 style={
                   activeTab === 'preview'
-                    ? { backgroundColor: cardHighlight, color: highlightTextColor }
-                    : { color: mutedTextColor }
+                    ? { backgroundColor: tealAccent, color: '#ffffff' }
+                    : { color: resolvedMuted }
                 }
-                className={`et-focus-ring px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-                  activeTab === 'preview' ? 'shadow-sm' : 'hover:opacity-80'
-                }`}
+                className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
               >
-                <Eye size={14} /> Előnézet
+                <Eye size={14} />
+                <span>Előnézet</span>
               </button>
             </div>
 
+            {/* Mentés gomb */}
+            <button
+              type="submit"
+              form="article-editor-form"
+              disabled={saving}
+              style={{ backgroundColor: tealAccent, color: '#ffffff' }}
+              className="et-focus-ring inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold shadow-sm hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+            >
+              {saving ? (
+                <>
+                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                  <span>Mentés...</span>
+                </>
+              ) : (
+                <>
+                  <Save size={14} />
+                  <span>Mentés</span>
+                </>
+              )}
+            </button>
+
+            {/* Bezárás gomb */}
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleRequestClose}
               disabled={saving}
-              style={{ backgroundColor: inputBg, borderColor: cardBorder, color: textColor }}
-              className="et-focus-ring p-1.5 rounded-lg border hover:opacity-80 transition-colors cursor-pointer"
+              aria-label="Bezárás"
+              title="Bezárás"
+              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+              className="et-focus-ring p-1.5 sm:p-2 rounded-xl border hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
           </div>
         </div>
+      </header>
 
-        {/* MODAL BODY */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {error && (
-            <div className="p-4 bg-red-500/10 border border-red-500/20 rounded-xl flex items-center gap-3">
-              <AlertCircle size={18} className="text-red-400 flex-shrink-0" />
-              <p className="text-red-400 text-sm">{error}</p>
-            </div>
-          )}
-
-          {activeTab === 'preview' ? (
-            /* PREVIEW VIEW */
-            <div
-              style={{ backgroundColor: sectionBg, borderColor: cardBorder, color: textColor }}
-              className="border rounded-2xl p-6 space-y-6"
-            >
-              <div style={{ borderColor: cardBorder }} className="border-b pb-4 flex items-center justify-between">
-                <span style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
-                  Cikkmegjelenítés Élő Előnézete
-                </span>
-                <span className="text-xs opacity-70">Formázott nézet mint a nyilvános Tudástárban</span>
+      {/* TELJES MAGASSÁGÚ SZERKESZTŐ / ELŐNÉZET TERÜLET */}
+      <form
+        id="article-editor-form"
+        onSubmit={handleSubmit}
+        className="flex-1 flex flex-col min-h-0 overflow-hidden"
+      >
+        <div className="flex-1 overflow-y-auto overflow-x-hidden">
+          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8 space-y-6">
+            {error && (
+              <div className="p-4 bg-red-500/10 border border-red-500/25 rounded-xl flex items-center gap-3">
+                <AlertCircle size={18} className="text-red-400 flex-shrink-0" />
+                <p className="text-red-400 text-sm font-medium">{error}</p>
               </div>
+            )}
 
-              <div>
-                <h1 style={{ color: textColor }} className="text-2xl sm:text-3xl font-extrabold">{form.title || 'Cikk címe'}</h1>
-                <p className="text-sm opacity-80 mt-2">{form.excerpt || 'Kivonat nem lett megadva.'}</p>
-              </div>
-
-              {form.featured_image && (
-                <div style={{ borderColor: cardBorder }} className="rounded-xl overflow-hidden h-64 border">
-                  <img src={form.featured_image} alt={form.title} className="w-full h-full object-cover" />
-                </div>
-              )}
-
-              <div style={{ borderColor: cardBorder, color: textColor }} className="space-y-6 text-sm leading-relaxed font-sans whitespace-pre-line border-t pt-6">
-                {serializeBlocksToContent(blocks, seo).replace(/\[EPITOTUDAS_BLOCKS_DATA:.*\]$/s, '')}
-              </div>
-            </div>
-          ) : (
-            /* EDITOR FORM VIEW */
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* SECTION 1: CIKK ADATAI */}
-              <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="border rounded-2xl p-5 space-y-4 shadow-sm">
-                <div style={{ borderColor: cardBorder }} className="flex items-center gap-2 pb-2 border-b">
-                  <BookMarked size={18} style={{ color: cardHighlight }} />
-                  <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
-                    1. Cikk Alapadatok &amp; Megjelenés
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Cikk Címe <span className="text-red-400">*</span></label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.title}
-                      onChange={(e) => handleTitleChange(e.target.value)}
-                      placeholder="Pl. Alaksajtolás és lemezmegmunkálás az építőiparban"
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle} className={labelClass}>URL-Azonosító (Slug) <span className="text-red-400">*</span></label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.slug}
-                      onChange={(e) => handleSlugChange(e.target.value)}
-                      placeholder="url-barat-azonosito"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label style={labelStyle} className={labelClass}>Rövid Kivonat (Csempe leírás)</label>
-                    <span className={`text-[11px] font-mono ${form.excerpt.length > 180 ? 'text-amber-400' : 'text-gray-500'}`}>
-                      {form.excerpt.length} kar.
+            {activeTab === 'preview' ? (
+              /* PREVIEW VIEW */
+              <div className="max-w-4xl mx-auto">
+                <div
+                  style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                  className="border rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm"
+                >
+                  <div style={{ borderColor: resolvedBorder }} className="border-b pb-4 flex flex-wrap items-center justify-between gap-2">
+                    <span style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }} className="text-xs font-black uppercase tracking-wider">
+                      Cikkmegjelenítés Élő Előnézete
                     </span>
+                    <span className="text-xs opacity-70">Formázott nézet mint a nyilvános Tudástárban</span>
                   </div>
-                  <textarea
-                    style={fieldStyle}
-                    className={`${fieldClass} resize-none`}
-                    rows={2}
-                    value={form.excerpt}
-                    onChange={(e) => updateForm('excerpt', e.target.value)}
-                    placeholder="Kompakt, szakmailag pontos összefoglaló a csempekártyára..."
-                  />
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                   <div>
-                    <label style={labelStyle} className={labelClass}>Cikk Típusa *</label>
-                    <div className="relative">
-                      <select
-                        style={fieldStyle}
-                        className={`${fieldClass} ${lockedArticleType ? 'opacity-85 cursor-not-allowed border-amber-500/50 pr-24' : ''}`}
-                        value={form.article_type}
-                        disabled={Boolean(lockedArticleType)}
-                        onChange={(e) => updateForm('article_type', e.target.value as FormState['article_type'])}
-                      >
-                        <option value="hirek">Hír</option>
-                        <option value="ujdonsagok">Újdonság</option>
-                        {profile?.role !== 'editor' && (
-                          <option value="utmutatok">Útmutató</option>
-                        )}
-                      </select>
-                      {lockedArticleType && (
-                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] text-amber-400 font-bold pointer-events-none bg-black/80 px-2 py-0.5 rounded border border-amber-500/30">
-                          <Lock size={12} />
-                          <span>Rögzítve</span>
-                        </div>
-                      )}
+                    <h1 style={{ color: resolvedText }} className="text-2xl sm:text-3xl font-extrabold leading-tight">
+                      {form.title || 'Cikk címe'}
+                    </h1>
+                    <p className="text-sm opacity-80 mt-2">{form.excerpt || 'Kivonat nem lett megadva.'}</p>
+                  </div>
+
+                  {form.featured_image && (
+                    <div style={{ borderColor: resolvedBorder }} className="rounded-xl overflow-hidden max-h-80 border">
+                      <img src={form.featured_image} alt={form.title} className="w-full h-full object-cover" />
                     </div>
-                  </div>
+                  )}
 
-
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Borítókép URL</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.featured_image}
-                      onChange={(e) => updateForm('featured_image', e.target.value)}
-                      placeholder="https://..."
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Kategória</label>
-                    <select
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.category_id}
-                      onChange={(e) => updateForm('category_id', e.target.value)}
-                    >
-                      <option value="">— Nincs —</option>
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>{c.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Publikálási Státusz</label>
-                    <select
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.status}
-                      onChange={(e) => updateForm('status', e.target.value as Article['status'])}
-                    >
-                      {allowedStatusOptions.map((s) => (
-                        <option key={s.value} value={s.value}>{s.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                {form.status === 'rejected' && (
-                  <div>
-                    <label style={labelStyle} className={labelClass}>
-                      Elutasítás Indoklása (rejection_note) <span className="text-red-400">*</span>
-                    </label>
-                    <textarea
-                      style={fieldStyle}
-                      className={`${fieldClass} resize-none`}
-                      rows={2}
-                      value={form.rejection_note}
-                      onChange={(e) => updateForm('rejection_note', e.target.value)}
-                      placeholder="Kérjük adja meg az elutasítás pontos okát..."
-                    />
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <label style={labelStyle} className={labelClass}>Olvasási Idő (perc)</label>
-                      <button
-                        type="button"
-                        onClick={handleAutoReadTime}
-                        style={{ color: cardHighlight }}
-                        className="text-[11px] font-bold hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <Calculator size={11} /> Automatikus Számítás
-                      </button>
-                    </div>
-                    <input
-                      type="number"
-                      min={1}
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.read_time}
-                      onChange={(e) => updateForm('read_time', Number(e.target.value))}
-                    />
-                  </div>
-
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Szerző / Forrás</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      value={form.author}
-                      onChange={(e) => updateForm('author', e.target.value)}
-                      placeholder={profile?.role === 'editor' ? (profile.full_name?.trim() || 'Szerző neve') : 'ÉpítőTudás Szerkesztőség'}
-                    />
+                  <div
+                    style={{ borderColor: resolvedBorder, color: resolvedText }}
+                    className="space-y-6 text-sm leading-relaxed font-sans whitespace-pre-line border-t pt-6"
+                  >
+                    {serializeBlocksToContent(blocks, seo).replace(/\[EPITOTUDAS_BLOCKS_DATA:.*\]$/s, '')}
                   </div>
                 </div>
               </div>
+            ) : (
+              /* TELJES OLDALAS KÉT-OSZLOPOS CMS SZERKESZTŐ */
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                {/* FŐ SZERKESZTÉSI TERÜLET (DESKTOPON BAL OLDAL, SZÉLES) */}
+                <div className="lg:col-span-8 xl:col-span-9 space-y-8 min-w-0">
+                  {/* SECTION 1: ALAPADATOK (CÍM, SLUG, KIVONAT) */}
+                  <section
+                    style={{ borderColor: resolvedBorder }}
+                    className="pb-6 border-b space-y-5"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span style={{ backgroundColor: tealSoftBg, color: isLightCard ? '#0f766e' : '#2dd4bf' }} className="p-1.5 rounded-lg">
+                        <BookMarked size={16} />
+                      </span>
+                      <h3 style={{ color: resolvedText }} className="text-sm font-black uppercase tracking-wider">
+                        1. Cikk Alapadatok
+                      </h3>
+                    </div>
+
+                    <div className="space-y-4">
+                      <div>
+                        <label style={labelStyle} className={labelClass}>
+                          Cikk Címe <span className="text-red-400">*</span>
+                        </label>
+                        <input
+                          style={fieldStyle}
+                          className={`${fieldClass} text-base font-semibold py-2.5`}
+                          value={form.title}
+                          onChange={(e) => handleTitleChange(e.target.value)}
+                          placeholder="Pl. Alaksajtolás és lemezmegmunkálás az építőiparban"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                          <label style={labelStyle} className={labelClass}>
+                            URL-Azonosító (Slug) <span className="text-red-400">*</span>
+                          </label>
+                          <input
+                            style={fieldStyle}
+                            className={fieldClass}
+                            value={form.slug}
+                            onChange={(e) => handleSlugChange(e.target.value)}
+                            placeholder="url-barat-azonosito"
+                          />
+                        </div>
+                        <div className="flex items-end">
+                          <p className="text-xs pb-2" style={{ color: resolvedMuted }}>
+                            Nyilvános útvonal: <code className="font-mono opacity-90">/#cikk/{form.slug || 'slug'}</code>
+                          </p>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <label style={labelStyle} className={labelClass}>Rövid Kivonat (Csempe leírás)</label>
+                          <span className={`text-[11px] font-mono ${form.excerpt.length > 180 ? 'text-amber-400' : 'text-gray-500'}`}>
+                            {form.excerpt.length} kar.
+                          </span>
+                        </div>
+                        <textarea
+                          style={fieldStyle}
+                          className={`${fieldClass} resize-none`}
+                          rows={2}
+                          value={form.excerpt}
+                          onChange={(e) => updateForm('excerpt', e.target.value)}
+                          placeholder="Kompakt, szakmailag pontos összefoglaló a csempekártyára..."
+                        />
+                      </div>
+                    </div>
+                  </section>
 
               {/* SECTION 1.B: FORRÁSOK ÉS HITELESSÉG */}
               <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="border rounded-2xl p-5 space-y-4 shadow-sm">
@@ -1962,7 +1952,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                               </div>
                             </div>
 
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label style={labelStyle} className={labelClass}>ALT Leíró Szöveg (SEO/Akadálymentes)</label>
                                 <input
@@ -1975,23 +1965,6 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                     updateBlocks((list) => {
                                       const next = [...list];
                                       next[idx].imageAlt = val;
-                                      return next;
-                                    });
-                                  }}
-                                />
-                              </div>
-                              <div>
-                                <label style={labelStyle} className={labelClass}>Képforrás / Szerzői Megjelölés</label>
-                                <input
-                                  style={fieldStyle}
-                                  className={fieldClass}
-                                  placeholder="Pl. Fotó: ÉpítőTudás / Pexels"
-                                  value={block.imageSource || ''}
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    updateBlocks((list) => {
-                                      const next = [...list];
-                                      next[idx].imageSource = val;
                                       return next;
                                     });
                                   }}
@@ -2039,6 +2012,44 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                     <option value="right">Jobbra</option>
                                   </select>
                                 </div>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label style={labelStyle} className={labelClass}>Kép forrása (opcionális)</label>
+                                <input
+                                  style={fieldStyle}
+                                  className={fieldClass}
+                                  placeholder="Pl. ÉMI, gyártói dokumentáció, Pexels"
+                                  value={block.imageSource || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx].imageSource = val;
+                                      return next;
+                                    });
+                                  }}
+                                />
+                              </div>
+                              <div>
+                                <label style={labelStyle} className={labelClass}>Forrás URL-je (opcionális)</label>
+                                <input
+                                  type="url"
+                                  style={fieldStyle}
+                                  className={fieldClass}
+                                  placeholder="https://www.pexels.com/"
+                                  value={block.imageSourceUrl || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx].imageSourceUrl = val;
+                                      return next;
+                                    });
+                                  }}
+                                />
                               </div>
                             </div>
 
@@ -2172,15 +2183,49 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                   <input
                                     style={fieldStyle}
                                     className={fieldClass}
-                                    placeholder="ALT / Forrás megjelölés"
-                                    value={gImg.alt || gImg.source || ''}
+                                    placeholder="ALT leíró szöveg"
+                                    value={gImg.alt || ''}
                                     onChange={(e) => {
                                       const val = e.target.value;
                                       updateBlocks((list) => {
                                         const next = [...list];
                                         const imgs = [...(next[idx].galleryImages || [])];
                                         imgs[gIdx].alt = val;
+                                        next[idx].galleryImages = imgs;
+                                        return next;
+                                      });
+                                    }}
+                                  />
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <input
+                                    style={fieldStyle}
+                                    className={fieldClass}
+                                    placeholder="Kép forrása (pl. ÉMI, Pexels)"
+                                    value={gImg.source || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateBlocks((list) => {
+                                        const next = [...list];
+                                        const imgs = [...(next[idx].galleryImages || [])];
                                         imgs[gIdx].source = val;
+                                        next[idx].galleryImages = imgs;
+                                        return next;
+                                      });
+                                    }}
+                                  />
+                                  <input
+                                    type="url"
+                                    style={fieldStyle}
+                                    className={fieldClass}
+                                    placeholder="Forrás URL-je (opcionális)"
+                                    value={gImg.sourceUrl || ''}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateBlocks((list) => {
+                                        const next = [...list];
+                                        const imgs = [...(next[idx].galleryImages || [])];
+                                        imgs[gIdx].sourceUrl = val;
                                         next[idx].galleryImages = imgs;
                                         return next;
                                       });
@@ -2196,7 +2241,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                 updateBlocks((list) => {
                                   const next = [...list];
                                   const imgs = [...(next[idx].galleryImages || [])];
-                                  imgs.push({ id: Date.now().toString() + Math.random().toString(36).substring(2, 4), url: '', caption: '', alt: '', source: '', prompt: '' });
+                                  imgs.push({ id: Date.now().toString() + Math.random().toString(36).substring(2, 4), url: '', caption: '', alt: '', source: '', sourceUrl: '', prompt: '' });
                                   next[idx].galleryImages = imgs;
                                   return next;
                                 });
@@ -2804,134 +2849,283 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 </div>
               </div>
 
-              {/* SECTION 4: SEO ÉS METAADATOK */}
-              <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="border rounded-2xl p-5 space-y-4 shadow-sm">
-                <div style={{ borderColor: cardBorder }} className="flex items-center gap-2 pb-2 border-b">
-                  <Tag size={18} style={{ color: cardHighlight }} />
-                  <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
-                    3. SEO és Metaadatok (Opcionális)
-                  </h3>
+              {/* SECTION 4: SEO ÉS METAADATOK + JOBB OLDALSÓ PANEL */}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label style={labelStyle} className={labelClass}>SEO Cím</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      placeholder="Keresőoptimalizált cím..."
-                      value={seo.seoTitle}
-                      onChange={(e) => {
-                        setSeo((prev) => ({ ...prev, seoTitle: e.target.value }));
-                        setDirty(true);
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Meta Leírás</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      placeholder="Keresőmotor leírás..."
-                      value={seo.metaDescription}
-                      onChange={(e) => {
-                        setSeo((prev) => ({ ...prev, metaDescription: e.target.value }));
-                        setDirty(true);
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Fő Kulcsszó</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      placeholder="Pl. lemezmegmunkálás"
-                      value={seo.primaryKeyword}
-                      onChange={(e) => {
-                        setSeo((prev) => ({ ...prev, primaryKeyword: e.target.value }));
-                        setDirty(true);
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label style={labelStyle} className={labelClass}>Kapcsolódó Kulcsszavak</label>
-                    <input
-                      style={fieldStyle}
-                      className={fieldClass}
-                      placeholder="Pl. alaksajtolás, hidegalakítás, sajtolás"
-                      value={seo.relatedKeywords}
-                      onChange={(e) => {
-                        setSeo((prev) => ({ ...prev, relatedKeywords: e.target.value }));
-                        setDirty(true);
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* MODAL FOOTER */}
-              <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="flex flex-wrap items-center justify-between pt-4 border-t shrink-0 sticky bottom-0 z-10 py-3 px-3 rounded-b-2xl backdrop-blur-md">
-                <span className="text-[11px] text-gray-400 italic">
-                  Csak „Publikált” státuszú cikkek jelennek meg a nyilvános Tudástárban.
-                </span>
-
-                <div className="flex flex-wrap items-center gap-3 ml-auto">
-                  {saveStatus === 'saving' && (
-                    <span className="flex items-center gap-2 px-3.5 py-1.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold rounded-xl animate-pulse">
-                      <span className="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
-                      Mentés folyamatban...
-                    </span>
-                  )}
-
-                  {saveStatus === 'success' && (
-                    <span className="flex items-center gap-2 px-3.5 py-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl animate-fadeIn">
-                      <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
-                      A módosítások sikeresen mentve.
-                    </span>
-                  )}
-
-                  {(saveStatus === 'error' || error) && (
-                    <span className="flex items-center gap-2 px-3.5 py-1.5 bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-bold rounded-xl animate-fadeIn">
-                      <AlertCircle size={16} className="text-red-400 shrink-0" />
-                      {error || 'A mentés nem sikerült. Próbáld újra.'}
-                    </span>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={saving}
-                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                    className="et-admin-btn-secondary et-focus-ring border px-4 py-2"
+                {/* OLDALSÓ BEÁLLÍTÁSOK ÉS PUBLIKÁLÁSI PANEL (DESKTOPON JOBB OLDAL) */}
+                <aside className="lg:col-span-4 xl:col-span-3 space-y-6 lg:sticky lg:top-6 min-w-0">
+                  {/* PUBLIKÁLÁS ÉS MEGJELENÉS */}
+                  <div
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+                    className="border rounded-2xl p-5 space-y-4 shadow-sm"
                   >
-                    Mégse
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
-                    className="et-admin-btn-primary et-focus-ring px-6 py-2.5 shadow-md"
-                  >
-                    {saving ? (
-                      <>
-                        <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-                        Mentés...
-                      </>
-                    ) : (
-                      <>
-                        <Save size={16} /> {isCreate ? 'Cikk Létrehozása' : 'Módosítások Mentése'}
-                      </>
+                    <div style={{ borderColor: resolvedBorder }} className="flex items-center gap-2 pb-2.5 border-b">
+                      <Wrench size={16} style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }} />
+                      <h3 style={{ color: resolvedText }} className="text-xs font-black uppercase tracking-wider">
+                        Publikálás &amp; Beállítások
+                      </h3>
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Publikálási Státusz</label>
+                      <select
+                        style={fieldStyle}
+                        className={fieldClass}
+                        value={form.status}
+                        onChange={(e) => updateForm('status', e.target.value as Article['status'])}
+                      >
+                        {allowedStatusOptions.map((s) => (
+                          <option key={s.value} value={s.value}>{s.label}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {form.status === 'rejected' && (
+                      <div>
+                        <label style={labelStyle} className={labelClass}>
+                          Elutasítás Indoklása (rejection_note) <span className="text-red-400">*</span>
+                        </label>
+                        <textarea
+                          style={fieldStyle}
+                          className={`${fieldClass} resize-none`}
+                          rows={2}
+                          value={form.rejection_note}
+                          onChange={(e) => updateForm('rejection_note', e.target.value)}
+                          placeholder="Kérjük adja meg az elutasítás pontos okát..."
+                        />
+                      </div>
                     )}
-                  </button>
-                </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Cikk Típusa *</label>
+                      <div className="relative">
+                        <select
+                          style={fieldStyle}
+                          className={`${fieldClass} ${lockedArticleType ? 'opacity-85 cursor-not-allowed border-amber-500/50 pr-24' : ''}`}
+                          value={form.article_type}
+                          disabled={Boolean(lockedArticleType)}
+                          onChange={(e) => updateForm('article_type', e.target.value as FormState['article_type'])}
+                        >
+                          <option value="hirek">Hír</option>
+                          <option value="ujdonsagok">Újdonság</option>
+                          {profile?.role !== 'editor' && (
+                            <option value="utmutatok">Útmutató</option>
+                          )}
+                        </select>
+                        {lockedArticleType && (
+                          <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-[11px] text-amber-400 font-bold pointer-events-none bg-black/80 px-2 py-0.5 rounded border border-amber-500/30">
+                            <Lock size={12} />
+                            <span>Rögzítve</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Kategória</label>
+                      <select
+                        style={fieldStyle}
+                        className={fieldClass}
+                        value={form.category_id}
+                        onChange={(e) => updateForm('category_id', e.target.value)}
+                      >
+                        <option value="">— Nincs —</option>
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label style={labelStyle} className={labelClass}>Olvasási Idő (perc)</label>
+                        <button
+                          type="button"
+                          onClick={handleAutoReadTime}
+                          style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }}
+                          className="text-[11px] font-bold hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Calculator size={11} /> Automatikus
+                        </button>
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        style={fieldStyle}
+                        className={fieldClass}
+                        value={form.read_time}
+                        onChange={(e) => updateForm('read_time', Number(e.target.value))}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Szerző / Forrás</label>
+                      <input
+                        style={fieldStyle}
+                        className={fieldClass}
+                        value={form.author}
+                        onChange={(e) => updateForm('author', e.target.value)}
+                        placeholder={profile?.role === 'editor' ? (profile.full_name?.trim() || 'Szerző neve') : 'ÉpítőTudás Szerkesztőség'}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Borítókép URL</label>
+                      <input
+                        style={fieldStyle}
+                        className={fieldClass}
+                        value={form.featured_image}
+                        onChange={(e) => updateForm('featured_image', e.target.value)}
+                        placeholder="https://..."
+                      />
+                      {form.featured_image.trim() && (
+                        <div style={{ borderColor: resolvedBorder }} className="mt-2.5 rounded-xl overflow-hidden border h-28 bg-black/20">
+                          <img
+                            src={form.featured_image}
+                            alt="Borítókép előnézet"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* SEO ÉS METAADATOK */}
+                  <div
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+                    className="border rounded-2xl p-5 space-y-4 shadow-sm"
+                  >
+                    <div style={{ borderColor: resolvedBorder }} className="flex items-center gap-2 pb-2.5 border-b">
+                      <Tag size={16} style={{ color: isLightCard ? '#6d28d9' : '#c4b5fd' }} />
+                      <h3 style={{ color: resolvedText }} className="text-xs font-black uppercase tracking-wider">
+                        SEO és Metaadatok
+                      </h3>
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>SEO Cím</label>
+                      <input
+                        style={fieldStyle}
+                        className={fieldClass}
+                        placeholder="Keresőoptimalizált cím..."
+                        value={seo.seoTitle}
+                        onChange={(e) => {
+                          setSeo((prev) => ({ ...prev, seoTitle: e.target.value }));
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Meta Leírás</label>
+                      <textarea
+                        style={fieldStyle}
+                        className={`${fieldClass} resize-none`}
+                        rows={2}
+                        placeholder="Keresőmotor leírás..."
+                        value={seo.metaDescription}
+                        onChange={(e) => {
+                          setSeo((prev) => ({ ...prev, metaDescription: e.target.value }));
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Fő Kulcsszó</label>
+                      <input
+                        style={fieldStyle}
+                        className={fieldClass}
+                        placeholder="Pl. lemezmegmunkálás"
+                        value={seo.primaryKeyword}
+                        onChange={(e) => {
+                          setSeo((prev) => ({ ...prev, primaryKeyword: e.target.value }));
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+
+                    <div>
+                      <label style={labelStyle} className={labelClass}>Kapcsolódó Kulcsszavak</label>
+                      <input
+                        style={fieldStyle}
+                        className={fieldClass}
+                        placeholder="Pl. alaksajtolás, hidegalakítás, sajtolás"
+                        value={seo.relatedKeywords}
+                        onChange={(e) => {
+                          setSeo((prev) => ({ ...prev, relatedKeywords: e.target.value }));
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* MENTÉSI ÁLLAPOT ÉS MŰVELETEK */}
+                  <div
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+                    className="border rounded-2xl p-5 space-y-3 shadow-sm"
+                  >
+                    <p className="text-[11px] leading-relaxed" style={{ color: resolvedMuted }}>
+                      Csak „Közzétéve (Published)” státuszú cikkek jelennek meg a nyilvános Tudástárban.
+                    </p>
+
+                    {saveStatus === 'saving' && (
+                      <div className="flex items-center gap-2 px-3 py-2 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold rounded-xl">
+                        <span className="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
+                        Mentés folyamatban...
+                      </div>
+                    )}
+
+                    {saveStatus === 'success' && (
+                      <div className="flex items-center gap-2 px-3 py-2 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl">
+                        <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
+                        A módosítások sikeresen mentve.
+                      </div>
+                    )}
+
+                    {(saveStatus === 'error' || error) && (
+                      <div className="flex items-center gap-2 px-3 py-2 bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-bold rounded-xl">
+                        <AlertCircle size={16} className="text-red-400 shrink-0" />
+                        {error || 'A mentés nem sikerült. Próbáld újra.'}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleRequestClose}
+                        disabled={saving}
+                        style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
+                        className="et-admin-btn-secondary et-focus-ring border px-4 py-2 flex-1 justify-center cursor-pointer disabled:opacity-50"
+                      >
+                        Mégse
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        style={{ backgroundColor: tealAccent, color: '#ffffff' }}
+                        className="et-admin-btn-primary et-focus-ring px-4 py-2 flex-1 justify-center shadow-sm cursor-pointer disabled:opacity-60"
+                      >
+                        {saving ? (
+                          <>
+                            <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                            Mentés...
+                          </>
+                        ) : (
+                          <>
+                            <Save size={15} /> {isCreate ? 'Létrehozás' : 'Mentés'}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </aside>
               </div>
-            </form>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      </form>
+
       <ConfirmDialog
         open={Boolean(pendingTemplateKey)}
         title="Sablon betöltése"
@@ -2945,6 +3139,20 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
           setPendingTemplateKey(null);
         }}
         onCancel={() => setPendingTemplateKey(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        title="Nem mentett módosítások"
+        message="Vannak el nem mentett módosítások. Biztosan bezárod a szerkesztőt? A nem mentett változtatások elvesznek."
+        confirmLabel="Bezárás mentés nélkül"
+        cancelLabel="Maradok"
+        destructive
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          onClose();
+        }}
+        onCancel={() => setConfirmDiscardOpen(false)}
       />
     </div>
   );

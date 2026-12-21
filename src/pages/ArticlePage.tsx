@@ -56,6 +56,42 @@ interface ArticlePageProps {
   articleSlug?: string | null;
 }
 
+export function formatImageSourceLabel(rawSource: string): string {
+  const trimmed = rawSource.trim();
+  if (!trimmed) return '';
+  return /^(forrás|fotó)\s*:/i.test(trimmed) ? trimmed : `Forrás: ${trimmed}`;
+}
+
+export function renderImageSourceLine(source?: string, sourceUrl?: string, compact = false) {
+  const label = source ? formatImageSourceLabel(source) : '';
+  const safeUrl = sourceUrl ? sanitizeExternalUrl(sourceUrl, { allowAutoHttps: true }) : null;
+  if (!label && !safeUrl) return null;
+
+  const displayText = label || 'Forrás';
+
+  return (
+    <small
+      className={`block text-gray-500 font-medium ${
+        compact ? 'text-[10px] mt-0.5 truncate' : 'text-[11px] mt-1'
+      }`}
+    >
+      {safeUrl ? (
+        <a
+          href={safeUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="text-teal-700 hover:text-teal-800 underline underline-offset-2 transition-colors"
+        >
+          {displayText}
+        </a>
+      ) : (
+        <span>{displayText}</span>
+      )}
+    </small>
+  );
+}
+
 function formatDateHu(dateStr?: string | null): string {
   if (!dateStr) return '2026. augusztus 16.';
   try {
@@ -184,13 +220,15 @@ function ArticleContentRenderer({ content }: { content: string }) {
                 ? 'ml-auto'
                 : 'mx-auto';
 
+            const sourceLine = renderImageSourceLine(block.imageSource, block.imageSourceUrl);
+
             return (
               <figure key={block.id || index} className={`my-8 rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${widthClass} ${alignClass}`}>
                 <img src={block.imageUrl} alt={block.imageAlt || ''} className="w-full h-auto max-h-[550px] object-cover" loading="lazy" />
-                {(block.imageCaption || block.imageSource) && (
+                {(block.imageCaption || sourceLine) && (
                   <figcaption className="p-3.5 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
                     {block.imageCaption && <span className="italic block">{block.imageCaption}</span>}
-                    {block.imageSource && <span className="block text-[11px] text-gray-500 font-semibold mt-0.5">{block.imageSource}</span>}
+                    {sourceLine}
                   </figcaption>
                 )}
               </figure>
@@ -204,17 +242,20 @@ function ArticleContentRenderer({ content }: { content: string }) {
             if (layout === 'stacked') {
               return (
                 <div key={block.id || index} className="my-8 space-y-6">
-                  {block.galleryImages.map((img, gIdx) => (
-                    <figure key={img.id || gIdx} className="rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50">
-                      <img src={img.url} alt={img.alt || ''} className="w-full h-auto max-h-[500px] object-cover" loading="lazy" />
-                      {(img.caption || img.source) && (
-                        <figcaption className="p-3 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
-                          {img.caption && <span className="italic block">{img.caption}</span>}
-                          {img.source && <span className="block text-[11px] text-gray-500 mt-0.5">{img.source}</span>}
-                        </figcaption>
-                      )}
-                    </figure>
-                  ))}
+                  {block.galleryImages.map((img, gIdx) => {
+                    const sourceLine = renderImageSourceLine(img.source, img.sourceUrl);
+                    return (
+                      <figure key={img.id || gIdx} className="rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50">
+                        <img src={img.url} alt={img.alt || ''} className="w-full h-auto max-h-[500px] object-cover" loading="lazy" />
+                        {(img.caption || sourceLine) && (
+                          <figcaption className="p-3 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
+                            {img.caption && <span className="italic block">{img.caption}</span>}
+                            {sourceLine}
+                          </figcaption>
+                        )}
+                      </figure>
+                    );
+                  })}
                 </div>
               );
             }
@@ -222,39 +263,42 @@ function ArticleContentRenderer({ content }: { content: string }) {
             return (
               <div key={block.id || index} className="my-8 space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                  {block.galleryImages.map((img, gIdx) => (
-                    <figure
-                      key={img.id || gIdx}
-                      onClick={() => {
-                        if (layout === 'lightbox') {
-                          setActiveLightboxImg({ url: img.url, alt: img.alt || '', caption: img.caption });
-                        }
-                      }}
-                      className={`rounded-2xl overflow-hidden border border-gray-200 shadow-xs bg-gray-50 group flex flex-col ${
-                        layout === 'lightbox' ? 'cursor-zoom-in hover:shadow-md transition-all' : ''
-                      }`}
-                    >
-                      <div className="aspect-[4/3] w-full overflow-hidden relative bg-gray-200">
-                        <img
-                          src={img.url}
-                          alt={img.alt || ''}
-                          loading="lazy"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                        {layout === 'lightbox' && (
-                          <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white font-bold text-xs">
-                            🔍 Nagyítás
-                          </div>
+                  {block.galleryImages.map((img, gIdx) => {
+                    const sourceLine = renderImageSourceLine(img.source, img.sourceUrl, true);
+                    return (
+                      <figure
+                        key={img.id || gIdx}
+                        onClick={() => {
+                          if (layout === 'lightbox') {
+                            setActiveLightboxImg({ url: img.url, alt: img.alt || '', caption: img.caption });
+                          }
+                        }}
+                        className={`rounded-2xl overflow-hidden border border-gray-200 shadow-xs bg-gray-50 group flex flex-col ${
+                          layout === 'lightbox' ? 'cursor-zoom-in hover:shadow-md transition-all' : ''
+                        }`}
+                      >
+                        <div className="aspect-[4/3] w-full overflow-hidden relative bg-gray-200">
+                          <img
+                            src={img.url}
+                            alt={img.alt || ''}
+                            loading="lazy"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                          {layout === 'lightbox' && (
+                            <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white font-bold text-xs">
+                              🔍 Nagyítás
+                            </div>
+                          )}
+                        </div>
+                        {(img.caption || sourceLine) && (
+                          <figcaption className="p-2.5 text-center text-xs text-gray-600 bg-gray-50 border-t border-gray-100">
+                            {img.caption && <span className="font-semibold block truncate">{img.caption}</span>}
+                            {sourceLine}
+                          </figcaption>
                         )}
-                      </div>
-                      {(img.caption || img.source) && (
-                        <figcaption className="p-2.5 text-center text-xs text-gray-600 bg-gray-50 border-t border-gray-100">
-                          {img.caption && <span className="font-semibold block truncate">{img.caption}</span>}
-                          {img.source && <span className="text-[10px] text-gray-400 block truncate">{img.source}</span>}
-                        </figcaption>
-                      )}
-                    </figure>
-                  ))}
+                      </figure>
+                    );
+                  })}
                 </div>
               </div>
             );
