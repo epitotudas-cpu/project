@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditor, EditorContent, Mark, mergeAttributes, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Link from '@tiptap/extension-link';
@@ -1693,7 +1694,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       ? 'Vissza az útmutatókhoz'
       : 'Vissza';
 
-  return (
+  const editorContent = (
     <div
       data-et-admin-scope="true"
       style={{
@@ -1709,9 +1710,9 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
         style={{ backgroundColor: toolbarBg, borderColor: resolvedBorder, color: resolvedText }}
         className="w-full shrink-0 border-b backdrop-blur-md z-20 px-3 sm:px-6 py-2.5 sm:py-3"
       >
-        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
-          {/* Bal oldal: Vissza + Cím */}
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+        <div className="max-w-[1600px] mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-4">
+          {/* Bal oldal: Vissza + Cím (+ mobilon Bezárás) */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={handleRequestClose}
@@ -1750,14 +1751,26 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                   : 'Teljes oldalas, blokkalapú CMS szerkesztő'}
               </p>
             </div>
+
+            <button
+              type="button"
+              onClick={handleRequestClose}
+              disabled={saving}
+              aria-label="Bezárás"
+              title="Bezárás"
+              style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
+              className="sm:hidden et-focus-ring p-1.5 rounded-xl border hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <X size={16} />
+            </button>
           </div>
 
           {/* Jobb oldal: Állapotjelző + Előnézet + Mentés + Bezárás */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 flex-wrap justify-between sm:justify-end">
             {/* Mentési állapotjelző */}
             <span
               style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedMuted }}
-              className="text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1 border rounded-full"
+              className="text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 px-2 sm:px-2.5 py-1 border rounded-full"
             >
               {saving ? (
                 <>
@@ -1782,72 +1795,74 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
               )}
             </span>
 
-            {/* Szerkesztő / Előnézet váltó */}
-            <div
-              style={{ backgroundColor: inputBg, borderColor: resolvedBorder }}
-              className="flex p-0.5 border rounded-xl"
-            >
-              <button
-                type="button"
-                onClick={() => setActiveTab('editor')}
-                style={
-                  activeTab === 'editor'
-                    ? { backgroundColor: accentColor, color: highlightTextColor }
-                    : { color: resolvedMuted }
-                }
-                className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
+              {/* Szerkesztő / Előnézet váltó */}
+              <div
+                style={{ backgroundColor: inputBg, borderColor: resolvedBorder }}
+                className="flex p-0.5 border rounded-xl"
               >
-                <FileText size={14} />
-                <span className="hidden sm:inline">Szerkesztő</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('editor')}
+                  style={
+                    activeTab === 'editor'
+                      ? { backgroundColor: accentColor, color: highlightTextColor }
+                      : { color: resolvedMuted }
+                  }
+                  className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FileText size={14} />
+                  <span className="hidden sm:inline">Szerkesztő</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('preview')}
+                  style={
+                    activeTab === 'preview'
+                      ? { backgroundColor: accentColor, color: highlightTextColor }
+                      : { color: resolvedMuted }
+                  }
+                  className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Eye size={14} />
+                  <span>Előnézet</span>
+                </button>
+              </div>
+
+              {/* Mentés gomb */}
+              <button
+                type="submit"
+                form="article-editor-form"
+                disabled={saving}
+                style={{ backgroundColor: accentColor, color: highlightTextColor }}
+                className="et-admin-btn-primary et-focus-ring inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
+              >
+                {saving ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>Mentés...</span>
+                  </>
+                ) : (
+                  <>
+                    <Save size={14} />
+                    <span>Mentés</span>
+                  </>
+                )}
               </button>
+
+              {/* Bezárás gomb (desktop/tablet) */}
               <button
                 type="button"
-                onClick={() => setActiveTab('preview')}
-                style={
-                  activeTab === 'preview'
-                    ? { backgroundColor: accentColor, color: highlightTextColor }
-                    : { color: resolvedMuted }
-                }
-                className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+                onClick={handleRequestClose}
+                disabled={saving}
+                aria-label="Bezárás"
+                title="Bezárás"
+                style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
+                className="hidden sm:inline-flex et-focus-ring p-2 rounded-xl border hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50"
               >
-                <Eye size={14} />
-                <span>Előnézet</span>
+                <X size={16} />
               </button>
             </div>
-
-            {/* Mentés gomb */}
-            <button
-              type="submit"
-              form="article-editor-form"
-              disabled={saving}
-              style={{ backgroundColor: accentColor, color: highlightTextColor }}
-              className="et-admin-btn-primary et-focus-ring inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
-            >
-              {saving ? (
-                <>
-                  <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
-                  <span>Mentés...</span>
-                </>
-              ) : (
-                <>
-                  <Save size={14} />
-                  <span>Mentés</span>
-                </>
-              )}
-            </button>
-
-            {/* Bezárás gomb */}
-            <button
-              type="button"
-              onClick={handleRequestClose}
-              disabled={saving}
-              aria-label="Bezárás"
-              title="Bezárás"
-              style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
-              className="et-focus-ring p-1.5 sm:p-2 rounded-xl border hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50"
-            >
-              <X size={16} />
-            </button>
           </div>
         </div>
       </header>
@@ -1976,7 +1991,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
               {/* SECTION 1.B: FORRÁSOK ÉS HITELESSÉG */}
               <div style={{ backgroundColor: sectionBg, borderColor: cardBorder }} className="border rounded-2xl p-5 space-y-4 shadow-sm">
-                <div style={{ borderColor: cardBorder }} className="flex items-center justify-between pb-2 border-b">
+                <div style={{ borderColor: cardBorder }} className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b">
                   <div className="flex items-center gap-2">
                     <ShieldCheck size={18} style={{ color: cardHighlight }} />
                     <h3 style={{ color: cardHighlight }} className="text-xs font-black uppercase tracking-wider">
@@ -1987,7 +2002,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                     type="button"
                     onClick={handleAddSource}
                     style={{ backgroundColor: cardHighlight, color: '#000000' }}
-                    className="px-3 py-1 rounded-lg text-xs font-extrabold flex items-center gap-1 cursor-pointer hover:opacity-90 shadow-2xs"
+                    className="px-3 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1 cursor-pointer hover:opacity-90 shadow-2xs shrink-0 whitespace-nowrap"
                   >
                     <Plus size={14} /> Forrás Hozzáadása
                   </button>
@@ -2306,7 +2321,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         <aside
                           aria-label="Vizuális szövegformázó eszköztár"
                           style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
-                          className="et-admin-glass border rounded-2xl p-2 w-full md:w-[76px] shrink-0 sticky top-2 md:top-4 z-10 flex md:flex-col items-center gap-1.5 shadow-sm relative"
+                          className="et-admin-glass border rounded-2xl p-2 w-full md:w-[76px] shrink-0 sticky top-2 md:top-4 z-10 flex flex-wrap md:flex-nowrap md:flex-col items-center gap-1.5 shadow-sm relative"
                         >
                           <div
                             title={
@@ -2325,7 +2340,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           </div>
 
                           {/* Formázó gombok (2 oszlop desktopon, sorban mobilon) */}
-                          <div className="flex md:grid md:grid-cols-2 items-center gap-1 flex-wrap">
+                          <div className="flex flex-wrap md:grid md:grid-cols-2 items-center gap-1 min-w-0">
                             {formatButtons.map((btn) => (
                               <button
                                 key={btn.id}
@@ -2357,7 +2372,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           {/* Igazítás gombok */}
                           <div
                             style={{ borderColor: resolvedBorder }}
-                            className="flex md:grid md:grid-cols-2 items-center gap-1 md:pt-1.5 md:border-t md:w-full justify-items-center"
+                            className="flex flex-wrap md:grid md:grid-cols-2 items-center gap-1 md:pt-1.5 md:border-t md:w-full justify-items-center"
                           >
                             {(
                               [
@@ -2396,7 +2411,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           {/* Tipográfia választók (Stílus, Méret, Betűcsalád) */}
                           <div
                             style={{ borderColor: resolvedBorder }}
-                            className="flex md:flex-col items-center gap-1 md:pt-1.5 md:border-t md:w-full"
+                            className="grid grid-cols-3 md:flex md:flex-col items-center gap-1 w-full md:pt-1.5 md:border-t"
                           >
                             <select
                               disabled={!hasActive}
@@ -2463,7 +2478,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           {linkPopoverOpen && hasActive && (
                             <div
                               style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
-                              className="et-admin-glass border rounded-xl p-3 shadow-xl w-64 space-y-2 absolute left-0 md:left-20 top-12 md:top-24 z-30"
+                              className="et-admin-glass border rounded-xl p-3 shadow-xl w-[min(16rem,calc(100vw-2.5rem))] space-y-2 absolute left-0 md:left-20 top-full mt-2 md:top-24 md:mt-0 z-30"
                             >
                               <label style={labelStyle} className="block text-[10px] font-bold uppercase tracking-wide">
                                 Hivatkozás URL
@@ -2570,7 +2585,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         className="border rounded-xl p-4 space-y-3 relative group transition-colors shadow-sm"
                       >
                         {/* BLOCK CONTROLS HEADER */}
-                        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between pb-2 border-b">
+                        <div style={{ borderColor: cardBorder }} className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b">
                           <div className="flex items-center gap-2">
                             <span style={{ backgroundColor: sectionBg, color: cardHighlight }} className="w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center">
                               {idx + 1}
@@ -3964,6 +3979,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       />
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(editorContent, document.body) : editorContent;
 }
 
 export default EditArticleModal;

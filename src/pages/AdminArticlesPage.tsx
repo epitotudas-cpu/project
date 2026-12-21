@@ -486,7 +486,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
 
               {/* CARD ACTIONS */}
-              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center gap-2">
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -552,7 +552,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
 
               {/* CARD ACTIONS */}
-              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex items-center gap-2">
+              <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -584,13 +584,13 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <div
                 onClick={() => onNavigateView?.('utmutatok')}
                 style={{ borderColor: cardBorder }}
-                className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
+                className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between gap-3"
               >
-                <div className="flex items-center gap-4">
-                  <div className="p-3 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                  <div className="p-3 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-xl shrink-0">
                     <BookOpen size={24} />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h4 className="text-base font-bold transition-colors flex items-center gap-2 flex-wrap" style={{ color: textColor }}>
                       <span>Kivitelezési Útmutatók</span>
                       <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold uppercase">Új önálló menü</span>
@@ -607,16 +607,16 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             <div
               onClick={() => setSubTab('list-all')}
               style={{ borderColor: cardBorder }}
-              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <div
                   style={{ backgroundColor: badgeBgColor, borderColor: `${cardHighlight}45`, color: badgeTextColor }}
-                  className="p-3 border rounded-xl"
+                  className="p-3 border rounded-xl shrink-0"
                 >
                   <Layers size={24} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h4 className="text-base font-bold transition-colors" style={{ color: textColor }}>
                     Összes Cikk Együttes Áttekintése ({totalCount} db)
                   </h4>
@@ -633,16 +633,16 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             <div
               onClick={() => setSubTab('categories')}
               style={{ borderColor: cardBorder }}
-              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between"
+              className="et-admin-glass et-admin-kpi-card et-dashboard-enter group cursor-pointer border flex items-center justify-between gap-3"
             >
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <div
                   style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                  className="p-3 border rounded-xl"
+                  className="p-3 border rounded-xl shrink-0"
                 >
                   <FolderTree size={24} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <h4 className="text-base font-bold transition-colors" style={{ color: textColor }}>
                     Cikk Kategóriák Kezelése ({categories.length} kategória)
                   </h4>
@@ -662,9 +662,9 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* SUBTABS 1: HÍREK, ÚJDONSÁGOK, ÚTMUTATÓK ÉS ÖSSZES CIKK DEDIKÁLT NÉZETEI */}
       {/* ---------------------------------------------------------------------- */}
       {isListTab && (
-        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-5 md:p-6 border space-y-6">
+        <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-3.5 sm:p-5 md:p-6 border space-y-5 sm:space-y-6">
           {/* TOP ARTICLE SUB-HUB NAV TABS */}
-          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex flex-wrap items-center gap-2 p-1.5 border rounded-xl">
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 p-1.5 border rounded-xl">
             <button
               type="button"
               onClick={() => setSubTab('list-hirek')}
@@ -673,7 +673,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   ? { backgroundColor: cardHighlight, color: highlightTextColor }
                   : { color: mutedTextColor }
               }
-              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+              className={`et-admin-btn-secondary et-focus-ring w-full sm:w-auto justify-center sm:justify-start px-3 sm:px-4 py-2 ${
                 subTab === 'list-hirek' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
@@ -688,7 +688,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   ? { backgroundColor: cardHighlight, color: highlightTextColor }
                   : { color: mutedTextColor }
               }
-              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+              className={`et-admin-btn-secondary et-focus-ring w-full sm:w-auto justify-center sm:justify-start px-3 sm:px-4 py-2 ${
                 subTab === 'list-ujdonsagok' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
@@ -703,7 +703,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   ? { backgroundColor: cardHighlight, color: highlightTextColor }
                   : { color: mutedTextColor }
               }
-              className={`et-admin-btn-secondary et-focus-ring px-4 py-2 ${
+              className={`et-admin-btn-secondary et-focus-ring w-full sm:w-auto justify-center sm:justify-start px-3 sm:px-4 py-2 ${
                 subTab === 'list-all' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
@@ -712,8 +712,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           </div>
 
           {/* SUB-PAGE HEADER BAR */}
-          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 border rounded-xl">
-            <div>
+          <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-3.5 sm:p-4 border rounded-xl">
+            <div className="min-w-0">
               <h2 className="text-base font-bold flex items-center gap-2" style={{ color: textColor }}>
                 {subTab === 'list-hirek' && <>📰 Hírek Kezelése</>}
                 {subTab === 'list-ujdonsagok' && <>✨ Újdonságok Kezelése</>}
@@ -726,7 +726,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </p>
             </div>
 
-            <div className="flex items-center gap-3 flex-wrap">
+            <div className="grid grid-cols-1 sm:flex items-center gap-2.5 sm:gap-3 flex-wrap w-full md:w-auto">
               {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && (
                 <button
                   type="button"
@@ -879,7 +879,181 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               mutedTextColor={mutedTextColor}
             />
           ) : (
-            <div style={{ borderColor: cardBorder }} className="border rounded-xl overflow-hidden">
+            <>
+              {/* MOBILE CARD LIST */}
+              <div className="md:hidden space-y-3">
+                {loading ? (
+                  <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="border rounded-xl p-6 text-center text-sm">
+                    Cikkek betöltése...
+                  </div>
+                ) : (
+                  filteredArticles.map((art, idx) => {
+                    const catObj = categories.find((c) => c.id === art.category_id);
+                    const badge = STATUS_BADGES[art.status || 'draft'] || STATUS_BADGES.draft;
+                    const isPub = art.status === 'published';
+
+                    return (
+                      <div
+                        key={art.id}
+                        style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                        className="border rounded-xl p-3.5 space-y-3"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-12 h-12 rounded-xl bg-gray-900 border border-gray-800 overflow-hidden shrink-0 flex items-center justify-center">
+                            {art.featured_image ? (
+                              <img src={art.featured_image} alt={art.title} className="w-full h-full object-cover" />
+                            ) : (
+                              <ImageIcon size={18} className="text-gray-600" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="font-bold text-sm leading-snug break-words" style={{ color: textColor }}>
+                              {art.title}
+                            </div>
+                            <div className="text-[11px] font-mono truncate mt-0.5" style={{ color: mutedTextColor }}>
+                              /{art.slug}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                              <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${badge.class}`}>
+                                {badge.label}
+                              </span>
+                              <span className="px-2 py-0.5 rounded bg-gray-800 border border-gray-700 text-gray-300 text-[10px] font-medium">
+                                {catObj?.name || 'Általános'}
+                              </span>
+                              {art.featured && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-bold">
+                                  Kiemelt
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div style={{ borderColor: cardBorder, color: mutedTextColor }} className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t text-[11px]">
+                          <span>{art.author || 'Szerkesztőség'}</span>
+                          <span>{art.updated_at ? new Date(art.updated_at).toLocaleDateString('hu-HU') : '-'}</span>
+                        </div>
+
+                        <div style={{ borderColor: cardBorder }} className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t">
+                          <div className="flex items-center gap-1">
+                            <span className="text-[11px] font-mono text-gray-500">#{idx + 1}</span>
+                            {subTab !== 'list-all' && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveArticleOrder(art, 'up', filteredArticles)}
+                                  title="Mozgatás felfelé"
+                                  className="p-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-30 text-gray-300 rounded-lg"
+                                >
+                                  <ArrowUp size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === filteredArticles.length - 1}
+                                  onClick={() => handleMoveArticleOrder(art, 'down', filteredArticles)}
+                                  title="Mozgatás lefelé"
+                                  className="p-1.5 bg-gray-800 hover:bg-gray-700 disabled:opacity-30 text-gray-300 rounded-lg"
+                                >
+                                  <ArrowDown size={13} />
+                                </button>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewArticle(art)}
+                              title="Előnézet"
+                              className="p-2 bg-gray-800 hover:bg-gray-700 text-blue-400 rounded-lg"
+                            >
+                              <Eye size={15} />
+                            </button>
+                            {canManageArticle(art) && (
+                              <>
+                                {canPublishArticle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTogglePublishStatus(art)}
+                                    title={isPub ? 'Visszavonás piszkozatba' : 'Közzététel'}
+                                    className={`p-2 rounded-lg ${
+                                      isPub ? 'bg-green-500/20 text-green-400' : 'bg-gray-800 text-gray-400'
+                                    }`}
+                                  >
+                                    {isPub ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
+                                  </button>
+                                )}
+                                {canEditArticle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLockedArticleTypeForModal(
+                                        profile?.role === 'editor' && art.article_type === 'utmutatok'
+                                          ? undefined
+                                          : ((art.article_type as typeof lockedArticleTypeForModal) || undefined)
+                                      );
+                                      setEditingArticle(art);
+                                      setEditorOpen(true);
+                                    }}
+                                    title="Szerkesztés"
+                                    className="p-2 bg-gray-800 hover:bg-gray-700 text-amber-400 rounded-lg"
+                                  >
+                                    <Pencil size={15} />
+                                  </button>
+                                )}
+                                {canCreateArticle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDuplicateArticle(art.id)}
+                                    title="Duplikálás"
+                                    className="p-2 bg-gray-800 hover:bg-gray-700 text-cyan-400 rounded-lg"
+                                  >
+                                    <Copy size={15} />
+                                  </button>
+                                )}
+                                {canEditArticle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleArchiveArticle(art)}
+                                    title={art.status === 'archived' ? 'Visszaállítás' : 'Archiválás'}
+                                    className="p-2 bg-gray-800 hover:bg-gray-700 text-purple-400 rounded-lg"
+                                  >
+                                    <Archive size={15} />
+                                  </button>
+                                )}
+                                {canDeleteArticle && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDeletingArticle(art)}
+                                    title="Törlés"
+                                    className="p-2 bg-gray-800 hover:bg-red-900/50 text-red-400 rounded-lg"
+                                  >
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                                {profile?.role === 'editor' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSupportArticle(art)}
+                                    title="Üzenet a Supportnak"
+                                    className="p-2 bg-gray-800 hover:bg-cyan-900/40 text-cyan-300 rounded-lg"
+                                  >
+                                    <MessageSquare size={15} />
+                                  </button>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* DESKTOP TABLE */}
+              <div style={{ borderColor: cardBorder }} className="hidden md:block border rounded-xl overflow-hidden">
               <div tabIndex={0} role="region" aria-label="Cikkek táblázata" className="et-admin-table-wrap admin-scroll">
                 <table className="et-admin-table">
                   <thead style={{ backgroundColor: headerBg, color: mutedTextColor, borderColor: cardBorder }} className="border-b uppercase font-bold tracking-wider">
@@ -1081,6 +1255,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </table>
               </div>
             </div>
+            </>
           )}
         </div>
       )}
