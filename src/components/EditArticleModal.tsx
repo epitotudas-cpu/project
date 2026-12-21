@@ -9,7 +9,7 @@ import {
 import { slugify } from '../lib/slugify';
 import type { Article, Category } from '../lib/supabase';
 import { createArticle, updateArticle } from '../services/articleService';
-import { adjustColorBrightness } from '../services/siteSettingsService';
+import { adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
 import { useAdminTheme } from './admin/adminTheme';
 import { addArticleRedirect } from '../services/articleRedirectsService';
 import { useAuth } from '../contexts/AuthContext';
@@ -1290,30 +1290,34 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   }
 
   const {
+    siteSettings,
     cardBg,
     cardHighlight,
     cardBorder,
+    headerBg,
     inputBg,
     innerCardBg,
     textColor,
     inputTextColor,
     mutedTextColor,
-    isLightCard,
+    badgeBgColor,
+    badgeTextColor,
   } = useAdminTheme();
+  const highlightTextColor = getContrastTextColor(cardHighlight);
   const sectionBg = innerCardBg;
   const blockBg = adjustColorBrightness(cardBg, -3);
 
-  // ÉpítőTudás arculati színek (mélykék, teal, törtfehér, visszafogott lila)
-  const pageBg = isLightCard ? '#f8fafc' : '#0b1324';
-  const toolbarBg = isLightCard ? 'rgba(248, 250, 252, 0.92)' : 'rgba(15, 23, 42, 0.92)';
-  const surfaceBg = isLightCard ? '#ffffff' : 'rgba(15, 23, 42, 0.72)';
-  const tealAccent = '#0d9488';
-  const tealSoftBg = isLightCard ? 'rgba(13, 148, 136, 0.08)' : 'rgba(20, 184, 166, 0.12)';
-  const purpleAccent = '#7c3aed';
-  const purpleSoftBg = isLightCard ? 'rgba(124, 58, 237, 0.08)' : 'rgba(139, 92, 246, 0.14)';
-  const resolvedText = isLightCard ? '#0f172a' : '#f8fafc';
-  const resolvedMuted = isLightCard ? '#475569' : '#94a3b8';
-  const resolvedBorder = isLightCard ? 'rgba(15, 23, 42, 0.12)' : 'rgba(148, 163, 184, 0.18)';
+  // Központi Admin Design System (Arculat & Színek) tokenek
+  const pageBg = siteSettings.adminBgColor || cardBg;
+  const pageTextColor = getContrastTextColor(pageBg);
+  const toolbarBg = `color-mix(in srgb, var(--color-admin-surface-bg, ${headerBg}) 92%, transparent)`;
+  const surfaceBg = cardBg;
+  const accentColor = cardHighlight;
+  const accentSoftBg = badgeBgColor;
+  const accentTextOnSoft = badgeTextColor;
+  const resolvedText = textColor;
+  const resolvedMuted = mutedTextColor;
+  const resolvedBorder = cardBorder;
 
   const fieldStyle: React.CSSProperties = {
     backgroundColor: inputBg,
@@ -1346,20 +1350,18 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
   return (
     <div
+      data-et-admin-scope="true"
       style={{
         backgroundColor: pageBg,
-        color: resolvedText,
-        backgroundImage: isLightCard
-          ? 'radial-gradient(circle at 0% 0%, rgba(13, 148, 136, 0.06), transparent 40%), radial-gradient(circle at 100% 0%, rgba(124, 58, 237, 0.05), transparent 36%)'
-          : 'radial-gradient(circle at 0% 0%, rgba(20, 184, 166, 0.11), transparent 42%), radial-gradient(circle at 100% 0%, rgba(139, 92, 246, 0.09), transparent 38%)',
+        color: pageTextColor,
       }}
-      className="fixed inset-0 z-[1100] flex flex-col w-full h-[100dvh] overflow-hidden"
+      className="fixed inset-0 z-[1100] flex flex-col w-full h-[100dvh] overflow-hidden transition-colors duration-200"
       role="region"
       aria-label={isCreate ? `Új ${articleTypeLabel} létrehozása` : `${articleTypeLabel} szerkesztése`}
     >
       {/* FELSŐ RÖGZÍTETT ESZKÖZTÁR (TELJES SZÉLESSÉG) */}
       <header
-        style={{ backgroundColor: toolbarBg, borderColor: resolvedBorder }}
+        style={{ backgroundColor: toolbarBg, borderColor: resolvedBorder, color: resolvedText }}
         className="w-full shrink-0 border-b backdrop-blur-md z-20 px-3 sm:px-6 py-2.5 sm:py-3"
       >
         <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
@@ -1369,8 +1371,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
               type="button"
               onClick={handleRequestClose}
               disabled={saving}
-              style={{ borderColor: resolvedBorder, color: resolvedText, backgroundColor: surfaceBg }}
-              className="et-focus-ring inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold hover:opacity-85 transition-opacity shrink-0 cursor-pointer disabled:opacity-50"
+              style={{ borderColor: resolvedBorder, color: resolvedText, backgroundColor: innerCardBg }}
+              className="et-admin-btn-secondary et-focus-ring inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 cursor-pointer disabled:opacity-50"
             >
               <ArrowLeft size={15} />
               <span className="hidden sm:inline">{backButtonLabel}</span>
@@ -1380,7 +1382,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
                 <span
-                  style={{ backgroundColor: purpleSoftBg, color: isLightCard ? '#6d28d9' : '#c4b5fd', borderColor: `${purpleAccent}40` }}
+                  style={{ backgroundColor: accentSoftBg, color: accentTextOnSoft, borderColor: `${accentColor}45` }}
                   className="hidden md:inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-extrabold uppercase tracking-wider shrink-0"
                 >
                   {articleTypeLabel}
@@ -1409,7 +1411,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap justify-end">
             {/* Mentési állapotjelző */}
             <span
-              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+              style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedMuted }}
               className="text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 px-2.5 py-1 border rounded-full"
             >
               {saving ? (
@@ -1429,15 +1431,15 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 </>
               ) : (
                 <>
-                  <span className="w-2 h-2 rounded-full bg-teal-500 shrink-0" />
-                  <span style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }}>Mentve</span>
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="text-emerald-400">Mentve</span>
                 </>
               )}
             </span>
 
             {/* Szerkesztő / Előnézet váltó */}
             <div
-              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
+              style={{ backgroundColor: inputBg, borderColor: resolvedBorder }}
               className="flex p-0.5 border rounded-xl"
             >
               <button
@@ -1445,7 +1447,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 onClick={() => setActiveTab('editor')}
                 style={
                   activeTab === 'editor'
-                    ? { backgroundColor: tealAccent, color: '#ffffff' }
+                    ? { backgroundColor: accentColor, color: highlightTextColor }
                     : { color: resolvedMuted }
                 }
                 className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -1458,7 +1460,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 onClick={() => setActiveTab('preview')}
                 style={
                   activeTab === 'preview'
-                    ? { backgroundColor: tealAccent, color: '#ffffff' }
+                    ? { backgroundColor: accentColor, color: highlightTextColor }
                     : { color: resolvedMuted }
                 }
                 className="et-focus-ring px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
@@ -1473,12 +1475,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
               type="submit"
               form="article-editor-form"
               disabled={saving}
-              style={{ backgroundColor: tealAccent, color: '#ffffff' }}
-              className="et-focus-ring inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold shadow-sm hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+              style={{ backgroundColor: accentColor, color: highlightTextColor }}
+              className="et-admin-btn-primary et-focus-ring inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs font-extrabold shadow-sm cursor-pointer disabled:opacity-60"
             >
               {saving ? (
                 <>
-                  <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                  <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin shrink-0" />
                   <span>Mentés...</span>
                 </>
               ) : (
@@ -1496,7 +1498,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
               disabled={saving}
               aria-label="Bezárás"
               title="Bezárás"
-              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+              style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
               className="et-focus-ring p-1.5 sm:p-2 rounded-xl border hover:opacity-80 transition-opacity cursor-pointer disabled:opacity-50"
             >
               <X size={16} />
@@ -1525,20 +1527,20 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
               <div className="max-w-4xl mx-auto">
                 <div
                   style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
-                  className="border rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm"
+                  className="et-admin-glass border rounded-2xl p-6 sm:p-8 space-y-6 shadow-sm"
                 >
                   <div style={{ borderColor: resolvedBorder }} className="border-b pb-4 flex flex-wrap items-center justify-between gap-2">
-                    <span style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }} className="text-xs font-black uppercase tracking-wider">
+                    <span style={{ color: accentTextOnSoft }} className="text-xs font-black uppercase tracking-wider">
                       Cikkmegjelenítés Élő Előnézete
                     </span>
-                    <span className="text-xs opacity-70">Formázott nézet mint a nyilvános Tudástárban</span>
+                    <span style={{ color: resolvedMuted }} className="text-xs">Formázott nézet mint a nyilvános Tudástárban</span>
                   </div>
 
                   <div>
                     <h1 style={{ color: resolvedText }} className="text-2xl sm:text-3xl font-extrabold leading-tight">
                       {form.title || 'Cikk címe'}
                     </h1>
-                    <p className="text-sm opacity-80 mt-2">{form.excerpt || 'Kivonat nem lett megadva.'}</p>
+                    <p style={{ color: resolvedMuted }} className="text-sm mt-2">{form.excerpt || 'Kivonat nem lett megadva.'}</p>
                   </div>
 
                   {form.featured_image && (
@@ -1562,14 +1564,14 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 <div className="lg:col-span-8 xl:col-span-9 space-y-8 min-w-0">
                   {/* SECTION 1: ALAPADATOK (CÍM, SLUG, KIVONAT) */}
                   <section
-                    style={{ borderColor: resolvedBorder }}
-                    className="pb-6 border-b space-y-5"
+                    style={{ backgroundColor: sectionBg, borderColor: resolvedBorder }}
+                    className="border rounded-2xl p-5 sm:p-6 space-y-5 shadow-sm"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span style={{ backgroundColor: tealSoftBg, color: isLightCard ? '#0f766e' : '#2dd4bf' }} className="p-1.5 rounded-lg">
+                    <div style={{ borderColor: resolvedBorder }} className="flex items-center gap-2.5 pb-3 border-b">
+                      <span style={{ backgroundColor: accentSoftBg, color: accentTextOnSoft }} className="p-1.5 rounded-lg">
                         <BookMarked size={16} />
                       </span>
-                      <h3 style={{ color: resolvedText }} className="text-sm font-black uppercase tracking-wider">
+                      <h3 style={{ color: accentColor }} className="text-xs font-black uppercase tracking-wider">
                         1. Cikk Alapadatok
                       </h3>
                     </div>
@@ -1611,7 +1613,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <label style={labelStyle} className={labelClass}>Rövid Kivonat (Csempe leírás)</label>
-                          <span className={`text-[11px] font-mono ${form.excerpt.length > 180 ? 'text-amber-400' : 'text-gray-500'}`}>
+                          <span style={{ color: form.excerpt.length > 180 ? undefined : mutedTextColor }} className={`text-[11px] font-mono ${form.excerpt.length > 180 ? 'text-amber-400' : ''}`}>
                             {form.excerpt.length} kar.
                           </span>
                         </div>
@@ -1776,7 +1778,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       2. Cikk Tartalma ({blocks.length} blokk)
                     </h3>
                   </div>
-                  <span className="text-xs text-gray-400 italic">
+                  <span style={{ color: mutedTextColor }} className="text-xs italic">
                     Szabadon felépíthető tartalom blokkokból
                   </span>
                 </div>
@@ -1784,9 +1786,9 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 {/* BLOCK LIST */}
                 {blocks.length === 0 ? (
                   <div style={{ backgroundColor: blockBg, borderColor: cardBorder }} className="text-center py-10 border border-dashed rounded-2xl space-y-3">
-                    <Type size={32} className="mx-auto text-gray-600" />
+                    <Type size={32} style={{ color: mutedTextColor }} className="mx-auto opacity-70" />
                     <p className="text-sm font-medium" style={{ color: textColor }}>A cikk jelenleg üres.</p>
-                    <p className="text-xs text-gray-500">Kattints az alábbi gombok egyikére a tartalom felépítéséhez!</p>
+                    <p style={{ color: mutedTextColor }} className="text-xs">Kattints az alábbi gombok egyikére a tartalom felépítéséhez!</p>
                   </div>
                 ) : (
                   <div className="space-y-4">
@@ -2856,12 +2858,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                 <aside className="lg:col-span-4 xl:col-span-3 space-y-6 lg:sticky lg:top-6 min-w-0">
                   {/* PUBLIKÁLÁS ÉS MEGJELENÉS */}
                   <div
-                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
-                    className="border rounded-2xl p-5 space-y-4 shadow-sm"
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                    className="et-admin-glass border rounded-2xl p-5 space-y-4 shadow-sm"
                   >
                     <div style={{ borderColor: resolvedBorder }} className="flex items-center gap-2 pb-2.5 border-b">
-                      <Wrench size={16} style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }} />
-                      <h3 style={{ color: resolvedText }} className="text-xs font-black uppercase tracking-wider">
+                      <Wrench size={16} style={{ color: accentColor }} />
+                      <h3 style={{ color: accentColor }} className="text-xs font-black uppercase tracking-wider">
                         Publikálás &amp; Beállítások
                       </h3>
                     </div>
@@ -2942,7 +2944,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         <button
                           type="button"
                           onClick={handleAutoReadTime}
-                          style={{ color: isLightCard ? '#0f766e' : '#2dd4bf' }}
+                          style={{ color: accentColor }}
                           className="text-[11px] font-bold hover:underline flex items-center gap-1 cursor-pointer"
                         >
                           <Calculator size={11} /> Automatikus
@@ -2979,7 +2981,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         placeholder="https://..."
                       />
                       {form.featured_image.trim() && (
-                        <div style={{ borderColor: resolvedBorder }} className="mt-2.5 rounded-xl overflow-hidden border h-28 bg-black/20">
+                        <div style={{ borderColor: resolvedBorder, backgroundColor: inputBg }} className="mt-2.5 rounded-xl overflow-hidden border h-28">
                           <img
                             src={form.featured_image}
                             alt="Borítókép előnézet"
@@ -2992,12 +2994,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                   {/* SEO ÉS METAADATOK */}
                   <div
-                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
-                    className="border rounded-2xl p-5 space-y-4 shadow-sm"
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                    className="et-admin-glass border rounded-2xl p-5 space-y-4 shadow-sm"
                   >
                     <div style={{ borderColor: resolvedBorder }} className="flex items-center gap-2 pb-2.5 border-b">
-                      <Tag size={16} style={{ color: isLightCard ? '#6d28d9' : '#c4b5fd' }} />
-                      <h3 style={{ color: resolvedText }} className="text-xs font-black uppercase tracking-wider">
+                      <Tag size={16} style={{ color: accentColor }} />
+                      <h3 style={{ color: accentColor }} className="text-xs font-black uppercase tracking-wider">
                         SEO és Metaadatok
                       </h3>
                     </div>
@@ -3062,8 +3064,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                   {/* MENTÉSI ÁLLAPOT ÉS MŰVELETEK */}
                   <div
-                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder }}
-                    className="border rounded-2xl p-5 space-y-3 shadow-sm"
+                    style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                    className="et-admin-glass border rounded-2xl p-5 space-y-3 shadow-sm"
                   >
                     <p className="text-[11px] leading-relaxed" style={{ color: resolvedMuted }}>
                       Csak „Közzétéve (Published)” státuszú cikkek jelennek meg a nyilvános Tudástárban.
@@ -3103,7 +3105,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       <button
                         type="submit"
                         disabled={saving}
-                        style={{ backgroundColor: tealAccent, color: '#ffffff' }}
+                        style={{ backgroundColor: accentColor, color: highlightTextColor }}
                         className="et-admin-btn-primary et-focus-ring px-4 py-2 flex-1 justify-center shadow-sm cursor-pointer disabled:opacity-60"
                       >
                         {saving ? (
