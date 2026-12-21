@@ -1,12 +1,20 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { useEditor, EditorContent, Mark, mergeAttributes, type Editor } from '@tiptap/react';
+import StarterKit from '@tiptap/starter-kit';
+import Link from '@tiptap/extension-link';
+import Placeholder from '@tiptap/extension-placeholder';
+import { Markdown } from 'tiptap-markdown';
 import {
   X, Save, AlertCircle, Calculator, Sparkles, Plus, Trash2,
   ChevronUp, ChevronDown, Eye, Image as ImageIcon,
   Wrench, ShieldAlert, ShieldCheck, FileText, Table as TableIcon, CheckSquare,
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
-  List, Video, Lock, ArrowLeft, Bold, Italic, Strikethrough, Link2, Quote
+  List, Video, Lock, ArrowLeft, Bold, Italic, Underline, Strikethrough, Link2, Quote,
+  Heading2, Heading3, Indent, Outdent, RemoveFormatting, Undo2, Redo2,
+  AlignLeft, AlignCenter, AlignRight, AlignJustify
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
+import { sanitizeExternalUrl } from '../lib/urlUtils';
 import type { Article, Category } from '../lib/supabase';
 import { createArticle, updateArticle } from '../services/articleService';
 import { adjustColorBrightness, getContrastTextColor } from '../services/siteSettingsService';
@@ -69,6 +77,10 @@ export interface ContentBlock {
   type: BlockType;
   content?: string;
   level?: 'h2' | 'h3' | 'h4';
+  textAlign?: 'left' | 'center' | 'right' | 'justify';
+  fontSize?: 'sm' | 'base' | 'lg' | 'xl';
+  fontFamily?: 'sans' | 'serif' | 'mono';
+  indent?: 0 | 1 | 2;
   
   // Image properties
   imageUrl?: string;
@@ -1025,6 +1037,202 @@ export function applyMarkdownFormatting(
   };
 }
 
+const UnderlineMark = Mark.create({
+  name: 'underline',
+  parseHTML() {
+    return [
+      { tag: 'u' },
+      {
+        style: 'text-decoration',
+        getAttrs: (value) => (value === 'underline' ? {} : false),
+      },
+    ];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['u', mergeAttributes(HTMLAttributes), 0];
+  },
+  addStorage() {
+    return {
+      markdown: {
+        serialize: {
+          open: '<u>',
+          close: '</u>',
+          mixable: true,
+          expelEnclosingWhitespace: true,
+        },
+        parse: {},
+      },
+    };
+  },
+});
+
+function getMarkdownFromTiptap(editor: Editor | null): string {
+  if (!editor) return '';
+  const storage = editor.storage as unknown as { markdown?: { getMarkdown?: () => string } };
+  if (storage?.markdown?.getMarkdown) {
+    return storage.markdown.getMarkdown();
+  }
+  return editor.getText();
+}
+
+interface TextBlockWysiwygEditorProps {
+  block: ContentBlock;
+  isActive: boolean;
+  placeholder: string;
+  fieldStyle: React.CSSProperties;
+  borderColor: string;
+  accentColor: string;
+  mutedTextColor: string;
+  onActivate: (blockId: string, editor: Editor) => void;
+  onRegisterEditor: (blockId: string, editor: Editor | null) => void;
+  onSelectionTick: () => void;
+  onChange: (markdown: string) => void;
+}
+
+function TextBlockWysiwygEditor({
+  block,
+  isActive,
+  placeholder,
+  fieldStyle,
+  borderColor,
+  accentColor,
+  mutedTextColor,
+  onActivate,
+  onRegisterEditor,
+  onSelectionTick,
+  onChange,
+}: TextBlockWysiwygEditorProps) {
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [2, 3, 4] },
+        codeBlock: false,
+        code: false,
+        horizontalRule: false,
+      }),
+      UnderlineMark,
+      Link.configure({
+        openOnClick: false,
+        autolink: false,
+        HTMLAttributes: {
+          rel: 'noopener noreferrer',
+          target: '_blank',
+          class: 'underline underline-offset-2 font-medium',
+        },
+        validate: (href) =>
+          Boolean(sanitizeExternalUrl(href, { allowAutoHttps: true, allowRelative: true })),
+      }),
+      Placeholder.configure({
+        placeholder,
+      }),
+      Markdown.configure({
+        html: true,
+        tightLists: true,
+        bulletListMarker: '-',
+        transformPastedText: true,
+        transformCopiedText: true,
+      }),
+    ],
+    content: block.content || '',
+    editorProps: {
+      attributes: {
+        'aria-label': placeholder,
+        class: 'w-full px-3.5 py-2.5 min-h-[110px] leading-relaxed focus:outline-none break-words',
+      },
+    },
+    onFocus: ({ editor: ed }) => {
+      onActivate(block.id, ed);
+      onSelectionTick();
+    },
+    onSelectionUpdate: () => {
+      onSelectionTick();
+    },
+    onUpdate: ({ editor: ed }) => {
+      const md = getMarkdownFromTiptap(ed);
+      onChange(md);
+      onSelectionTick();
+    },
+  });
+
+  useEffect(() => {
+    onRegisterEditor(block.id, editor);
+    return () => {
+      onRegisterEditor(block.id, null);
+    };
+  }, [block.id, editor, onRegisterEditor]);
+
+  useEffect(() => {
+    if (!editor) return;
+    const incoming = block.content || '';
+    const current = getMarkdownFromTiptap(editor);
+    if (incoming !== current) {
+      editor.commands.setContent(incoming, false);
+    }
+  }, [editor, block.content]);
+
+  const alignClass =
+    block.textAlign === 'center'
+      ? 'text-center'
+      : block.textAlign === 'right'
+      ? 'text-right'
+      : block.textAlign === 'justify'
+      ? 'text-justify'
+      : 'text-left';
+  const sizeClass =
+    block.fontSize === 'sm'
+      ? 'text-sm md:text-base'
+      : block.fontSize === 'lg'
+      ? 'text-lg md:text-xl'
+      : block.fontSize === 'xl'
+      ? 'text-xl md:text-2xl'
+      : 'text-base md:text-lg';
+  const fontClass =
+    block.fontFamily === 'serif'
+      ? 'font-serif'
+      : block.fontFamily === 'mono'
+      ? 'font-mono'
+      : 'font-sans';
+  const indentClass =
+    block.indent === 2 ? 'pl-8' : block.indent === 1 ? 'pl-4' : '';
+
+  return (
+    <div
+      style={{
+        ...fieldStyle,
+        borderColor: isActive ? accentColor : borderColor,
+      }}
+      className={`et-admin-input w-full overflow-hidden transition-colors ${sizeClass} ${fontClass} ${alignClass} ${indentClass}`}
+    >
+      <div
+        style={{ ['--et-placeholder-color' as string]: mutedTextColor }}
+        className={[
+          'w-full',
+          '[&_.ProseMirror]:outline-none',
+          '[&_.ProseMirror_h2]:text-2xl [&_.ProseMirror_h2]:font-extrabold [&_.ProseMirror_h2]:mt-3 [&_.ProseMirror_h2]:mb-1.5',
+          '[&_.ProseMirror_h3]:text-xl [&_.ProseMirror_h3]:font-bold [&_.ProseMirror_h3]:mt-2.5 [&_.ProseMirror_h3]:mb-1',
+          '[&_.ProseMirror_h4]:text-lg [&_.ProseMirror_h4]:font-semibold [&_.ProseMirror_h4]:mt-2 [&_.ProseMirror_h4]:mb-1',
+          '[&_.ProseMirror_p]:my-1.5',
+          '[&_.ProseMirror_ul]:list-disc [&_.ProseMirror_ul]:pl-6 [&_.ProseMirror_ul]:my-2',
+          '[&_.ProseMirror_ol]:list-decimal [&_.ProseMirror_ol]:pl-6 [&_.ProseMirror_ol]:my-2',
+          '[&_.ProseMirror_blockquote]:border-l-4 [&_.ProseMirror_blockquote]:pl-3.5 [&_.ProseMirror_blockquote]:py-1 [&_.ProseMirror_blockquote]:my-2 [&_.ProseMirror_blockquote]:italic [&_.ProseMirror_blockquote]:opacity-90',
+          '[&_.ProseMirror_strong]:font-bold',
+          '[&_.ProseMirror_em]:italic',
+          '[&_.ProseMirror_u]:underline',
+          '[&_.ProseMirror_s]:line-through',
+          '[&_.ProseMirror_a]:underline',
+          '[&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]',
+          '[&_.ProseMirror_p.is-editor-empty:first-child::before]:opacity-55',
+          '[&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left',
+          '[&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0',
+          '[&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none',
+        ].join(' ')}
+      >
+        <EditorContent editor={editor} />
+      </div>
+    </div>
+  );
+}
+
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
   const { user, profile } = useAuth();
   const isCreate = article === null;
@@ -1072,8 +1280,9 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const [activeTextBlockId, setActiveTextBlockId] = useState<string | null>(null);
   const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('https://');
-  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
-  const lastSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [, setToolbarTick] = useState(0);
+  const editorInstancesRef = useRef<Record<string, Editor | null>>({});
 
   useEffect(() => {
     if (
@@ -1298,62 +1507,23 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     updateBlocks((prev) => prev.filter((_, i) => i !== index));
   }
 
-  function syncTextSelection(blockId: string, el: HTMLTextAreaElement) {
-    setActiveTextBlockId(blockId);
-    lastSelectionRef.current = {
-      blockId,
-      start: el.selectionStart ?? 0,
-      end: el.selectionEnd ?? 0,
-    };
-  }
+  const registerTextEditor = useCallback((blockId: string, editor: Editor | null) => {
+    if (editor) {
+      editorInstancesRef.current[blockId] = editor;
+    } else {
+      delete editorInstancesRef.current[blockId];
+    }
+  }, []);
 
-  function handleFormatTextBlock(action: TextFormatAction, customLinkUrl?: string) {
-    const targetId = activeTextBlockId;
-    if (!targetId) return;
+  const bumpToolbarTick = useCallback(() => {
+    setToolbarTick((t) => (t + 1) % 1000000);
+  }, []);
 
-    const targetIndex = blocks.findIndex((b) => b.id === targetId && b.type === 'text');
-    if (targetIndex === -1) return;
-
-    const ta = textareaRefs.current[targetId];
-    const currentValue = blocks[targetIndex].content || '';
-    const start =
-      ta && document.activeElement === ta
-        ? ta.selectionStart ?? currentValue.length
-        : lastSelectionRef.current?.blockId === targetId
-        ? lastSelectionRef.current.start
-        : currentValue.length;
-    const end =
-      ta && document.activeElement === ta
-        ? ta.selectionEnd ?? currentValue.length
-        : lastSelectionRef.current?.blockId === targetId
-        ? lastSelectionRef.current.end
-        : currentValue.length;
-
-    const { nextValue, nextStart, nextEnd } = applyMarkdownFormatting(
-      currentValue,
-      start,
-      end,
-      action,
-      customLinkUrl
+  function updateActiveTextBlockMeta(patch: Partial<ContentBlock>) {
+    if (!activeTextBlockId) return;
+    updateBlocks((list) =>
+      list.map((b) => (b.id === activeTextBlockId && b.type === 'text' ? { ...b, ...patch } : b))
     );
-
-    updateBlocks((list) => {
-      const next = [...list];
-      if (next[targetIndex] && next[targetIndex].type === 'text') {
-        next[targetIndex] = { ...next[targetIndex], content: nextValue };
-      }
-      return next;
-    });
-
-    lastSelectionRef.current = { blockId: targetId, start: nextStart, end: nextEnd };
-
-    requestAnimationFrame(() => {
-      const el = textareaRefs.current[targetId];
-      if (el) {
-        el.focus();
-        el.setSelectionRange(nextStart, nextEnd);
-      }
-    });
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -1963,92 +2133,333 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                   </div>
                 ) : (
                   <div className="flex flex-col md:flex-row items-start gap-4">
-                    {/* BAL OLDALI LEBEGŐ / STICKY FORMÁZÓ ESZKÖZTÁR */}
+                    {/* BAL OLDALI LEBEGŐ / STICKY WYSIWYG FORMÁZÓ ESZKÖZTÁR */}
                     {(() => {
                       const activeTextIndex = blocks.findIndex(
                         (b) => b.id === activeTextBlockId && b.type === 'text'
                       );
-                      const hasActiveTextBlock = activeTextIndex !== -1;
+                      const activeTextBlock = activeTextIndex !== -1 ? blocks[activeTextIndex] : null;
+                      const activeEditor =
+                        activeTextBlock && activeTextBlockId
+                          ? editorInstancesRef.current[activeTextBlockId] || null
+                          : null;
+                      const hasActive = Boolean(activeTextBlock && activeEditor);
+
                       const formatButtons: {
-                        action: TextFormatAction;
+                        id: string;
                         label: string;
                         icon: React.ReactNode;
+                        active: boolean;
+                        disabled?: boolean;
+                        onClick: () => void;
                       }[] = [
-                        { action: 'bold', label: 'Félkövér (**szöveg**)', icon: <Bold size={15} /> },
-                        { action: 'italic', label: 'Dőlt (*szöveg*)', icon: <Italic size={15} /> },
-                        { action: 'strike', label: 'Áthúzott (~~szöveg~~)', icon: <Strikethrough size={15} /> },
-                        { action: 'link', label: 'Hivatkozás ([szöveg](URL))', icon: <Link2 size={15} /> },
-                        { action: 'bullet', label: 'Felsorolás (- elem)', icon: <List size={15} /> },
-                        { action: 'numbered', label: 'Számozott lista (1. elem)', icon: <ListOrdered size={15} /> },
-                        { action: 'quote', label: 'Idézet (> szöveg)', icon: <Quote size={15} /> },
+                        {
+                          id: 'undo',
+                          label: 'Visszavonás (Ctrl+Z)',
+                          icon: <Undo2 size={14} />,
+                          active: false,
+                          disabled: !hasActive || !activeEditor?.can().undo(),
+                          onClick: () => activeEditor?.chain().focus().undo().run(),
+                        },
+                        {
+                          id: 'redo',
+                          label: 'Újra (Ctrl+Y / Ctrl+Shift+Z)',
+                          icon: <Redo2 size={14} />,
+                          active: false,
+                          disabled: !hasActive || !activeEditor?.can().redo(),
+                          onClick: () => activeEditor?.chain().focus().redo().run(),
+                        },
+                        {
+                          id: 'bold',
+                          label: 'Félkövér',
+                          icon: <Bold size={14} />,
+                          active: Boolean(activeEditor?.isActive('bold')),
+                          onClick: () => activeEditor?.chain().focus().toggleBold().run(),
+                        },
+                        {
+                          id: 'italic',
+                          label: 'Dőlt',
+                          icon: <Italic size={14} />,
+                          active: Boolean(activeEditor?.isActive('italic')),
+                          onClick: () => activeEditor?.chain().focus().toggleItalic().run(),
+                        },
+                        {
+                          id: 'underline',
+                          label: 'Aláhúzott',
+                          icon: <Underline size={14} />,
+                          active: Boolean(activeEditor?.isActive('underline')),
+                          onClick: () => activeEditor?.chain().focus().toggleMark('underline').run(),
+                        },
+                        {
+                          id: 'strike',
+                          label: 'Áthúzott',
+                          icon: <Strikethrough size={14} />,
+                          active: Boolean(activeEditor?.isActive('strike')),
+                          onClick: () => activeEditor?.chain().focus().toggleStrike().run(),
+                        },
+                        {
+                          id: 'h2',
+                          label: 'H2 címsor',
+                          icon: <Heading2 size={14} />,
+                          active: Boolean(activeEditor?.isActive('heading', { level: 2 })),
+                          onClick: () => activeEditor?.chain().focus().toggleHeading({ level: 2 }).run(),
+                        },
+                        {
+                          id: 'h3',
+                          label: 'H3 címsor',
+                          icon: <Heading3 size={14} />,
+                          active: Boolean(activeEditor?.isActive('heading', { level: 3 })),
+                          onClick: () => activeEditor?.chain().focus().toggleHeading({ level: 3 }).run(),
+                        },
+                        {
+                          id: 'bullet',
+                          label: 'Felsorolás',
+                          icon: <List size={14} />,
+                          active: Boolean(activeEditor?.isActive('bulletList')),
+                          onClick: () => activeEditor?.chain().focus().toggleBulletList().run(),
+                        },
+                        {
+                          id: 'ordered',
+                          label: 'Számozott lista',
+                          icon: <ListOrdered size={14} />,
+                          active: Boolean(activeEditor?.isActive('orderedList')),
+                          onClick: () => activeEditor?.chain().focus().toggleOrderedList().run(),
+                        },
+                        {
+                          id: 'indent',
+                          label: 'Behúzás növelése',
+                          icon: <Indent size={14} />,
+                          active: Boolean((activeTextBlock?.indent || 0) > 0),
+                          onClick: () => {
+                            if (!activeEditor || !activeTextBlock) return;
+                            if (activeEditor.can().sinkListItem('listItem')) {
+                              activeEditor.chain().focus().sinkListItem('listItem').run();
+                            } else {
+                              const nextIndent = Math.min(2, (activeTextBlock.indent || 0) + 1) as 0 | 1 | 2;
+                              updateActiveTextBlockMeta({ indent: nextIndent });
+                              activeEditor.chain().focus().run();
+                            }
+                          },
+                        },
+                        {
+                          id: 'outdent',
+                          label: 'Behúzás csökkentése',
+                          icon: <Outdent size={14} />,
+                          active: false,
+                          onClick: () => {
+                            if (!activeEditor || !activeTextBlock) return;
+                            if (activeEditor.can().liftListItem('listItem')) {
+                              activeEditor.chain().focus().liftListItem('listItem').run();
+                            } else {
+                              const nextIndent = Math.max(0, (activeTextBlock.indent || 0) - 1) as 0 | 1 | 2;
+                              updateActiveTextBlockMeta({ indent: nextIndent });
+                              activeEditor.chain().focus().run();
+                            }
+                          },
+                        },
+                        {
+                          id: 'quote',
+                          label: 'Idézetblokk',
+                          icon: <Quote size={14} />,
+                          active: Boolean(activeEditor?.isActive('blockquote')),
+                          onClick: () => activeEditor?.chain().focus().toggleBlockquote().run(),
+                        },
+                        {
+                          id: 'link',
+                          label: 'Hivatkozás beszúrása',
+                          icon: <Link2 size={14} />,
+                          active: Boolean(activeEditor?.isActive('link') || linkPopoverOpen),
+                          onClick: () => {
+                            if (!activeEditor) return;
+                            const existingHref = (activeEditor.getAttributes('link')?.href as string | undefined) || '';
+                            setLinkUrlInput(existingHref || 'https://');
+                            setLinkError(null);
+                            setLinkPopoverOpen((prev) => !prev);
+                          },
+                        },
+                        {
+                          id: 'clear',
+                          label: 'Formázás törlése',
+                          icon: <RemoveFormatting size={14} />,
+                          active: false,
+                          onClick: () => {
+                            if (!activeEditor) return;
+                            activeEditor.chain().focus().unsetAllMarks().clearNodes().run();
+                            updateActiveTextBlockMeta({ indent: 0, textAlign: 'left', fontSize: 'base', fontFamily: 'sans' });
+                          },
+                        },
                       ];
+
+                      const currentStyleValue = activeEditor?.isActive('heading', { level: 2 })
+                        ? 'h2'
+                        : activeEditor?.isActive('heading', { level: 3 })
+                        ? 'h3'
+                        : activeEditor?.isActive('blockquote')
+                        ? 'quote'
+                        : 'p';
 
                       return (
                         <aside
-                          aria-label="Szövegformázó eszköztár"
+                          aria-label="Vizuális szövegformázó eszköztár"
                           style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
-                          className="et-admin-glass border rounded-2xl p-2 w-full md:w-14 shrink-0 sticky top-2 md:top-4 z-10 flex md:flex-col items-center gap-1.5 shadow-sm relative"
+                          className="et-admin-glass border rounded-2xl p-2 w-full md:w-[76px] shrink-0 sticky top-2 md:top-4 z-10 flex md:flex-col items-center gap-1.5 shadow-sm relative"
                         >
                           <div
                             title={
-                              hasActiveTextBlock
+                              hasActive
                                 ? `Aktív szövegblokk: #${activeTextIndex + 1}`
                                 : 'Kattints egy szöveges blokkba a formázáshoz'
                             }
                             style={{
-                              backgroundColor: hasActiveTextBlock ? accentSoftBg : innerCardBg,
-                              color: hasActiveTextBlock ? accentTextOnSoft : resolvedMuted,
-                              borderColor: hasActiveTextBlock ? `${accentColor}45` : resolvedBorder,
+                              backgroundColor: hasActive ? accentSoftBg : innerCardBg,
+                              color: hasActive ? accentTextOnSoft : resolvedMuted,
+                              borderColor: hasActive ? `${accentColor}45` : resolvedBorder,
                             }}
                             className="px-2 py-1 md:w-full rounded-lg border text-[10px] font-black text-center shrink-0 select-none"
                           >
-                            {hasActiveTextBlock ? `#${activeTextIndex + 1}` : 'Tx'}
+                            {hasActive ? `#${activeTextIndex + 1}` : 'WYSIWYG'}
                           </div>
 
-                          <div className="flex md:flex-col items-center gap-1 flex-wrap">
+                          {/* Formázó gombok (2 oszlop desktopon, sorban mobilon) */}
+                          <div className="flex md:grid md:grid-cols-2 items-center gap-1 flex-wrap">
                             {formatButtons.map((btn) => (
                               <button
-                                key={btn.action}
+                                key={btn.id}
                                 type="button"
-                                disabled={!hasActiveTextBlock}
+                                disabled={!hasActive || btn.disabled}
                                 title={
-                                  hasActiveTextBlock
+                                  hasActive
                                     ? btn.label
                                     : 'Kattints egy szöveges blokkba a formázáshoz'
                                 }
                                 aria-label={btn.label}
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => {
-                                  if (btn.action === 'link') {
-                                    setLinkUrlInput('https://');
-                                    setLinkPopoverOpen((prev) => !prev);
-                                    return;
-                                  }
-                                  setLinkPopoverOpen(false);
-                                  handleFormatTextBlock(btn.action);
+                                  if (btn.id !== 'link') setLinkPopoverOpen(false);
+                                  btn.onClick();
                                 }}
                                 style={{
-                                  backgroundColor:
-                                    btn.action === 'link' && linkPopoverOpen
-                                      ? accentColor
-                                      : innerCardBg,
-                                  color:
-                                    btn.action === 'link' && linkPopoverOpen
-                                      ? highlightTextColor
-                                      : resolvedText,
-                                  borderColor: resolvedBorder,
+                                  backgroundColor: btn.active ? accentColor : innerCardBg,
+                                  color: btn.active ? highlightTextColor : resolvedText,
+                                  borderColor: btn.active ? accentColor : resolvedBorder,
                                 }}
-                                className="et-focus-ring w-9 h-9 rounded-xl border flex items-center justify-center transition-opacity hover:opacity-85 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                                className="et-focus-ring w-8 h-8 rounded-lg border flex items-center justify-center transition-opacity hover:opacity-85 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
                               >
                                 {btn.icon}
                               </button>
                             ))}
                           </div>
 
-                          {linkPopoverOpen && hasActiveTextBlock && (
+                          {/* Igazítás gombok */}
+                          <div
+                            style={{ borderColor: resolvedBorder }}
+                            className="flex md:grid md:grid-cols-2 items-center gap-1 md:pt-1.5 md:border-t md:w-full justify-items-center"
+                          >
+                            {(
+                              [
+                                { val: 'left', label: 'Balra igazítás', icon: <AlignLeft size={13} /> },
+                                { val: 'center', label: 'Középre igazítás', icon: <AlignCenter size={13} /> },
+                                { val: 'right', label: 'Jobbra igazítás', icon: <AlignRight size={13} /> },
+                                { val: 'justify', label: 'Sorkizárt', icon: <AlignJustify size={13} /> },
+                              ] as const
+                            ).map((al) => {
+                              const isCurrentAlign = (activeTextBlock?.textAlign || 'left') === al.val;
+                              return (
+                                <button
+                                  key={al.val}
+                                  type="button"
+                                  disabled={!hasActive}
+                                  title={al.label}
+                                  aria-label={al.label}
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={() => {
+                                    updateActiveTextBlockMeta({ textAlign: al.val });
+                                    activeEditor?.chain().focus().run();
+                                  }}
+                                  style={{
+                                    backgroundColor: hasActive && isCurrentAlign ? accentColor : innerCardBg,
+                                    color: hasActive && isCurrentAlign ? highlightTextColor : resolvedText,
+                                    borderColor: hasActive && isCurrentAlign ? accentColor : resolvedBorder,
+                                  }}
+                                  className="et-focus-ring w-8 h-7 rounded-lg border flex items-center justify-center hover:opacity-85 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                                >
+                                  {al.icon}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Tipográfia választók (Stílus, Méret, Betűcsalád) */}
+                          <div
+                            style={{ borderColor: resolvedBorder }}
+                            className="flex md:flex-col items-center gap-1 md:pt-1.5 md:border-t md:w-full"
+                          >
+                            <select
+                              disabled={!hasActive}
+                              aria-label="Bekezdésstílus"
+                              title="Bekezdésstílus"
+                              value={currentStyleValue}
+                              onChange={(e) => {
+                                if (!activeEditor) return;
+                                const v = e.target.value;
+                                if (v === 'h2') activeEditor.chain().focus().setHeading({ level: 2 }).run();
+                                else if (v === 'h3') activeEditor.chain().focus().setHeading({ level: 3 }).run();
+                                else if (v === 'quote') activeEditor.chain().focus().toggleBlockquote().run();
+                                else activeEditor.chain().focus().setParagraph().run();
+                              }}
+                              style={{ backgroundColor: inputBg, borderColor: resolvedBorder, color: inputTextColor }}
+                              className="text-[10px] font-bold rounded-lg border px-1 py-1 md:w-full disabled:opacity-35"
+                            >
+                              <option value="p">Normál</option>
+                              <option value="h2">H2 cím</option>
+                              <option value="h3">H3 cím</option>
+                              <option value="quote">Idézet</option>
+                            </select>
+
+                            <select
+                              disabled={!hasActive}
+                              aria-label="Betűméret"
+                              title="Betűméret"
+                              value={activeTextBlock?.fontSize || 'base'}
+                              onChange={(e) => {
+                                updateActiveTextBlockMeta({
+                                  fontSize: e.target.value as ContentBlock['fontSize'],
+                                });
+                                activeEditor?.chain().focus().run();
+                              }}
+                              style={{ backgroundColor: inputBg, borderColor: resolvedBorder, color: inputTextColor }}
+                              className="text-[10px] font-bold rounded-lg border px-1 py-1 md:w-full disabled:opacity-35"
+                            >
+                              <option value="sm">Kicsi</option>
+                              <option value="base">Normál</option>
+                              <option value="lg">Nagy</option>
+                              <option value="xl">Kiemelt</option>
+                            </select>
+
+                            <select
+                              disabled={!hasActive}
+                              aria-label="Betűcsalád"
+                              title="Betűcsalád"
+                              value={activeTextBlock?.fontFamily || 'sans'}
+                              onChange={(e) => {
+                                updateActiveTextBlockMeta({
+                                  fontFamily: e.target.value as ContentBlock['fontFamily'],
+                                });
+                                activeEditor?.chain().focus().run();
+                              }}
+                              style={{ backgroundColor: inputBg, borderColor: resolvedBorder, color: inputTextColor }}
+                              className="text-[10px] font-bold rounded-lg border px-1 py-1 md:w-full disabled:opacity-35"
+                            >
+                              <option value="sans">Sans</option>
+                              <option value="serif">Serif</option>
+                              <option value="mono">Mono</option>
+                            </select>
+                          </div>
+
+                          {linkPopoverOpen && hasActive && (
                             <div
                               style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
-                              className="et-admin-glass border rounded-xl p-3 shadow-xl w-64 space-y-2 absolute left-0 md:left-16 top-12 md:top-24 z-30"
+                              className="et-admin-glass border rounded-xl p-3 shadow-xl w-64 space-y-2 absolute left-0 md:left-20 top-12 md:top-24 z-30"
                             >
                               <label style={labelStyle} className="block text-[10px] font-bold uppercase tracking-wide">
                                 Hivatkozás URL
@@ -2058,24 +2469,58 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                 style={fieldStyle}
                                 className={`${fieldClass} text-xs`}
                                 value={linkUrlInput}
-                                onChange={(e) => setLinkUrlInput(e.target.value)}
+                                onChange={(e) => {
+                                  setLinkUrlInput(e.target.value);
+                                  setLinkError(null);
+                                }}
                                 placeholder="https://..."
                                 autoFocus
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
+                                    const trimmed = linkUrlInput.trim();
+                                    if (!trimmed) {
+                                      activeEditor?.chain().focus().extendMarkRange('link').unsetLink().run();
+                                      setLinkPopoverOpen(false);
+                                      return;
+                                    }
+                                    const safeUrl = sanitizeExternalUrl(trimmed, {
+                                      allowAutoHttps: true,
+                                      allowRelative: true,
+                                    });
+                                    if (!safeUrl) {
+                                      setLinkError('Csak biztonságos http(s) vagy relatív hivatkozás adható meg.');
+                                      return;
+                                    }
+                                    activeEditor?.chain().focus().extendMarkRange('link').setLink({ href: safeUrl }).run();
                                     setLinkPopoverOpen(false);
-                                    handleFormatTextBlock('link', linkUrlInput);
                                   } else if (e.key === 'Escape') {
                                     e.stopPropagation();
                                     setLinkPopoverOpen(false);
                                   }
                                 }}
                               />
+                              {linkError && <p className="text-[11px] text-red-400 font-semibold">{linkError}</p>}
                               <div className="flex items-center justify-end gap-1.5">
+                                {activeEditor?.isActive('link') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      activeEditor?.chain().focus().extendMarkRange('link').unsetLink().run();
+                                      setLinkPopoverOpen(false);
+                                      setLinkError(null);
+                                    }}
+                                    className="px-2 py-1 rounded-lg border border-red-500/30 text-red-400 text-[11px] font-bold cursor-pointer mr-auto"
+                                  >
+                                    Törlés
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  onClick={() => setLinkPopoverOpen(false)}
+                                  onClick={() => {
+                                    setLinkPopoverOpen(false);
+                                    setLinkError(null);
+                                  }}
                                   style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
                                   className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
                                 >
@@ -2084,8 +2529,22 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    const trimmed = linkUrlInput.trim();
+                                    if (!trimmed) {
+                                      activeEditor?.chain().focus().extendMarkRange('link').unsetLink().run();
+                                      setLinkPopoverOpen(false);
+                                      return;
+                                    }
+                                    const safeUrl = sanitizeExternalUrl(trimmed, {
+                                      allowAutoHttps: true,
+                                      allowRelative: true,
+                                    });
+                                    if (!safeUrl) {
+                                      setLinkError('Csak biztonságos http(s) vagy relatív hivatkozás adható meg.');
+                                      return;
+                                    }
+                                    activeEditor?.chain().focus().extendMarkRange('link').setLink({ href: safeUrl }).run();
                                     setLinkPopoverOpen(false);
-                                    handleFormatTextBlock('link', linkUrlInput);
                                   }}
                                   style={{ backgroundColor: accentColor, color: highlightTextColor }}
                                   className="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
@@ -2170,29 +2629,21 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                         {/* BLOCK EDITORS */}
                         {block.type === 'text' && (
-                          <textarea
-                            ref={(el) => {
-                              textareaRefs.current[block.id] = el;
-                            }}
-                            style={{
-                              ...fieldStyle,
-                              borderColor:
-                                activeTextBlockId === block.id ? accentColor : cardBorder,
-                            }}
-                            className={`${fieldClass} resize-y min-h-[80px]`}
-                            rows={3}
+                          <TextBlockWysiwygEditor
+                            block={block}
+                            isActive={activeTextBlockId === block.id}
                             placeholder="Írd ide a bekezdés tartalmát..."
-                            value={block.content || ''}
-                            onFocus={(e) => syncTextSelection(block.id, e.currentTarget)}
-                            onSelect={(e) => syncTextSelection(block.id, e.currentTarget)}
-                            onKeyUp={(e) => syncTextSelection(block.id, e.currentTarget)}
-                            onMouseUp={(e) => syncTextSelection(block.id, e.currentTarget)}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              syncTextSelection(block.id, e.currentTarget);
+                            fieldStyle={fieldStyle}
+                            borderColor={cardBorder}
+                            accentColor={accentColor}
+                            mutedTextColor={mutedTextColor}
+                            onActivate={(blockId) => setActiveTextBlockId(blockId)}
+                            onRegisterEditor={registerTextEditor}
+                            onSelectionTick={bumpToolbarTick}
+                            onChange={(val) => {
                               updateBlocks((list) => {
                                 const next = [...list];
-                                next[idx].content = val;
+                                if (next[idx]) next[idx] = { ...next[idx], content: val };
                                 return next;
                               });
                             }}

@@ -109,7 +109,7 @@ function formatDateHu(dateStr?: string | null): string {
 
 export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): React.ReactNode {
   if (!text) return text;
-  const tokenRegex = /(\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g;
+  const tokenRegex = /(\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|<u>[^<\n]+<\/u>|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g;
   const parts: React.ReactNode[] = [];
   let lastIndex = 0;
   let match: RegExpExecArray | null;
@@ -158,6 +158,12 @@ export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): R
           {token.slice(2, -2)}
         </del>
       );
+    } else if (token.startsWith('<u>') && token.endsWith('</u>')) {
+      parts.push(
+        <u key={key} className="underline underline-offset-2">
+          {token.slice(3, -4)}
+        </u>
+      );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       parts.push(
         <em key={key} className="italic">
@@ -186,6 +192,42 @@ export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React
 
   while (idx < lines.length) {
     const line = lines[idx];
+
+    const headingMatch = line.match(/^(#{2,4})\s+(.*)$/);
+    if (headingMatch) {
+      const level = headingMatch[1].length;
+      const headingText = headingMatch[2];
+      if (level === 2) {
+        nodes.push(
+          <h2
+            key={`${keyPrefix}-h2-${segmentIdx++}`}
+            className="text-2xl md:text-3xl font-extrabold text-gray-900 mt-8 mb-3 border-b border-gray-200 pb-2"
+          >
+            {renderFormattedInlineText(headingText, `${keyPrefix}-h2i-${segmentIdx}`)}
+          </h2>
+        );
+      } else if (level === 3) {
+        nodes.push(
+          <h3
+            key={`${keyPrefix}-h3-${segmentIdx++}`}
+            className="text-xl font-bold text-gray-900 mt-6 mb-2"
+          >
+            {renderFormattedInlineText(headingText, `${keyPrefix}-h3i-${segmentIdx}`)}
+          </h3>
+        );
+      } else {
+        nodes.push(
+          <h4
+            key={`${keyPrefix}-h4-${segmentIdx++}`}
+            className="text-lg font-semibold text-gray-900 mt-5 mb-2"
+          >
+            {renderFormattedInlineText(headingText, `${keyPrefix}-h4i-${segmentIdx}`)}
+          </h4>
+        );
+      }
+      idx += 1;
+      continue;
+    }
 
     if (/^>\s?/.test(line)) {
       const quoteLines: string[] = [];
@@ -245,6 +287,7 @@ export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React
     const paragraphLines: string[] = [];
     while (
       idx < lines.length &&
+      !/^#{2,4}\s+/.test(lines[idx]) &&
       !/^>\s?/.test(lines[idx]) &&
       !/^[-*]\s+/.test(lines[idx]) &&
       !/^\d+\.\s+/.test(lines[idx])
@@ -354,8 +397,36 @@ function ArticleContentRenderer({ content }: { content: string }) {
                 </figure>
               );
             }
+            const alignClass =
+              block.textAlign === 'center'
+                ? 'text-center'
+                : block.textAlign === 'right'
+                ? 'text-right'
+                : block.textAlign === 'justify'
+                ? 'text-justify'
+                : 'text-left';
+            const sizeClass =
+              block.fontSize === 'sm'
+                ? 'text-sm md:text-base'
+                : block.fontSize === 'lg'
+                ? 'text-lg md:text-xl'
+                : block.fontSize === 'xl'
+                ? 'text-xl md:text-2xl'
+                : 'text-base md:text-lg';
+            const fontClass =
+              block.fontFamily === 'serif'
+                ? 'font-serif'
+                : block.fontFamily === 'mono'
+                ? 'font-mono'
+                : 'font-sans';
+            const indentClass =
+              block.indent === 2 ? 'pl-8' : block.indent === 1 ? 'pl-4' : '';
+
             return (
-              <div key={block.id || index}>
+              <div
+                key={block.id || index}
+                className={`text-gray-800 ${sizeClass} ${fontClass} ${alignClass} ${indentClass}`}
+              >
                 {renderFormattedTextBlock(txt, `block-${block.id || index}`)}
               </div>
             );
