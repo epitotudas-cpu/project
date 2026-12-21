@@ -231,6 +231,8 @@ export interface GuideSEOData {
   metaDescription: string;
   primaryKeyword: string;
   relatedKeywords: string;
+  coverImageSource?: string;
+  coverImageSourceUrl?: string;
 }
 
 export type SourceType =
@@ -301,6 +303,8 @@ const DEFAULT_SEO: GuideSEOData = {
   metaDescription: '',
   primaryKeyword: '',
   relatedKeywords: '',
+  coverImageSource: '',
+  coverImageSourceUrl: '',
 };
 
 function formFromArticle(article: Article): FormState {
@@ -2317,7 +2321,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                             }}
                             className="px-2 py-1 md:w-full rounded-lg border text-[10px] font-black text-center shrink-0 select-none"
                           >
-                            {hasActive ? `#${activeTextIndex + 1}` : 'WYSIWYG'}
+                            {hasActive ? `#${activeTextIndex + 1}` : '#'}
                           </div>
 
                           {/* Formázó gombok (2 oszlop desktopon, sorban mobilon) */}
@@ -3761,6 +3765,36 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           />
                         </div>
                       )}
+
+                      <div className="mt-3 space-y-2.5">
+                        <div>
+                          <label style={labelStyle} className={labelClass}>Borítókép forrása (opcionális)</label>
+                          <input
+                            style={fieldStyle}
+                            className={fieldClass}
+                            value={seo.coverImageSource || ''}
+                            onChange={(e) => {
+                              setSeo((prev) => ({ ...prev, coverImageSource: e.target.value }));
+                              setDirty(true);
+                            }}
+                            placeholder="Pl. Pexels, ÉMI, saját fotó"
+                          />
+                        </div>
+                        <div>
+                          <label style={labelStyle} className={labelClass}>Borítókép forrás URL-je (opcionális)</label>
+                          <input
+                            type="url"
+                            style={fieldStyle}
+                            className={fieldClass}
+                            value={seo.coverImageSourceUrl || ''}
+                            onChange={(e) => {
+                              setSeo((prev) => ({ ...prev, coverImageSourceUrl: e.target.value }));
+                              setDirty(true);
+                            }}
+                            placeholder="https://..."
+                          />
+                        </div>
+                      </div>
                     </div>
                   </div>
 

@@ -1148,15 +1148,29 @@ export default function ArticlePage({ onNavigate, articleSlug }: ArticlePageProp
               <div className="space-y-8 w-full min-w-0">
                 
                 {/* Featured Image */}
-                {articleSettings.showFeaturedImage && article.featured_image && (
-                  <div className="rounded-3xl overflow-hidden shadow-md border border-gray-200 bg-gray-100 aspect-[16/9] w-full">
-                    <img
-                      src={article.featured_image}
-                      alt={article.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
+                {articleSettings.showFeaturedImage && article.featured_image && (() => {
+                  const { seo: coverSeo } = parseBlocksFromContent(article.content || '');
+                  const coverSourceLine = renderImageSourceLine(
+                    coverSeo.coverImageSource,
+                    coverSeo.coverImageSourceUrl
+                  );
+                  return (
+                    <figure className="space-y-2">
+                      <div className="rounded-3xl overflow-hidden shadow-md border border-gray-200 bg-gray-100 aspect-[16/9] w-full">
+                        <img
+                          src={article.featured_image}
+                          alt={article.title}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      {coverSourceLine && (
+                        <figcaption className="px-2 text-center">
+                          {coverSourceLine}
+                        </figcaption>
+                      )}
+                    </figure>
+                  );
+                })()}
 
                 {/* Main Article Content Card */}
                 <div className="bg-white rounded-3xl p-6 sm:p-8 md:p-10 border border-gray-200/90 shadow-xs space-y-8">
