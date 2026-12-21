@@ -4,7 +4,7 @@ import {
   ChevronUp, ChevronDown, Eye, Image as ImageIcon,
   Wrench, ShieldAlert, ShieldCheck, FileText, Table as TableIcon, CheckSquare,
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
-  List, Video, Lock, ArrowLeft
+  List, Video, Lock, ArrowLeft, Bold, Italic, Strikethrough, Link2, Quote
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
 import type { Article, Category } from '../lib/supabase';
@@ -917,6 +917,114 @@ const STARTER_TEMPLATES: Record<
 // MAIN COMPONENT
 // ----------------------------------------------------------------------
 
+export type TextFormatAction =
+  | 'bold'
+  | 'italic'
+  | 'strike'
+  | 'link'
+  | 'bullet'
+  | 'numbered'
+  | 'quote';
+
+export function applyMarkdownFormatting(
+  value: string,
+  start: number,
+  end: number,
+  action: TextFormatAction,
+  linkUrl?: string
+): { nextValue: string; nextStart: number; nextEnd: number } {
+  const safeStart = Math.max(0, Math.min(start, value.length));
+  const safeEnd = Math.max(safeStart, Math.min(end, value.length));
+
+  if (action === 'bold' || action === 'italic' || action === 'strike') {
+    const map = {
+      bold: { prefix: '**', suffix: '**', placeholder: 'félkövér szöveg' },
+      italic: { prefix: '*', suffix: '*', placeholder: 'dőlt szöveg' },
+      strike: { prefix: '~~', suffix: '~~', placeholder: 'áthúzott szöveg' },
+    }[action];
+
+    if (safeStart !== safeEnd) {
+      const selected = value.slice(safeStart, safeEnd);
+      const before = value.slice(Math.max(0, safeStart - map.prefix.length), safeStart);
+      const after = value.slice(safeEnd, safeEnd + map.suffix.length);
+      if (before === map.prefix && after === map.suffix) {
+        return {
+          nextValue:
+            value.slice(0, safeStart - map.prefix.length) +
+            selected +
+            value.slice(safeEnd + map.suffix.length),
+          nextStart: safeStart - map.prefix.length,
+          nextEnd: safeEnd - map.prefix.length,
+        };
+      }
+      return {
+        nextValue: value.slice(0, safeStart) + map.prefix + selected + map.suffix + value.slice(safeEnd),
+        nextStart: safeStart + map.prefix.length,
+        nextEnd: safeEnd + map.prefix.length,
+      };
+    }
+
+    const nextValue =
+      value.slice(0, safeStart) + map.prefix + map.placeholder + map.suffix + value.slice(safeEnd);
+    return {
+      nextValue,
+      nextStart: safeStart + map.prefix.length,
+      nextEnd: safeStart + map.prefix.length + map.placeholder.length,
+    };
+  }
+
+  if (action === 'link') {
+    const cleanUrl = (linkUrl || 'https://').trim() || 'https://';
+    const label = safeStart !== safeEnd ? value.slice(safeStart, safeEnd) : 'hivatkozás';
+    const nextValue =
+      value.slice(0, safeStart) + `[${label}](${cleanUrl})` + value.slice(safeEnd);
+    return {
+      nextValue,
+      nextStart: safeStart + 1,
+      nextEnd: safeStart + 1 + label.length,
+    };
+  }
+
+  const lineStart = safeStart === 0 ? 0 : value.lastIndexOf('\n', safeStart - 1) + 1;
+  const rawLineEnd = value.indexOf('\n', safeEnd);
+  const lineEnd = rawLineEnd === -1 ? value.length : rawLineEnd;
+  const blockSlice = value.slice(lineStart, lineEnd);
+  const lines = blockSlice.split('\n');
+
+  const checkRegex =
+    action === 'bullet'
+      ? /^[-*]\s+/
+      : action === 'numbered'
+      ? /^\d+\.\s+/
+      : /^>\s?/;
+
+  const nonEmptyLines = lines.filter((l) => l.trim().length > 0);
+  const allMatched =
+    nonEmptyLines.length > 0 && nonEmptyLines.every((l) => checkRegex.test(l));
+
+  let numberedIdx = 1;
+  const nextLines = lines.map((line) => {
+    if (allMatched) {
+      return line.replace(checkRegex, '');
+    }
+    if (line.trim().length === 0 && lines.length > 1) {
+      return line;
+    }
+    const stripped = line.replace(/^([-*]\s+|\d+\.\s+|>\s?)/, '');
+    if (action === 'bullet') return `- ${stripped}`;
+    if (action === 'numbered') return `${numberedIdx++}. ${stripped}`;
+    return `> ${stripped}`;
+  });
+
+  const replaced = nextLines.join('\n');
+  const nextValue = value.slice(0, lineStart) + replaced + value.slice(lineEnd);
+  return {
+    nextValue,
+    nextStart: lineStart,
+    nextEnd: lineStart + replaced.length,
+  };
+}
+
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
   const { user, profile } = useAuth();
   const isCreate = article === null;
@@ -961,6 +1069,11 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const [dirty, setDirty] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const savingRef = useRef(false);
+  const [activeTextBlockId, setActiveTextBlockId] = useState<string | null>(null);
+  const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('https://');
+  const textareaRefs = useRef<Record<string, HTMLTextAreaElement | null>>({});
+  const lastSelectionRef = useRef<{ blockId: string; start: number; end: number } | null>(null);
 
   useEffect(() => {
     if (
@@ -1183,6 +1296,64 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
   function removeBlock(index: number) {
     updateBlocks((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function syncTextSelection(blockId: string, el: HTMLTextAreaElement) {
+    setActiveTextBlockId(blockId);
+    lastSelectionRef.current = {
+      blockId,
+      start: el.selectionStart ?? 0,
+      end: el.selectionEnd ?? 0,
+    };
+  }
+
+  function handleFormatTextBlock(action: TextFormatAction, customLinkUrl?: string) {
+    const targetId = activeTextBlockId;
+    if (!targetId) return;
+
+    const targetIndex = blocks.findIndex((b) => b.id === targetId && b.type === 'text');
+    if (targetIndex === -1) return;
+
+    const ta = textareaRefs.current[targetId];
+    const currentValue = blocks[targetIndex].content || '';
+    const start =
+      ta && document.activeElement === ta
+        ? ta.selectionStart ?? currentValue.length
+        : lastSelectionRef.current?.blockId === targetId
+        ? lastSelectionRef.current.start
+        : currentValue.length;
+    const end =
+      ta && document.activeElement === ta
+        ? ta.selectionEnd ?? currentValue.length
+        : lastSelectionRef.current?.blockId === targetId
+        ? lastSelectionRef.current.end
+        : currentValue.length;
+
+    const { nextValue, nextStart, nextEnd } = applyMarkdownFormatting(
+      currentValue,
+      start,
+      end,
+      action,
+      customLinkUrl
+    );
+
+    updateBlocks((list) => {
+      const next = [...list];
+      if (next[targetIndex] && next[targetIndex].type === 'text') {
+        next[targetIndex] = { ...next[targetIndex], content: nextValue };
+      }
+      return next;
+    });
+
+    lastSelectionRef.current = { blockId: targetId, start: nextStart, end: nextEnd };
+
+    requestAnimationFrame(() => {
+      const el = textareaRefs.current[targetId];
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextStart, nextEnd);
+      }
+    });
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -1783,7 +1954,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                   </span>
                 </div>
 
-                {/* BLOCK LIST */}
+                {/* BLOCK LIST + BAL OLDALI KONTEXTUSÉRZÉKENY FORMÁZÓ ESZKÖZTÁR */}
                 {blocks.length === 0 ? (
                   <div style={{ backgroundColor: blockBg, borderColor: cardBorder }} className="text-center py-10 border border-dashed rounded-2xl space-y-3">
                     <Type size={32} style={{ color: mutedTextColor }} className="mx-auto opacity-70" />
@@ -1791,8 +1962,145 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                     <p style={{ color: mutedTextColor }} className="text-xs">Kattints az alábbi gombok egyikére a tartalom felépítéséhez!</p>
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    {blocks.map((block, idx) => (
+                  <div className="flex flex-col md:flex-row items-start gap-4">
+                    {/* BAL OLDALI LEBEGŐ / STICKY FORMÁZÓ ESZKÖZTÁR */}
+                    {(() => {
+                      const activeTextIndex = blocks.findIndex(
+                        (b) => b.id === activeTextBlockId && b.type === 'text'
+                      );
+                      const hasActiveTextBlock = activeTextIndex !== -1;
+                      const formatButtons: {
+                        action: TextFormatAction;
+                        label: string;
+                        icon: React.ReactNode;
+                      }[] = [
+                        { action: 'bold', label: 'Félkövér (**szöveg**)', icon: <Bold size={15} /> },
+                        { action: 'italic', label: 'Dőlt (*szöveg*)', icon: <Italic size={15} /> },
+                        { action: 'strike', label: 'Áthúzott (~~szöveg~~)', icon: <Strikethrough size={15} /> },
+                        { action: 'link', label: 'Hivatkozás ([szöveg](URL))', icon: <Link2 size={15} /> },
+                        { action: 'bullet', label: 'Felsorolás (- elem)', icon: <List size={15} /> },
+                        { action: 'numbered', label: 'Számozott lista (1. elem)', icon: <ListOrdered size={15} /> },
+                        { action: 'quote', label: 'Idézet (> szöveg)', icon: <Quote size={15} /> },
+                      ];
+
+                      return (
+                        <aside
+                          aria-label="Szövegformázó eszköztár"
+                          style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                          className="et-admin-glass border rounded-2xl p-2 w-full md:w-14 shrink-0 sticky top-2 md:top-4 z-10 flex md:flex-col items-center gap-1.5 shadow-sm relative"
+                        >
+                          <div
+                            title={
+                              hasActiveTextBlock
+                                ? `Aktív szövegblokk: #${activeTextIndex + 1}`
+                                : 'Kattints egy szöveges blokkba a formázáshoz'
+                            }
+                            style={{
+                              backgroundColor: hasActiveTextBlock ? accentSoftBg : innerCardBg,
+                              color: hasActiveTextBlock ? accentTextOnSoft : resolvedMuted,
+                              borderColor: hasActiveTextBlock ? `${accentColor}45` : resolvedBorder,
+                            }}
+                            className="px-2 py-1 md:w-full rounded-lg border text-[10px] font-black text-center shrink-0 select-none"
+                          >
+                            {hasActiveTextBlock ? `#${activeTextIndex + 1}` : 'Tx'}
+                          </div>
+
+                          <div className="flex md:flex-col items-center gap-1 flex-wrap">
+                            {formatButtons.map((btn) => (
+                              <button
+                                key={btn.action}
+                                type="button"
+                                disabled={!hasActiveTextBlock}
+                                title={
+                                  hasActiveTextBlock
+                                    ? btn.label
+                                    : 'Kattints egy szöveges blokkba a formázáshoz'
+                                }
+                                aria-label={btn.label}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  if (btn.action === 'link') {
+                                    setLinkUrlInput('https://');
+                                    setLinkPopoverOpen((prev) => !prev);
+                                    return;
+                                  }
+                                  setLinkPopoverOpen(false);
+                                  handleFormatTextBlock(btn.action);
+                                }}
+                                style={{
+                                  backgroundColor:
+                                    btn.action === 'link' && linkPopoverOpen
+                                      ? accentColor
+                                      : innerCardBg,
+                                  color:
+                                    btn.action === 'link' && linkPopoverOpen
+                                      ? highlightTextColor
+                                      : resolvedText,
+                                  borderColor: resolvedBorder,
+                                }}
+                                className="et-focus-ring w-9 h-9 rounded-xl border flex items-center justify-center transition-opacity hover:opacity-85 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer shrink-0"
+                              >
+                                {btn.icon}
+                              </button>
+                            ))}
+                          </div>
+
+                          {linkPopoverOpen && hasActiveTextBlock && (
+                            <div
+                              style={{ backgroundColor: surfaceBg, borderColor: resolvedBorder, color: resolvedText }}
+                              className="et-admin-glass border rounded-xl p-3 shadow-xl w-64 space-y-2 absolute left-0 md:left-16 top-12 md:top-24 z-30"
+                            >
+                              <label style={labelStyle} className="block text-[10px] font-bold uppercase tracking-wide">
+                                Hivatkozás URL
+                              </label>
+                              <input
+                                type="url"
+                                style={fieldStyle}
+                                className={`${fieldClass} text-xs`}
+                                value={linkUrlInput}
+                                onChange={(e) => setLinkUrlInput(e.target.value)}
+                                placeholder="https://..."
+                                autoFocus
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    setLinkPopoverOpen(false);
+                                    handleFormatTextBlock('link', linkUrlInput);
+                                  } else if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    setLinkPopoverOpen(false);
+                                  }
+                                }}
+                              />
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setLinkPopoverOpen(false)}
+                                  style={{ backgroundColor: innerCardBg, borderColor: resolvedBorder, color: resolvedText }}
+                                  className="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                                >
+                                  Mégse
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLinkPopoverOpen(false);
+                                    handleFormatTextBlock('link', linkUrlInput);
+                                  }}
+                                  style={{ backgroundColor: accentColor, color: highlightTextColor }}
+                                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                                >
+                                  Beszúrás
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </aside>
+                      );
+                    })()}
+
+                    <div className="flex-1 min-w-0 w-full space-y-4">
+                      {blocks.map((block, idx) => (
                       <div
                         key={block.id}
                         style={{ backgroundColor: blockBg, borderColor: cardBorder }}
@@ -1863,13 +2171,25 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         {/* BLOCK EDITORS */}
                         {block.type === 'text' && (
                           <textarea
-                            style={fieldStyle}
+                            ref={(el) => {
+                              textareaRefs.current[block.id] = el;
+                            }}
+                            style={{
+                              ...fieldStyle,
+                              borderColor:
+                                activeTextBlockId === block.id ? accentColor : cardBorder,
+                            }}
                             className={`${fieldClass} resize-y min-h-[80px]`}
                             rows={3}
                             placeholder="Írd ide a bekezdés tartalmát..."
                             value={block.content || ''}
+                            onFocus={(e) => syncTextSelection(block.id, e.currentTarget)}
+                            onSelect={(e) => syncTextSelection(block.id, e.currentTarget)}
+                            onKeyUp={(e) => syncTextSelection(block.id, e.currentTarget)}
+                            onMouseUp={(e) => syncTextSelection(block.id, e.currentTarget)}
                             onChange={(e) => {
                               const val = e.target.value;
+                              syncTextSelection(block.id, e.currentTarget);
                               updateBlocks((list) => {
                                 const next = [...list];
                                 next[idx].content = val;
@@ -2812,6 +3132,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         )}
                       </div>
                     ))}
+                    </div>
                   </div>
                 )}
 

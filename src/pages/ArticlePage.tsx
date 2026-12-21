@@ -107,6 +107,165 @@ function formatDateHu(dateStr?: string | null): string {
   }
 }
 
+export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): React.ReactNode {
+  if (!text) return text;
+  const tokenRegex = /(\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g;
+  const parts: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let tokenIdx = 0;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(text.slice(lastIndex, match.index));
+    }
+
+    const token = match[0];
+    const key = `${keyPrefix}-${tokenIdx++}`;
+
+    if (token.startsWith('[')) {
+      const linkMatch = token.match(/^\[([^\]\n]+)\]\(([^)\n]+)\)$/);
+      if (linkMatch) {
+        const [, label, rawUrl] = linkMatch;
+        const safeUrl = sanitizeExternalUrl(rawUrl, { allowAutoHttps: true });
+        if (safeUrl) {
+          parts.push(
+            <a
+              key={key}
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-accent underline underline-offset-2 hover:opacity-80 font-medium"
+            >
+              {label}
+            </a>
+          );
+        } else {
+          parts.push(label);
+        }
+      } else {
+        parts.push(token);
+      }
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      parts.push(
+        <strong key={key} className="font-bold text-gray-900">
+          {token.slice(2, -2)}
+        </strong>
+      );
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      parts.push(
+        <del key={key} className="line-through opacity-75">
+          {token.slice(2, -2)}
+        </del>
+      );
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      parts.push(
+        <em key={key} className="italic">
+          {token.slice(1, -1)}
+        </em>
+      );
+    } else {
+      parts.push(token);
+    }
+
+    lastIndex = match.index + token.length;
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(text.slice(lastIndex));
+  }
+
+  return parts.length > 0 ? parts : text;
+}
+
+export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React.ReactNode {
+  const lines = text.split('\n');
+  const nodes: React.ReactNode[] = [];
+  let idx = 0;
+  let segmentIdx = 0;
+
+  while (idx < lines.length) {
+    const line = lines[idx];
+
+    if (/^>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      while (idx < lines.length && /^>\s?/.test(lines[idx])) {
+        quoteLines.push(lines[idx].replace(/^>\s?/, ''));
+        idx += 1;
+      }
+      nodes.push(
+        <blockquote
+          key={`${keyPrefix}-q-${segmentIdx++}`}
+          className="my-4 pl-4 border-l-4 border-accent/60 bg-gray-50/80 py-2.5 pr-4 rounded-r-xl italic text-gray-700 whitespace-pre-line"
+        >
+          {renderFormattedInlineText(quoteLines.join('\n'), `${keyPrefix}-qi-${segmentIdx}`)}
+        </blockquote>
+      );
+      continue;
+    }
+
+    if (/^[-*]\s+/.test(line)) {
+      const bulletItems: string[] = [];
+      while (idx < lines.length && /^[-*]\s+/.test(lines[idx])) {
+        bulletItems.push(lines[idx].replace(/^[-*]\s+/, ''));
+        idx += 1;
+      }
+      nodes.push(
+        <ul
+          key={`${keyPrefix}-ul-${segmentIdx++}`}
+          className="my-4 space-y-1.5 pl-6 list-disc text-gray-800 text-base md:text-lg leading-relaxed"
+        >
+          {bulletItems.map((item, itemIdx) => (
+            <li key={itemIdx}>{renderFormattedInlineText(item, `${keyPrefix}-uli-${segmentIdx}-${itemIdx}`)}</li>
+          ))}
+        </ul>
+      );
+      continue;
+    }
+
+    if (/^\d+\.\s+/.test(line)) {
+      const orderedItems: string[] = [];
+      while (idx < lines.length && /^\d+\.\s+/.test(lines[idx])) {
+        orderedItems.push(lines[idx].replace(/^\d+\.\s+/, ''));
+        idx += 1;
+      }
+      nodes.push(
+        <ol
+          key={`${keyPrefix}-ol-${segmentIdx++}`}
+          className="my-4 space-y-1.5 pl-6 list-decimal text-gray-800 text-base md:text-lg leading-relaxed"
+        >
+          {orderedItems.map((item, itemIdx) => (
+            <li key={itemIdx}>{renderFormattedInlineText(item, `${keyPrefix}-oli-${segmentIdx}-${itemIdx}`)}</li>
+          ))}
+        </ol>
+      );
+      continue;
+    }
+
+    const paragraphLines: string[] = [];
+    while (
+      idx < lines.length &&
+      !/^>\s?/.test(lines[idx]) &&
+      !/^[-*]\s+/.test(lines[idx]) &&
+      !/^\d+\.\s+/.test(lines[idx])
+    ) {
+      paragraphLines.push(lines[idx]);
+      idx += 1;
+    }
+    const paragraphText = paragraphLines.join('\n');
+    nodes.push(
+      <p
+        key={`${keyPrefix}-p-${segmentIdx++}`}
+        className="text-gray-800 text-base md:text-lg leading-relaxed my-4 whitespace-pre-line"
+      >
+        {renderFormattedInlineText(paragraphText, `${keyPrefix}-pi-${segmentIdx}`)}
+      </p>
+    );
+  }
+
+  return nodes.length === 1 ? nodes[0] : <>{nodes}</>;
+}
+
 function ArticleContentRenderer({ content }: { content: string }) {
   const { blocks } = parseBlocksFromContent(content);
   const [activeLightboxImg, setActiveLightboxImg] = useState<{ url: string; alt: string; caption?: string } | null>(null);
@@ -196,9 +355,9 @@ function ArticleContentRenderer({ content }: { content: string }) {
               );
             }
             return (
-              <p key={block.id || index} className="text-gray-800 text-base md:text-lg leading-relaxed my-4 whitespace-pre-line">
-                {txt}
-              </p>
+              <div key={block.id || index}>
+                {renderFormattedTextBlock(txt, `block-${block.id || index}`)}
+              </div>
             );
           }
 
