@@ -9,59 +9,87 @@ import {
 } from '../lib/supabase';
 import { getStoredCreatives } from './bannerCreativeService';
 
-const STORAGE_KEY_ADVERTISERS = 'epitotudas_advertisers_v1';
-const SUPABASE_SYSTEM_ID_ADVERTISERS = '00000000-0000-0000-0000-000000000021';
 const STORAGE_KEY_PLACEMENTS = 'epitotudas_ad_placements_v1';
 const STORAGE_KEY_PAYMENTS = 'epitotudas_ad_payments_v1';
 const STORAGE_KEY_NOTIFICATIONS = 'epitotudas_ad_notifications_v1';
 
-export const DEFAULT_ADVERTISERS: Advertiser[] = [
-  {
-    id: 'adv-bosch',
-    name: 'Bosch Professional Magyarország',
-    logoUrl: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=300&q=80',
-    contactName: 'Kovács Andrea',
-    contactEmail: 'andrea.kovacs@bosch.hu',
-    contactPhone: '+36 1 432 5678',
-    contactRole: 'Brand Menedzser',
-    category: 'gyarto',
-    websiteUrl: 'https://www.bosch-professional.com/hu/hu/',
-    notes: 'Szerszámgép & lézeres szintező akciók.',
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'adv-milwaukee',
-    name: 'Milwaukee Tool Magyarország',
-    logoUrl: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=300&q=80',
-    contactName: 'Tóth Balázs',
-    contactEmail: 'balazs.toth@milwaukeetool.eu',
-    contactPhone: '+36 70 999 4321',
-    contactRole: 'Értékesítési Igazgató',
-    category: 'gyarto',
-    websiteUrl: 'https://www.milwaukeetool.eu',
-    notes: 'Akkus fúrókalapácsok & Heavy Duty gépek.',
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 'adv-knauf',
-    name: 'Knauf Gipszkarton Kft.',
-    logoUrl: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=300&q=80',
-    contactName: 'Szabó Péter',
-    contactEmail: 'peter.szabo@knauf.hu',
-    contactPhone: '+36 1 234 5678',
-    contactRole: 'Termék Menedzser',
-    category: 'gyarto',
-    websiteUrl: 'https://www.knauf.hu',
-    notes: 'Szárazépítészeti & gipszkarton rendszerek.',
-    isActive: true,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
+const VALID_ADVERTISER_CATEGORIES = new Set<Advertiser['category']>([
+  'gyarto',
+  'kereskedo',
+  'ceg',
+  'iskola',
+  'szolgaltato',
+]);
+
+export interface AdvertiserMutationInput {
+  name: string;
+  logoUrl?: string;
+  contactName: string;
+  contactEmail: string;
+  contactPhone?: string;
+  contactRole?: string;
+  category?: Advertiser['category'];
+  websiteUrl?: string;
+  notes?: string;
+  isActive?: boolean;
+}
+
+function normalizeAdvertiserCategory(raw: unknown): Advertiser['category'] {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim() as Advertiser['category'];
+    if (VALID_ADVERTISER_CATEGORIES.has(trimmed)) {
+      return trimmed;
+    }
+  }
+  return 'ceg';
+}
+
+function mapAdvertiserRow(row: Record<string, unknown>): Advertiser {
+  const nowIso = new Date().toISOString();
+  return {
+    id: String(row.id ?? ''),
+    name: String(row.name ?? ''),
+    logoUrl: typeof row.logo_url === 'string' && row.logo_url.trim() ? row.logo_url : undefined,
+    contactName: String(row.contact_name ?? ''),
+    contactEmail: String(row.contact_email ?? ''),
+    contactPhone: typeof row.contact_phone === 'string' && row.contact_phone.trim() ? row.contact_phone : undefined,
+    contactRole: typeof row.contact_role === 'string' && row.contact_role.trim() ? row.contact_role : undefined,
+    category: normalizeAdvertiserCategory(row.category),
+    websiteUrl: typeof row.website_url === 'string' && row.website_url.trim() ? row.website_url : undefined,
+    notes: typeof row.notes === 'string' && row.notes.trim() ? row.notes : undefined,
+    isActive: row.is_active !== false,
+    createdAt: typeof row.created_at === 'string' ? row.created_at : nowIso,
+    updatedAt: typeof row.updated_at === 'string' ? row.updated_at : nowIso,
+  };
+}
+
+function validateAdvertiserInput(input: AdvertiserMutationInput): {
+  name: string;
+  contactName: string;
+  contactEmail: string;
+} {
+  const name = typeof input.name === 'string' ? input.name.trim() : '';
+  const contactName = typeof input.contactName === 'string' ? input.contactName.trim() : '';
+  const contactEmail = typeof input.contactEmail === 'string' ? input.contactEmail.trim() : '';
+
+  if (!name) {
+    throw new Error('A hirdető cégnevének megadása kötelező.');
+  }
+  if (!contactName) {
+    throw new Error('A kapcsolattartó nevének megadása kötelező.');
+  }
+  if (!contactEmail) {
+    throw new Error('A kapcsolattartó e-mail címének megadása kötelező.');
+  }
+
+  return { name, contactName, contactEmail };
+}
+
+function dispatchAdvertisersChanged(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('advertisers-changed'));
+  }
+}
 
 export const DEFAULT_PLACEMENTS: AdPlacement[] = [
   {
@@ -204,60 +232,112 @@ export const DEFAULT_NOTIFICATIONS: AdNotification[] = [
   },
 ];
 
-// Helper: Advertisers
-export function getAdvertisers(): Advertiser[] {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(STORAGE_KEY_ADVERTISERS);
-      if (raw !== null) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          return parsed.filter((a) => a.id !== 'adv-leier' && !a.name?.includes('Leier'));
-        }
-      }
-    }
-  } catch (e) {
-    console.error('Hiba a hirdetők olvasásakor:', e);
-  }
-  return DEFAULT_ADVERTISERS.filter((a) => a.id !== 'adv-leier');
-}
-
-export async function saveAdvertisers(advertisers: Advertiser[]): Promise<void> {
-  try {
-    const sanitized = advertisers.filter((a) => a.id !== 'adv-leier' && !a.name?.includes('Leier'));
-    await writeAppConfig('__SYSTEM_CONFIG_ADVERTISERS__', sanitized, {
-      id: SUPABASE_SYSTEM_ID_ADVERTISERS,
-      slug: 'system-advertisers-config',
-    });
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY_ADVERTISERS, JSON.stringify(sanitized));
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event('advertisers-changed'));
-    }
-  } catch (e) {
-    console.error('Hiba a hirdetők mentésekor:', e);
-    throw e;
-  }
-}
-
+// Helper: Advertisers (public.advertisers)
 export async function listAdvertisers(): Promise<Advertiser[]> {
-  let list = getAdvertisers();
+  const { data, error } = await supabase
+    .from('advertisers')
+    .select('*')
+    .order('created_at', { ascending: false });
 
-  try {
-    const cloudList = await readAppConfig<Advertiser[]>(
-      '__SYSTEM_CONFIG_ADVERTISERS__',
-      SUPABASE_SYSTEM_ID_ADVERTISERS
-    );
-    if (Array.isArray(cloudList)) {
-      list = cloudList.filter((a: Advertiser) => a.id !== 'adv-leier' && !a.name?.includes('Leier'));
-      try { localStorage.setItem(STORAGE_KEY_ADVERTISERS, JSON.stringify(list)); } catch { /* ignore */ }
-    }
-  } catch (err) {
-    void err;
+  if (error) {
+    console.error('Hiba a hirdetők betöltésekor:', error);
+    throw new Error(error.message || 'Nem sikerült betölteni a hirdetőket.');
   }
 
-  return list;
+  return (data || []).map((row) => mapAdvertiserRow(row as Record<string, unknown>));
+}
+
+export async function createAdvertiser(input: AdvertiserMutationInput): Promise<Advertiser> {
+  const { name, contactName, contactEmail } = validateAdvertiserInput(input);
+
+  const payload = {
+    name,
+    logo_url: input.logoUrl?.trim() || null,
+    contact_name: contactName,
+    contact_email: contactEmail,
+    contact_phone: input.contactPhone?.trim() || null,
+    contact_role: input.contactRole?.trim() || null,
+    category: normalizeAdvertiserCategory(input.category),
+    website_url: input.websiteUrl?.trim() || null,
+    notes: input.notes?.trim() || null,
+    is_active: input.isActive !== false,
+  };
+
+  const { data, error } = await supabase
+    .from('advertisers')
+    .insert(payload as never)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    console.error('Hiba a hirdető létrehozásakor:', error);
+    throw new Error(error?.message || 'Nem sikerült létrehozni a hirdetőt.');
+  }
+
+  dispatchAdvertisersChanged();
+  return mapAdvertiserRow(data as Record<string, unknown>);
+}
+
+export async function updateAdvertiser(id: string, input: AdvertiserMutationInput): Promise<Advertiser> {
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (!targetId) {
+    throw new Error('Hiányzó hirdetőazonosító.');
+  }
+  const { name, contactName, contactEmail } = validateAdvertiserInput(input);
+
+  const payload: Record<string, unknown> = {
+    name,
+    logo_url: input.logoUrl?.trim() || null,
+    contact_name: contactName,
+    contact_email: contactEmail,
+    contact_phone: input.contactPhone?.trim() || null,
+    website_url: input.websiteUrl?.trim() || null,
+    notes: input.notes?.trim() || null,
+    updated_at: new Date().toISOString(),
+  };
+  if (input.contactRole !== undefined) {
+    payload.contact_role = input.contactRole.trim() || null;
+  }
+  if (input.category !== undefined) {
+    payload.category = normalizeAdvertiserCategory(input.category);
+  }
+  if (input.isActive !== undefined) {
+    payload.is_active = input.isActive;
+  }
+
+  const { data, error } = await supabase
+    .from('advertisers')
+    .update(payload as never)
+    .eq('id', targetId)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    console.error('Hiba a hirdető frissítésekor:', error);
+    throw new Error(error?.message || 'Nem sikerült frissíteni a hirdetőt.');
+  }
+
+  dispatchAdvertisersChanged();
+  return mapAdvertiserRow(data as Record<string, unknown>);
+}
+
+export async function deleteAdvertiser(id: string): Promise<void> {
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (!targetId) {
+    throw new Error('Hiányzó hirdetőazonosító.');
+  }
+
+  const { error } = await supabase
+    .from('advertisers')
+    .delete()
+    .eq('id', targetId);
+
+  if (error) {
+    console.error('Hiba a hirdető törlésekor:', error);
+    throw new Error(error.message || 'Nem sikerült törölni a hirdetőt.');
+  }
+
+  dispatchAdvertisersChanged();
 }
 
 
@@ -507,8 +587,7 @@ export async function listNotifications(): Promise<AdNotification[]> {
 }
 
 // Aggregate KPI calculation helper
-export function calculateAdKpiStats(campaigns: ExtendedAdCampaign[]) {
-  const advertisers = getAdvertisers();
+export function calculateAdKpiStats(campaigns: ExtendedAdCampaign[], advertisers: Advertiser[] = []) {
   const creatives = getStoredCreatives();
 
   const activeCampaigns = campaigns.filter(

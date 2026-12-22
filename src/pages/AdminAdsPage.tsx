@@ -46,7 +46,9 @@ import {
   interpolateTemplate,
 } from '../services/contractService';
 import {
-  saveAdvertisers,
+  createAdvertiser,
+  updateAdvertiser,
+  deleteAdvertiser,
   listAdvertisers,
   savePlacements,
   listPlacements,
@@ -173,6 +175,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [campaigns, setCampaigns] = useState<ExtendedAdCampaign[]>([]);
   const [contracts, setContracts] = useState<AdvertisementContract[]>([]);
   const [advertisers, setAdvertisers] = useState<Advertiser[]>([]);
+  const [advertisersError, setAdvertisersError] = useState<string | null>(null);
   const [placements, setPlacements] = useState<AdPlacement[]>([]);
   const [savingPlacementKey, setSavingPlacementKey] = useState<string | null>(null);
   const savingPlacementLockRef = useRef(false);
@@ -251,9 +254,14 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
   async function loadAllData() {
     try {
-      const [camps, advs, fallbacks, tiles, cloudContracts, cloudPlacements, cloudPayments, cloudNotifications] = await Promise.all([
+      const [camps, advsResult, fallbacks, tiles, cloudContracts, cloudPlacements, cloudPayments, cloudNotifications] = await Promise.all([
         listAdCampaigns(),
-        listAdvertisers(),
+        listAdvertisers()
+          .then((data) => ({ data, error: null as string | null }))
+          .catch((err: unknown) => ({
+            data: [] as Advertiser[],
+            error: err instanceof Error ? err.message : 'Nem sikerült betölteni a hirdetőket.',
+          })),
         listFallbackVideoSettings(),
         listTileAdSettings(),
         fetchContractsFromCloud(),
@@ -263,7 +271,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       ]);
       setCampaigns(camps || []);
       setContracts(cloudContracts || getContracts() || []);
-      setAdvertisers(advs || []);
+      setAdvertisers(advsResult.data);
+      setAdvertisersError(advsResult.error);
       setPlacements(cloudPlacements || []);
       setPayments(cloudPayments || []);
       setNotifications(cloudNotifications || []);
@@ -274,7 +283,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     }
   }
 
-  const kpiStats = calculateAdKpiStats(campaigns);
+  const kpiStats = calculateAdKpiStats(campaigns, advertisers);
 
   // Filtered module cards for search
   const filteredModuleCards = AD_MODULE_CARDS.filter((card) => {
@@ -468,47 +477,43 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a cégnevet!' });
       return;
     }
+    if (!advContactName.trim()) {
+      setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a kapcsolattartó nevét!' });
+      return;
+    }
+    if (!advContactEmail.trim()) {
+      setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a kapcsolattartó e-mail címét!' });
+      return;
+    }
 
     try {
       setModalFeedback({ type: 'loading', message: 'Hirdető mentése...' });
-      const currentList = [...advertisers];
       if (editingAdvertiser) {
-        const updated = currentList.map((a) =>
-          a.id === editingAdvertiser.id
-            ? {
-                ...a,
-                name: advName.trim(),
-                logoUrl: advLogo.trim() || undefined,
-                contactName: advContactName.trim() || 'Kapcsolattartó',
-                contactEmail: advContactEmail.trim() || 'info@partner.hu',
-                contactPhone: advContactPhone.trim(),
-                websiteUrl: advWebsite.trim(),
-                notes: advNotes.trim(),
-                updatedAt: new Date().toISOString(),
-              }
-            : a
-        );
-        await saveAdvertisers(updated);
-        setAdvertisers(updated);
-      } else {
-        const newAdv: Advertiser = {
-          id: `adv-${Date.now()}`,
+        const saved = await updateAdvertiser(editingAdvertiser.id, {
           name: advName.trim(),
           logoUrl: advLogo.trim() || undefined,
-          contactName: advContactName.trim() || 'Kapcsolattartó',
-          contactEmail: advContactEmail.trim() || 'info@partner.hu',
-          contactPhone: advContactPhone.trim(),
+          contactName: advContactName.trim(),
+          contactEmail: advContactEmail.trim(),
+          contactPhone: advContactPhone.trim() || undefined,
+          websiteUrl: advWebsite.trim() || undefined,
+          notes: advNotes.trim() || undefined,
+        });
+        setAdvertisers((prev) => prev.map((a) => (a.id === saved.id ? saved : a)));
+      } else {
+        const created = await createAdvertiser({
+          name: advName.trim(),
+          logoUrl: advLogo.trim() || undefined,
+          contactName: advContactName.trim(),
+          contactEmail: advContactEmail.trim(),
+          contactPhone: advContactPhone.trim() || undefined,
           category: 'gyarto',
-          websiteUrl: advWebsite.trim(),
-          notes: advNotes.trim(),
+          websiteUrl: advWebsite.trim() || undefined,
+          notes: advNotes.trim() || undefined,
           isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
-        const updated = [...currentList, newAdv];
-        await saveAdvertisers(updated);
-        setAdvertisers(updated);
+        });
+        setAdvertisers((prev) => [created, ...prev]);
       }
+      setAdvertisersError(null);
 
       setModalFeedback({ type: 'success', message: editingAdvertiser ? '✓ Hirdető adatai frissítve!' : '✓ Új hirdető sikeresen elmentve!' });
       setSavedSuccess(true);
@@ -552,9 +557,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
     try {
       if (type === 'advertiser') {
-        const updated = advertisers.filter((a) => a.id !== id);
-        await saveAdvertisers(updated);
-        setAdvertisers(updated);
+        await deleteAdvertiser(id);
+        setAdvertisers((prev) => prev.filter((a) => a.id !== id));
       } else if (type === 'campaign') {
         await deleteAdCampaign(id);
         setCampaigns((prev) => prev.filter((c) => c.id !== id));
@@ -1205,7 +1209,19 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {advertisersError && (
+                <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-2xl text-xs font-bold text-red-300 flex items-center gap-2">
+                  <AlertTriangle size={16} className="shrink-0" />
+                  <span>Hiba a hirdetők betöltésekor: {advertisersError}</span>
+                </div>
+              )}
+
+              {!advertisersError && advertisers.length === 0 ? (
+                <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-8 rounded-2xl border text-center text-xs text-gray-400">
+                  Még nincs rögzített hirdető az adatbázisban.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {advertisers.map((adv) => (
                   <div key={adv.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-5 rounded-2xl border space-y-4 shadow">
                     <div className="flex items-center gap-3">
@@ -1262,7 +1278,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                     </div>
                   </div>
                 ))}
-              </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1830,11 +1847,11 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
               </div>
               <div>
                 <label className="font-bold text-gray-400 block mb-1">Kapcsolattartó Neve</label>
-                <input type="text" value={advContactName} onChange={(e) => setAdvContactName(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="Kovács Andrea" />
+                <input type="text" value={advContactName} onChange={(e) => setAdvContactName(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="Kovács Andrea" required />
               </div>
               <div>
                 <label className="font-bold text-gray-400 block mb-1">E-mail címe</label>
-                <input type="email" value={advContactEmail} onChange={(e) => setAdvContactEmail(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="andrea@bosch.hu" />
+                <input type="email" value={advContactEmail} onChange={(e) => setAdvContactEmail(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="andrea@bosch.hu" required />
               </div>
 
               {modalFeedback && (
