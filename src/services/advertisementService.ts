@@ -1,5 +1,4 @@
 import { supabase } from '../lib/supabase';
-import { readAppConfig, writeAppConfig } from './appConfigService';
 import type {
   ExtendedAdCampaign,
   ContactPerson,
@@ -76,95 +75,81 @@ export interface CreateAdCampaignPayload {
   endDate?: string;
 }
 
-const DEFAULT_CAMPAIGNS: ExtendedAdCampaign[] = [
-  {
-    id: 'camp-102',
-    sponsor_name: 'BOSCH Professional',
-    placement_slot: 'sidebar',
-    title: 'Bosch Professional Zöld Lézeres Szintezők',
-    target_url: 'https://www.bosch-professional.com',
-    banner_image_url: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80',
-    status: 'active',
-    status_v2: 'pending_payment',
-    package_tier: 'silver',
-    contract_type: 'monthly',
-    price_huf: 99000,
-    payment_status: 'partially_paid',
-    contact_person: {
-      name: 'Kovács Andrea',
-      email: 'andrea.kovacs@bosch.hu',
-      phone: '+36 1 432 5678',
-      role: 'Brand Menedzser',
-    },
-    start_date: '2026-06-01T00:00:00.000Z',
-    end_date: '2026-08-31T23:59:59.000Z',
-    impressions_count: 42100,
-    clicks_count: 3120,
-    created_at: new Date().toISOString(),
-  },
-  {
-    id: 'camp-103',
-    sponsor_name: 'Milwaukee Tool Magyarország',
-    placement_slot: 'in_feed',
-    title: 'Milwaukee Heavy Duty Fúrókalapácsok & Akkus Gépek',
-    target_url: 'https://www.milwaukeetool.eu',
-    banner_image_url: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=800&q=80',
-    status: 'active',
-    status_v2: 'renewing',
-    package_tier: 'silver',
-    contract_type: 'monthly',
-    price_huf: 99000,
-    payment_status: 'unpaid',
-    contact_person: {
-      name: 'Tóth Balázs',
-      email: 'balazs.toth@milwaukeetool.eu',
-      phone: '+36 70 999 4321',
-      role: 'Értékesítési Igazgató',
-    },
-    start_date: '2026-07-01T00:00:00.000Z',
-    end_date: '2026-08-15T23:59:59.000Z',
-    impressions_count: 28900,
-    clicks_count: 1940,
-    created_at: new Date().toISOString(),
-  },
-];
-
-const STORAGE_KEY_CAMPAIGNS = 'epitotudas_ad_campaigns_v2';
-const SUPABASE_SYSTEM_ID = '00000000-0000-0000-0000-000000000015';
-
-export function getStoredCampaigns(): ExtendedAdCampaign[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_CAMPAIGNS);
-    if (raw !== null) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.filter((c) => c.id !== 'camp-101' && !c.sponsor_name?.includes('Leier'));
-      }
-    }
-  } catch (err) {
-    console.error('Hiba a kampányok olvasásakor:', err);
-  }
-  return DEFAULT_CAMPAIGNS.filter((c) => c.id !== 'camp-101');
+function normalizeCampaignStatus(raw: unknown): string {
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : 'active';
 }
 
-function saveLocalCampaignsOnly(campaigns: ExtendedAdCampaign[]): ExtendedAdCampaign[] {
-  const sanitized = campaigns.filter((c) => c.id !== 'camp-101' && !c.sponsor_name?.includes('Leier'));
-  try {
-    localStorage.setItem(STORAGE_KEY_CAMPAIGNS, JSON.stringify(sanitized));
+function normalizeCampaignStatusV2(raw: unknown): CampaignStatusV2 {
+  const valid: CampaignStatusV2[] = [
+    'draft',
+    'contracting',
+    'pending_payment',
+    'active',
+    'renewing',
+    'expired',
+    'cancelled',
+  ];
+  if (typeof raw === 'string' && valid.includes(raw.trim() as CampaignStatusV2)) {
+    return raw.trim() as CampaignStatusV2;
+  }
+  return 'active';
+}
+
+function normalizePackageTier(raw: unknown): PackageTier {
+  const valid: PackageTier[] = ['bronze', 'silver', 'gold', 'custom'];
+  if (typeof raw === 'string' && valid.includes(raw.trim() as PackageTier)) {
+    return raw.trim() as PackageTier;
+  }
+  return 'silver';
+}
+
+function normalizeContractType(raw: unknown): ContractType {
+  const valid: ContractType[] = ['once', 'monthly', 'annual'];
+  if (typeof raw === 'string' && valid.includes(raw.trim() as ContractType)) {
+    return raw.trim() as ContractType;
+  }
+  return 'monthly';
+}
+
+function normalizePaymentStatus(raw: unknown): PaymentStatus {
+  const valid: PaymentStatus[] = ['paid', 'partially_paid', 'unpaid', 'overdue'];
+  if (typeof raw === 'string' && valid.includes(raw.trim() as PaymentStatus)) {
+    return raw.trim() as PaymentStatus;
+  }
+  return 'paid';
+}
+
+function mapCampaignRow(row: Record<string, unknown>): ExtendedAdCampaign {
+  const nowIso = new Date().toISOString();
+  const parsedPrice = Number(row.price_huf);
+  const parsedImpressions = Number(row.impressions_count);
+  const parsedClicks = Number(row.clicks_count);
+
+  return {
+    id: String(row.id ?? ''),
+    sponsor_name: String(row.sponsor_name ?? ''),
+    placement_slot: String(row.placement_slot ?? 'top_banner'),
+    title: String(row.title ?? ''),
+    target_url: typeof row.target_url === 'string' && row.target_url.trim() ? row.target_url : null,
+    banner_image_url: typeof row.banner_image_url === 'string' && row.banner_image_url.trim() ? row.banner_image_url : null,
+    status: normalizeCampaignStatus(row.status),
+    status_v2: normalizeCampaignStatusV2(row.status_v2),
+    package_tier: normalizePackageTier(row.package_tier),
+    contract_type: normalizeContractType(row.contract_type),
+    price_huf: Number.isFinite(parsedPrice) ? parsedPrice : 99000,
+    payment_status: normalizePaymentStatus(row.payment_status),
+    start_date: typeof row.start_date === 'string' ? row.start_date : nowIso,
+    end_date: typeof row.end_date === 'string' && row.end_date.trim() ? row.end_date : null,
+    impressions_count: Number.isFinite(parsedImpressions) ? parsedImpressions : 0,
+    clicks_count: Number.isFinite(parsedClicks) ? parsedClicks : 0,
+    created_at: typeof row.created_at === 'string' ? row.created_at : nowIso,
+  };
+}
+
+function dispatchCampaignsChanged(): void {
+  if (typeof window !== 'undefined') {
     window.dispatchEvent(new Event('ad-campaigns-changed'));
-  } catch (err) {
-    console.error('Hiba a kampányok helyi mentésekor:', err);
   }
-  return sanitized;
-}
-
-export async function saveStoredCampaigns(campaigns: ExtendedAdCampaign[]): Promise<void> {
-  const sanitized = sanitizeCampaignList(campaigns);
-  await writeAppConfig('__SYSTEM_CONFIG_AD_CAMPAIGNS__', sanitized, {
-    id: SUPABASE_SYSTEM_ID,
-    slug: 'system-ad-campaigns-config',
-  });
-  saveLocalCampaignsOnly(sanitized);
 }
 
 function sanitizeCampaignList(campaigns: ExtendedAdCampaign[]): ExtendedAdCampaign[] {
@@ -222,87 +207,158 @@ export async function listAdCampaigns(): Promise<ExtendedAdCampaign[]> {
     return listPublicAdCampaigns();
   }
 
-  let list = getStoredCampaigns();
+  const { data, error } = await supabase
+    .from('ad_campaigns')
+    .select('*')
+    .order('created_at', { ascending: false });
 
-  try {
-    const cloudList = await readAppConfig<ExtendedAdCampaign[]>(
-      '__SYSTEM_CONFIG_AD_CAMPAIGNS__',
-      SUPABASE_SYSTEM_ID
-    );
-    if (Array.isArray(cloudList)) {
-      list = sanitizeCampaignList(cloudList);
-      try { localStorage.setItem(STORAGE_KEY_CAMPAIGNS, JSON.stringify(list)); } catch { /* ignore */ }
-    }
-  } catch (err) {
-    void err;
+  if (error) {
+    console.error('Hiba a kampányok betöltésekor:', error);
+    throw new Error(error.message || 'Nem sikerült betölteni a kampányokat.');
   }
 
-  return list;
+  return (data || []).map((row) => mapCampaignRow(row as Record<string, unknown>));
 }
 
 export async function createAdCampaign(payload: CreateAdCampaignPayload): Promise<ExtendedAdCampaign> {
-  const newCampaign: ExtendedAdCampaign = {
-    id: `camp-${Date.now()}`,
-    sponsor_name: payload.sponsorName,
-    placement_slot: payload.placementSlot,
-    title: payload.title,
-    target_url: payload.targetUrl || null,
-    banner_image_url: payload.bannerImageUrl || null,
-    status: payload.statusV2 === 'active' ? 'active' : 'paused',
-    status_v2: payload.statusV2 || 'active',
+  const sponsorName = typeof payload.sponsorName === 'string' ? payload.sponsorName.trim() : '';
+  const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+  const placementSlot = typeof payload.placementSlot === 'string' ? payload.placementSlot.trim() : '';
+
+  if (!sponsorName) {
+    throw new Error('A hirdető nevének megadása kötelező.');
+  }
+  if (!title) {
+    throw new Error('A kampány címének megadása kötelező.');
+  }
+  if (!placementSlot) {
+    throw new Error('Az elhelyezés megadása kötelező.');
+  }
+
+  const statusV2 = payload.statusV2 || 'active';
+  const dbPayload = {
+    sponsor_name: sponsorName,
+    placement_slot: placementSlot,
+    title,
+    target_url: payload.targetUrl?.trim() || null,
+    banner_image_url: payload.bannerImageUrl?.trim() || null,
+    status: statusV2 === 'active' ? 'active' : 'paused',
+    status_v2: statusV2,
     package_tier: payload.packageTier || 'silver',
     contract_type: payload.contractType || 'monthly',
-    price_huf: payload.priceHuf || 99000,
+    price_huf: typeof payload.priceHuf === 'number' && Number.isFinite(payload.priceHuf) ? payload.priceHuf : 99000,
     payment_status: payload.paymentStatus || 'paid',
-    contact_person: payload.contactPerson || {
-      name: 'Kapcsolattartó Menedzser',
-      email: 'contact@partner.hu',
-      phone: '+36 30 000 0000',
-    },
     start_date: payload.startDate || new Date().toISOString(),
     end_date: payload.endDate || null,
-    impressions_count: 0,
-    clicks_count: 0,
-    created_at: new Date().toISOString(),
-    history_logs: [
-      { timestamp: new Date().toLocaleDateString('hu-HU'), action: 'Új kampány létrehozva', author: 'Admin' },
-    ],
   };
 
-  const campaigns = getStoredCampaigns();
-  campaigns.unshift(newCampaign);
-  await saveStoredCampaigns(campaigns);
+  const { data, error } = await supabase
+    .from('ad_campaigns')
+    .insert(dbPayload as never)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    console.error('Hiba a kampány létrehozásakor:', error);
+    throw new Error(error?.message || 'Nem sikerült létrehozni a kampányt.');
+  }
+
+  const created = mapCampaignRow(data as Record<string, unknown>);
+  dispatchCampaignsChanged();
 
   void logAuditAction(
     'AD_CAMPAIGN_CREATE',
     'ads',
-    `Új hirdetési kampány hozva létre: "${newCampaign.title}" (Szponzor: ${newCampaign.sponsor_name})`
+    `Új hirdetési kampány hozva létre: "${created.title}" (Szponzor: ${created.sponsor_name})`
   );
 
-  return newCampaign;
+  return created;
 }
 
 export async function updateAdCampaign(id: string, updates: Partial<ExtendedAdCampaign>): Promise<ExtendedAdCampaign> {
-  const campaigns = getStoredCampaigns();
-  const index = campaigns.findIndex((c) => c.id === id);
-
-  if (index !== -1) {
-    campaigns[index] = {
-      ...campaigns[index],
-      ...updates,
-    };
-    await saveStoredCampaigns(campaigns);
-
-    void logAuditAction(
-      'AD_CAMPAIGN_UPDATE',
-      'ads',
-      `Hirdetési kampány frissítve: "${campaigns[index].title}" (ID: ${id})`
-    );
-
-    return campaigns[index];
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (!targetId) {
+    throw new Error('Hiányzó kampányazonosító.');
   }
 
-  throw new Error('Kampány nem található');
+  const dbPayload: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+
+  if (updates.sponsor_name !== undefined) {
+    const sponsorName = updates.sponsor_name.trim();
+    if (!sponsorName) {
+      throw new Error('A hirdető nevének megadása kötelező.');
+    }
+    dbPayload.sponsor_name = sponsorName;
+  }
+  if (updates.title !== undefined) {
+    const title = updates.title.trim();
+    if (!title) {
+      throw new Error('A kampány címének megadása kötelező.');
+    }
+    dbPayload.title = title;
+  }
+  if (updates.placement_slot !== undefined) {
+    const placementSlot = updates.placement_slot.trim();
+    if (!placementSlot) {
+      throw new Error('Az elhelyezés megadása kötelező.');
+    }
+    dbPayload.placement_slot = placementSlot;
+  }
+  if (updates.target_url !== undefined) {
+    dbPayload.target_url = typeof updates.target_url === 'string' && updates.target_url.trim() ? updates.target_url.trim() : null;
+  }
+  if (updates.banner_image_url !== undefined) {
+    dbPayload.banner_image_url = typeof updates.banner_image_url === 'string' && updates.banner_image_url.trim() ? updates.banner_image_url.trim() : null;
+  }
+  if (updates.status !== undefined) {
+    dbPayload.status = updates.status;
+  }
+  if (updates.status_v2 !== undefined) {
+    dbPayload.status_v2 = updates.status_v2;
+  }
+  if (updates.package_tier !== undefined) {
+    dbPayload.package_tier = updates.package_tier;
+  }
+  if (updates.contract_type !== undefined) {
+    dbPayload.contract_type = updates.contract_type;
+  }
+  if (updates.price_huf !== undefined) {
+    dbPayload.price_huf = updates.price_huf;
+  }
+  if (updates.payment_status !== undefined) {
+    dbPayload.payment_status = updates.payment_status;
+  }
+  if (updates.start_date !== undefined) {
+    dbPayload.start_date = updates.start_date;
+  }
+  if (updates.end_date !== undefined) {
+    dbPayload.end_date = updates.end_date;
+  }
+
+  const { data, error } = await supabase
+    .from('ad_campaigns')
+    .update(dbPayload as never)
+    .eq('id', targetId)
+    .select('*')
+    .single();
+
+  if (error || !data) {
+    console.error('Hiba a kampány frissítésekor:', error);
+    throw new Error(error?.message || 'Nem sikerült frissíteni a kampányt.');
+  }
+
+  const updated = mapCampaignRow(data as Record<string, unknown>);
+  dispatchCampaignsChanged();
+
+  void logAuditAction(
+    'AD_CAMPAIGN_UPDATE',
+    'ads',
+    `Hirdetési kampány frissítve: "${updated.title}" (ID: ${targetId})`
+  );
+
+  return updated;
 }
 
 export async function updateCampaignStatusV2(id: string, statusV2: CampaignStatusV2): Promise<ExtendedAdCampaign> {
@@ -314,13 +370,27 @@ export async function updatePaymentStatus(id: string, paymentStatus: PaymentStat
 }
 
 export async function deleteAdCampaign(id: string): Promise<void> {
-  const campaigns = getStoredCampaigns().filter((c) => c.id !== id);
-  await saveStoredCampaigns(campaigns);
+  const targetId = typeof id === 'string' ? id.trim() : '';
+  if (!targetId) {
+    throw new Error('Hiányzó kampányazonosító.');
+  }
+
+  const { error } = await supabase
+    .from('ad_campaigns')
+    .delete()
+    .eq('id', targetId);
+
+  if (error) {
+    console.error('Hiba a kampány törlésekor:', error);
+    throw new Error(error.message || 'Nem sikerült törölni a kampányt.');
+  }
+
+  dispatchCampaignsChanged();
 
   void logAuditAction(
     'AD_CAMPAIGN_DELETE',
     'ads',
-    `Hirdetési kampány törölve (ID: ${id})`
+    `Hirdetési kampány törölve (ID: ${targetId})`
   );
 }
 
@@ -362,21 +432,11 @@ export async function getActiveAdForSlot(slot: 'top_banner' | 'sidebar' | 'in_fe
 }
 
 export async function recordAdImpression(campaignId: string): Promise<void> {
-  const campaigns = getStoredCampaigns();
-  const index = campaigns.findIndex((c) => c.id === campaignId);
-  if (index !== -1) {
-    campaigns[index].impressions_count = (campaigns[index].impressions_count || 0) + 1;
-    saveLocalCampaignsOnly(campaigns);
-  }
+  void campaignId;
 }
 
 export async function recordAdClick(campaignId: string): Promise<void> {
-  const campaigns = getStoredCampaigns();
-  const index = campaigns.findIndex((c) => c.id === campaignId);
-  if (index !== -1) {
-    campaigns[index].clicks_count = (campaigns[index].clicks_count || 0) + 1;
-    saveLocalCampaignsOnly(campaigns);
-  }
+  void campaignId;
 }
 
 const EXCLUDED_TEST_PARTNER_IDS = new Set([

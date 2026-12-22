@@ -23,6 +23,7 @@ import {
   RotateCcw,
   Save,
   Trash2,
+  Edit2,
   Layers,
   AlertTriangle,
   ExternalLink,
@@ -33,6 +34,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import {
   listAdCampaigns,
   createAdCampaign,
+  updateAdCampaign,
   deleteAdCampaign,
 } from '../services/advertisementService';
 import { AdminAdPackagesManager } from '../components/AdminAdPackagesManager';
@@ -173,6 +175,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
   // Core Data States
   const [campaigns, setCampaigns] = useState<ExtendedAdCampaign[]>([]);
+  const [campaignsError, setCampaignsError] = useState<string | null>(null);
   const [contracts, setContracts] = useState<AdvertisementContract[]>([]);
   const [advertisers, setAdvertisers] = useState<Advertiser[]>([]);
   const [advertisersError, setAdvertisersError] = useState<string | null>(null);
@@ -187,10 +190,11 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [showAdvertiserModal, setShowAdvertiserModal] = useState(false);
   const [showContractModal, setShowContractModal] = useState(false);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
+  const [editingCampaign, setEditingCampaign] = useState<ExtendedAdCampaign | null>(null);
   const [editingAdvertiser, setEditingAdvertiser] = useState<Advertiser | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<{ id: string; type: string } | null>(null);
 
-  // Form States for New Campaign
+  // Form States for Campaign
   const [sponsorName, setSponsorName] = useState('');
   const [title, setTitle] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
@@ -198,6 +202,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [placementSlot, setPlacementSlot] = useState<'top_banner' | 'sidebar' | 'in_feed'>('top_banner');
   const [packageTier, setPackageTier] = useState<PackageTier>('gold');
   const [priceHuf, setPriceHuf] = useState(249000);
+  const [campaignStatus, setCampaignStatus] = useState<'active' | 'paused'>('active');
 
   // Form States for Advertiser
   const [advName, setAdvName] = useState('');
@@ -254,8 +259,13 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
   async function loadAllData() {
     try {
-      const [camps, advsResult, fallbacks, tiles, cloudContracts, cloudPlacements, cloudPayments, cloudNotifications] = await Promise.all([
-        listAdCampaigns(),
+      const [campsResult, advsResult, fallbacks, tiles, cloudContracts, cloudPlacements, cloudPayments, cloudNotifications] = await Promise.all([
+        listAdCampaigns()
+          .then((data) => ({ data, error: null as string | null }))
+          .catch((err: unknown) => ({
+            data: [] as ExtendedAdCampaign[],
+            error: err instanceof Error ? err.message : 'Nem sikerült betölteni a kampányokat.',
+          })),
         listAdvertisers()
           .then((data) => ({ data, error: null as string | null }))
           .catch((err: unknown) => ({
@@ -269,7 +279,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
         listPayments(),
         listNotifications(),
       ]);
-      setCampaigns(camps || []);
+      setCampaigns(campsResult.data);
+      setCampaignsError(campsResult.error);
       setContracts(cloudContracts || getContracts() || []);
       setAdvertisers(advsResult.data);
       setAdvertisersError(advsResult.error);
@@ -294,11 +305,45 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
   const currentCardDef = AD_MODULE_CARDS.find((c) => c.key === activeTab);
 
-  // Handlers for Campaign Creation
-  const handleCreateCampaignSubmit = async (e: React.FormEvent) => {
+  const activeAdvertisers = advertisers.filter((a) => a.isActive);
+
+  const openCreateCampaignModal = () => {
+    setEditingCampaign(null);
+    setSponsorName(activeAdvertisers[0]?.name || '');
+    setTitle('');
+    setTargetUrl('');
+    setBannerImageUrl('');
+    setPlacementSlot('top_banner');
+    setPackageTier('gold');
+    setPriceHuf(249000);
+    setCampaignStatus('active');
+    setModalFeedback(null);
+    setShowCampaignModal(true);
+  };
+
+  const openEditCampaignModal = (camp: ExtendedAdCampaign) => {
+    setEditingCampaign(camp);
+    setSponsorName(camp.sponsor_name || '');
+    setTitle(camp.title || '');
+    setTargetUrl(camp.target_url || '');
+    setBannerImageUrl(camp.banner_image_url || '');
+    setPlacementSlot(
+      camp.placement_slot === 'sidebar' || camp.placement_slot === 'in_feed'
+        ? camp.placement_slot
+        : 'top_banner'
+    );
+    setPackageTier(camp.package_tier || 'silver');
+    setPriceHuf(typeof camp.price_huf === 'number' ? camp.price_huf : 99000);
+    setCampaignStatus(camp.status === 'paused' ? 'paused' : 'active');
+    setModalFeedback(null);
+    setShowCampaignModal(true);
+  };
+
+  // Handlers for Campaign Creation / Editing
+  const handleSaveCampaignSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sponsorName.trim()) {
-      setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a hirdető nevét!' });
+      setModalFeedback({ type: 'error', message: '⚠️ Kérjük, válassz ki egy hirdetőt!' });
       return;
     }
     if (!title.trim()) {
@@ -307,25 +352,48 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     }
 
     try {
-      setModalFeedback({ type: 'loading', message: 'Kampány létrehozása folyamatban...' });
-      await createAdCampaign({
-        sponsorName: sponsorName.trim(),
-        title: title.trim(),
-        targetUrl: targetUrl.trim() || undefined,
-        bannerImageUrl: bannerImageUrl.trim() || undefined,
-        placementSlot,
-        packageTier,
-        priceHuf,
-        paymentStatus: 'paid',
-        statusV2: 'active',
-        startDate: new Date().toISOString(),
+      setModalFeedback({
+        type: 'loading',
+        message: editingCampaign ? 'Kampány frissítése folyamatban...' : 'Kampány létrehozása folyamatban...',
       });
+      if (editingCampaign) {
+        const saved = await updateAdCampaign(editingCampaign.id, {
+          sponsor_name: sponsorName.trim(),
+          title: title.trim(),
+          target_url: targetUrl.trim() || null,
+          banner_image_url: bannerImageUrl.trim() || null,
+          placement_slot: placementSlot,
+          package_tier: packageTier,
+          price_huf: priceHuf,
+          status: campaignStatus,
+          status_v2: campaignStatus === 'active' ? 'active' : 'draft',
+        });
+        setCampaigns((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
+      } else {
+        const created = await createAdCampaign({
+          sponsorName: sponsorName.trim(),
+          title: title.trim(),
+          targetUrl: targetUrl.trim() || undefined,
+          bannerImageUrl: bannerImageUrl.trim() || undefined,
+          placementSlot,
+          packageTier,
+          priceHuf,
+          paymentStatus: 'paid',
+          statusV2: campaignStatus === 'active' ? 'active' : 'draft',
+          startDate: new Date().toISOString(),
+        });
+        setCampaigns((prev) => [created, ...prev]);
+      }
+      setCampaignsError(null);
 
-      setModalFeedback({ type: 'success', message: '✓ Kampány sikeresen létrehozva!' });
-      await loadAllData();
+      setModalFeedback({
+        type: 'success',
+        message: editingCampaign ? '✓ Kampány adatai frissítve!' : '✓ Kampány sikeresen létrehozva!',
+      });
       setSavedSuccess(true);
       setTimeout(() => {
         setShowCampaignModal(false);
+        setEditingCampaign(null);
         setModalFeedback(null);
         setSponsorName('');
         setTitle('');
@@ -1106,7 +1174,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <Megaphone size={20} style={{ color: cardHighlight }} /> Kampányok Listája &amp; Kezelése
                 </h2>
                 <button
-                  onClick={() => setShowCampaignModal(true)}
+                  onClick={openCreateCampaignModal}
                   style={{ backgroundColor: cardHighlight, color: '#000000' }}
                   className="px-4 py-2 text-xs font-extrabold rounded-xl shadow hover:opacity-90 transition-all cursor-pointer flex items-center gap-2"
                 >
@@ -1114,69 +1182,90 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                 </button>
               </div>
 
-              <div tabIndex={0} role="region" aria-label="Kampányok táblázata" className="et-admin-table-wrap admin-scroll">
-                <table className="et-admin-table">
-                  <thead className="border-b border-white/10 text-gray-400 uppercase text-[10px]">
-                    <tr>
-                      <th className="p-3">Kampány &amp; Hirdető</th>
-                      <th className="p-3">Elhelyezés</th>
-                      <th className="p-3">Státusz</th>
-                      <th className="p-3">Költségkeret</th>
-                      <th className="p-3">Statisztika</th>
-                      <th className="p-3 text-right">Műveletek</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {campaigns.map((camp) => (
-                      <tr key={camp.id} className="hover:bg-white/5 transition-colors">
-                        <td className="p-3">
-                          <span className="font-bold text-white block text-sm">{camp.title}</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (onNavigate) {
-                                if (onNavigateView) { onNavigateView('partners'); } else if (onNavigate) { onNavigate('admin'); };
-                              } else {
+              {campaignsError && (
+                <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-2xl text-xs font-bold text-red-300 flex items-center gap-2">
+                  <AlertTriangle size={16} className="shrink-0" />
+                  <span>Hiba a kampányok betöltésekor: {campaignsError}</span>
+                </div>
+              )}
+
+              {!campaignsError && campaigns.length === 0 ? (
+                <div style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="p-8 rounded-2xl border text-center text-xs text-gray-400">
+                  Még nincs rögzített kampány az adatbázisban.
+                </div>
+              ) : (
+                <div tabIndex={0} role="region" aria-label="Kampányok táblázata" className="et-admin-table-wrap admin-scroll">
+                  <table className="et-admin-table">
+                    <thead className="border-b border-white/10 text-gray-400 uppercase text-[10px]">
+                      <tr>
+                        <th className="p-3">Kampány &amp; Hirdető</th>
+                        <th className="p-3">Elhelyezés</th>
+                        <th className="p-3">Státusz</th>
+                        <th className="p-3">Költségkeret</th>
+                        <th className="p-3">Statisztika</th>
+                        <th className="p-3 text-right">Műveletek</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {campaigns.map((camp) => (
+                        <tr key={camp.id} className="hover:bg-white/5 transition-colors">
+                          <td className="p-3">
+                            <span className="font-bold text-white block text-sm">{camp.title}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
                                 setActiveTab('advertisers');
                                 setSearchQuery(camp.sponsor_name);
-                              }
-                            }}
-                            className="text-amber-400 hover:text-amber-300 font-bold hover:underline inline-flex items-center gap-1.5 cursor-pointer text-xs transition-colors mt-0.5"
-                            title="Hirdető partner adatlapjának megtekintése"
-                          >
-                            <Building2 size={13} className="shrink-0" />
-                            <span>{camp.sponsor_name}</span>
-                          </button>
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2 py-1 rounded bg-white/10 font-mono text-[11px] text-gray-300">
-                            {camp.placement_slot}
-                          </span>
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2.5 py-1 rounded-full font-extrabold text-[10px] uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                            {camp.status || 'active'}
-                          </span>
-                        </td>
-                        <td className="p-3 font-mono font-bold text-white">
-                          {(camp.price_huf || 99000).toLocaleString('hu-HU')} HUF
-                        </td>
-                        <td className="p-3 font-mono text-gray-300">
-                          {camp.impressions_count || 0} megj. / {camp.clicks_count || 0} katt.
-                        </td>
-                        <td className="p-3 text-right space-x-2">
-                          <button
-                            onClick={() => setDeleteConfirmId({ id: camp.id, type: 'campaign' })}
-                            className="p-1.5 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                              }}
+                              className="text-amber-400 hover:text-amber-300 font-bold hover:underline inline-flex items-center gap-1.5 cursor-pointer text-xs transition-colors mt-0.5"
+                              title="Hirdető megtekintése a Hirdetők fülön"
+                            >
+                              <Building2 size={13} className="shrink-0" />
+                              <span>{camp.sponsor_name}</span>
+                            </button>
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2 py-1 rounded bg-white/10 font-mono text-[11px] text-gray-300">
+                              {camp.placement_slot}
+                            </span>
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2.5 py-1 rounded-full font-extrabold text-[10px] uppercase bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                              {camp.status || 'active'}
+                            </span>
+                          </td>
+                          <td className="p-3 font-mono font-bold text-white">
+                            {(camp.price_huf || 99000).toLocaleString('hu-HU')} HUF
+                          </td>
+                          <td className="p-3 font-mono text-gray-300">
+                            {camp.impressions_count || 0} megj. / {camp.clicks_count || 0} katt.
+                          </td>
+                          <td className="p-3 text-right space-x-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditCampaignModal(camp)}
+                              className="p-1.5 text-amber-400 hover:bg-amber-500/10 rounded-lg transition-colors cursor-pointer"
+                              title="Kampány szerkesztése"
+                              aria-label={`${camp.title} szerkesztése`}
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirmId({ id: camp.id, type: 'campaign' })}
+                              className="p-1.5 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors cursor-pointer"
+                              title="Kampány törlése"
+                              aria-label={`${camp.title} törlése`}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
 
@@ -1641,15 +1730,40 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
         </div>
       )}
 
-      {/* Campaign Create Modal */}
+      {/* Campaign Create / Edit Modal */}
       {showCampaignModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl">
-            <h3 className="text-lg font-black text-white">Új Kampány Indítása</h3>
-            <form onSubmit={handleCreateCampaignSubmit} className="space-y-3 text-xs">
+            <h3 className="text-lg font-black text-white">
+              {editingCampaign ? 'Kampány Szerkesztése' : 'Új Kampány Indítása'}
+            </h3>
+            <form onSubmit={handleSaveCampaignSubmit} className="space-y-3 text-xs">
               <div>
-                <label className="font-bold text-gray-400 block mb-1">Hirdető Neve</label>
-                <input type="text" value={sponsorName} onChange={(e) => setSponsorName(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="pl. Bosch Professional" required />
+                <label className="font-bold text-gray-400 block mb-1">Hirdető Kiválasztása</label>
+                <select
+                  value={sponsorName}
+                  onChange={(e) => setSponsorName(e.target.value)}
+                  style={fieldStyle}
+                  className="w-full border rounded-xl p-2.5"
+                  required
+                >
+                  <option value="">-- Válassz aktív hirdetőt --</option>
+                  {activeAdvertisers.map((adv) => (
+                    <option key={adv.id} value={adv.name}>
+                      {adv.name}
+                    </option>
+                  ))}
+                  {editingCampaign &&
+                    sponsorName &&
+                    !activeAdvertisers.some((a) => a.name === sponsorName) && (
+                      <option value={sponsorName}>{sponsorName} (meglévő hirdető)</option>
+                    )}
+                </select>
+                {activeAdvertisers.length === 0 && !editingCampaign && (
+                  <p className="text-[11px] text-amber-400 mt-1">
+                    Nincs aktív hirdető az adatbázisban. Előbb hozz létre vagy aktiválj egyet a Hirdetők fülön.
+                  </p>
+                )}
               </div>
               <div>
                 <label className="font-bold text-gray-400 block mb-1">Kampány Címe</label>
@@ -1672,9 +1786,18 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <option value="custom">Egyedi Csomag</option>
                 </select>
               </div>
-              <div>
-                <label className="font-bold text-gray-400 block mb-1">Keretösszeg (HUF)</label>
-                <input type="number" value={priceHuf} onChange={(e) => setPriceHuf(Number(e.target.value))} style={fieldStyle} className="w-full border rounded-xl p-2.5" />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-bold text-gray-400 block mb-1">Keretösszeg (HUF)</label>
+                  <input type="number" value={priceHuf} onChange={(e) => setPriceHuf(Number(e.target.value))} style={fieldStyle} className="w-full border rounded-xl p-2.5" />
+                </div>
+                <div>
+                  <label className="font-bold text-gray-400 block mb-1">Státusz</label>
+                  <select value={campaignStatus} onChange={(e) => setCampaignStatus(e.target.value as 'active' | 'paused')} style={fieldStyle} className="w-full border rounded-xl p-2.5">
+                    <option value="active">Aktív</option>
+                    <option value="paused">Szüneteltetve</option>
+                  </select>
+                </div>
               </div>
               
               {modalFeedback && (
@@ -1691,8 +1814,10 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
               )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-white/10">
-                <button type="button" onClick={() => { setShowCampaignModal(false); setModalFeedback(null); }} className="px-4 py-2 bg-white/10 text-white font-bold rounded-xl">Mégse</button>
-                <button type="submit" style={{ backgroundColor: cardHighlight, color: '#000' }} className="px-5 py-2 font-extrabold rounded-xl hover:opacity-90 transition-all cursor-pointer">Létrehozás</button>
+                <button type="button" onClick={() => { setShowCampaignModal(false); setEditingCampaign(null); setModalFeedback(null); }} className="px-4 py-2 bg-white/10 text-white font-bold rounded-xl">Mégse</button>
+                <button type="submit" style={{ backgroundColor: cardHighlight, color: '#000' }} className="px-5 py-2 font-extrabold rounded-xl hover:opacity-90 transition-all cursor-pointer">
+                  {editingCampaign ? 'Mentés' : 'Létrehozás'}
+                </button>
               </div>
             </form>
           </div>
