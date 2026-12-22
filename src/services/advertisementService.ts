@@ -173,15 +173,87 @@ async function isPrivilegedAdAdmin(): Promise<boolean> {
   }
 }
 
+export function isCampaignActiveWithinSchedule(
+  campaign: Partial<ExtendedAdCampaign>,
+  now: Date = new Date()
+): boolean {
+  const status = typeof campaign.status === 'string' ? campaign.status.trim() : '';
+  if (status !== 'active') {
+    return false;
+  }
+  const statusV2 = typeof campaign.status_v2 === 'string' ? campaign.status_v2.trim() : '';
+  if (statusV2 !== '' && statusV2 !== 'active') {
+    return false;
+  }
+
+  const nowMs = now.getTime();
+  let startMs: number | null = null;
+  let endMs: number | null = null;
+
+  if (campaign.start_date !== undefined && campaign.start_date !== null) {
+    if (typeof campaign.start_date !== 'string') {
+      return false;
+    }
+    const trimmedStart = campaign.start_date.trim();
+    if (trimmedStart !== '') {
+      const parsedStart = Date.parse(trimmedStart);
+      if (Number.isNaN(parsedStart)) {
+        return false;
+      }
+      startMs = parsedStart;
+    }
+  }
+
+  if (campaign.end_date !== undefined && campaign.end_date !== null) {
+    if (typeof campaign.end_date !== 'string') {
+      return false;
+    }
+    const trimmedEnd = campaign.end_date.trim();
+    if (trimmedEnd !== '') {
+      const parsedEnd = Date.parse(trimmedEnd);
+      if (Number.isNaN(parsedEnd)) {
+        return false;
+      }
+      endMs = parsedEnd;
+    }
+  }
+
+  if (startMs !== null && endMs !== null && startMs > endMs) {
+    return false;
+  }
+  if (startMs !== null && startMs > nowMs) {
+    return false;
+  }
+  if (endMs !== null && endMs < nowMs) {
+    return false;
+  }
+
+  return true;
+}
+
+export function filterPublishedCampaignsBySlot(
+  campaigns: ExtendedAdCampaign[],
+  slot: string,
+  now: Date = new Date()
+): ExtendedAdCampaign[] {
+  return campaigns.filter(
+    (c) => c.placement_slot === slot && isCampaignActiveWithinSchedule(c, now)
+  );
+}
+
 function sanitizePublicCampaignRow(raw: Partial<ExtendedAdCampaign>): ExtendedAdCampaign {
   return {
     id: String(raw.id || ''),
     sponsor_name: String(raw.sponsor_name || ''),
     placement_slot: String(raw.placement_slot || ''),
     title: String(raw.title || ''),
-    target_url: raw.target_url ?? null,
-    banner_image_url: raw.banner_image_url ?? null,
-    status: 'active',
+    target_url: typeof raw.target_url === 'string' && raw.target_url.trim() ? raw.target_url.trim() : null,
+    banner_image_url:
+      typeof raw.banner_image_url === 'string' && raw.banner_image_url.trim()
+        ? raw.banner_image_url.trim()
+        : null,
+    status: typeof raw.status === 'string' && raw.status.trim() ? raw.status.trim() : 'active',
+    status_v2: raw.status_v2,
     start_date: raw.start_date || '',
     end_date: raw.end_date ?? null,
     impressions_count: 0,
@@ -196,7 +268,9 @@ export async function listPublicAdCampaigns(): Promise<ExtendedAdCampaign[]> {
     if (error || !Array.isArray(data)) {
       return [];
     }
-    return sanitizeCampaignList(data as ExtendedAdCampaign[]).map(sanitizePublicCampaignRow);
+    return sanitizeCampaignList(data as ExtendedAdCampaign[])
+      .map(sanitizePublicCampaignRow)
+      .filter((c) => isCampaignActiveWithinSchedule(c));
   } catch {
     return [];
   }

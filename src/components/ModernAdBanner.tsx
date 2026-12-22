@@ -1,7 +1,13 @@
 import { useState, useEffect } from 'react';
 import { optimizeImageUrl } from '../utils/imageOptimizer';
 import { ExternalLink, Sparkles, ShieldCheck, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { recordAdClick, recordAdImpression, type AdvertisementSlot } from '../services/advertisementService';
+import {
+  listPublicAdCampaigns,
+  filterPublishedCampaignsBySlot,
+  recordAdClick,
+  recordAdImpression,
+  type AdvertisementSlot,
+} from '../services/advertisementService';
 import {
   getCreativesByPlacementSync,
   listBannerCreatives,
@@ -11,7 +17,7 @@ import {
   listFallbackVideoSettings,
   type FallbackVideoSettings,
 } from '../services/bannerCreativeService';
-import type { AdCreative, AdPlacement, TransitionEffect } from '../lib/supabase';
+import type { AdCreative, AdPlacement, ExtendedAdCampaign, TransitionEffect } from '../lib/supabase';
 import {
   listPlacements,
   isPlacementActiveInList,
@@ -60,6 +66,85 @@ function usePlacementActive(placementKey: AdPlacement['placementKey']): boolean 
   return isActive;
 }
 
+function sanitizeCampaignTargetUrl(url?: string | null): string | null {
+  if (!url || !url.trim() || url.trim() === '#') {
+    return null;
+  }
+  return sanitizeExternalUrl(url.trim(), { allowAutoHttps: true, allowRelative: true }) || null;
+}
+
+function mapSlotsToCampaigns(
+  slots: AdvertisementSlot[] | undefined,
+  placementSlot: string
+): ExtendedAdCampaign[] {
+  if (!Array.isArray(slots) || slots.length === 0) return [];
+  return slots
+    .filter((s) => s.location === placementSlot && !s.isPlaceholder && Boolean(s.title?.trim()))
+    .map((s) => ({
+      id: s.id,
+      sponsor_name: s.sponsorName || '',
+      placement_slot: s.location,
+      title: s.title,
+      target_url: s.targetUrl || null,
+      banner_image_url: s.imageUrl || null,
+      status: 'active',
+      start_date: '',
+      end_date: null,
+      impressions_count: 0,
+      clicks_count: 0,
+      created_at: '',
+    }));
+}
+
+function usePublishedCampaigns(
+  placementSlot: 'top_banner' | 'in_feed' | 'sidebar' | 'footer_banner',
+  initialSlots?: AdvertisementSlot[]
+): ExtendedAdCampaign[] {
+  const [campaigns, setCampaigns] = useState<ExtendedAdCampaign[]>(() =>
+    mapSlotsToCampaigns(initialSlots, placementSlot)
+  );
+
+  useEffect(() => {
+    const mappedInitial = mapSlotsToCampaigns(initialSlots, placementSlot);
+    if (mappedInitial.length > 0) {
+      setCampaigns((prev) => (prev.length === 0 ? mappedInitial : prev));
+    }
+  }, [initialSlots, placementSlot]);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function syncCampaigns() {
+      try {
+        const cloudCampaigns = await listPublicAdCampaigns();
+        if (!isMounted) return;
+        setCampaigns(filterPublishedCampaignsBySlot(cloudCampaigns, placementSlot));
+      } catch (err) {
+        console.error(`Campaign sync error (${placementSlot}):`, err);
+      }
+    }
+
+    void syncCampaigns();
+
+    function handleCampaignsChange() {
+      void syncCampaigns();
+    }
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ad-campaigns-changed', handleCampaignsChange);
+    }
+
+    return () => {
+      isMounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('ad-campaigns-changed', handleCampaignsChange);
+      }
+    };
+  }, [placementSlot]);
+
+  return campaigns;
+}
+
 function getValidAdUrl(url?: string | null): string {
   if (!url || url.trim() === '' || url.trim() === '#' || url.includes('#contact') || url.includes('contact')) {
     return '#partner-application';
@@ -75,12 +160,13 @@ interface TopBannerProps {
   slots?: AdvertisementSlot[];
 }
 
-export function TopAdBanner({ slots: _slots }: TopBannerProps) {
-  void _slots;
+export function TopAdBanner({ slots }: TopBannerProps) {
   const isPlacementActive = usePlacementActive('top_banner');
+  const campaigns = usePublishedCampaigns('top_banner', slots);
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('top_banner'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [campaignIndex, setCampaignIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
@@ -129,11 +215,23 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
     };
   }, []);
 
+  const activeCampaign = campaigns[campaignIndex] || campaigns[0];
   const activeCreative = creatives[currentIndex] || creatives[0];
+
+  // Auto-rotation timer for active campaigns
+  useEffect(() => {
+    if (!isPlacementActive || campaigns.length <= 1 || isHovered || isFocused) return;
+
+    const timer = setTimeout(() => {
+      setCampaignIndex((prev) => (prev + 1) % campaigns.length);
+    }, 6000);
+
+    return () => clearTimeout(timer);
+  }, [isPlacementActive, campaignIndex, campaigns.length, isHovered, isFocused]);
 
   // Dynamic Auto-rotation timer - pauses on hover OR keyboard focus
   useEffect(() => {
-    if (!isPlacementActive || creatives.length <= 1 || isHovered || isFocused) return;
+    if (!isPlacementActive || Boolean(activeCampaign) || creatives.length <= 1 || isHovered || isFocused) return;
 
     const durationSeconds = activeCreative?.rotation_seconds || 6;
     const timer = setTimeout(() => {
@@ -141,16 +239,131 @@ export function TopAdBanner({ slots: _slots }: TopBannerProps) {
     }, Math.max(2, durationSeconds) * 1000);
 
     return () => clearTimeout(timer);
-  }, [isPlacementActive, currentIndex, creatives.length, isHovered, isFocused, activeCreative?.rotation_seconds]);
+  }, [isPlacementActive, activeCampaign, currentIndex, creatives.length, isHovered, isFocused, activeCreative?.rotation_seconds]);
 
   useEffect(() => {
-    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
+    if (!isPlacementActive) return;
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+      return;
+    }
+    if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
   if (!isPlacementActive) {
     return null;
+  }
+
+  if (activeCampaign) {
+    const campaignUrl = sanitizeCampaignTargetUrl(activeCampaign.target_url);
+    const campaignImage = activeCampaign.banner_image_url?.trim() || '';
+
+    const cardContent = (
+      <>
+        <div className="absolute inset-0 z-0 overflow-hidden bg-gradient-to-r from-slate-950 via-slate-900 to-emerald-950/50">
+          {campaignImage && (
+            <img
+              src={optimizeImageUrl(campaignImage, 1200)}
+              alt={activeCampaign.title}
+              onError={handleAdImageError}
+              className="w-full h-full object-cover group-hover/campaign:scale-102 transition-transform duration-500 motion-reduce:transform-none"
+            />
+          )}
+          <div className="absolute inset-0 z-5 pointer-events-none bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-emerald-500/20 via-transparent to-transparent" />
+          <div className="absolute inset-0 z-10 bg-gradient-to-t from-slate-950/95 via-slate-950/80 to-slate-950/40 md:bg-gradient-to-r md:from-slate-950/95 md:via-slate-950/80 md:to-slate-950/35" />
+        </div>
+
+        <div className="relative z-20 h-full flex flex-col justify-center p-3 sm:p-5 md:p-6 lg:p-8 max-w-3xl text-left items-start">
+          {activeCampaign.sponsor_name && (
+            <div className="flex items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-extrabold px-2.5 py-0.5 rounded-full text-[10px] sm:text-[11px] uppercase tracking-wider backdrop-blur-xs">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {activeCampaign.sponsor_name}
+              </span>
+            </div>
+          )}
+          <h3 className="mt-1.5 sm:mt-2 text-xs sm:text-base md:text-xl lg:text-2xl font-extrabold text-white leading-tight sm:leading-snug drop-shadow-md line-clamp-2">
+            {activeCampaign.title}
+          </h3>
+          {campaignUrl && (
+            <span className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0F766E] group-hover/campaign:bg-[#115E59] text-white font-bold text-xs shadow-sm transition-colors">
+              <span>Ajánlat megtekintése</span>
+              <ExternalLink size={12} />
+            </span>
+          )}
+        </div>
+      </>
+    );
+
+    return (
+      <aside
+        role="region"
+        aria-roledescription={campaigns.length > 1 ? 'carousel' : undefined}
+        aria-label="Partneri reklámajánlatok"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onFocus={() => setIsFocused(true)}
+        onBlur={() => setIsFocused(false)}
+        className="w-full bg-slate-950 border-b border-slate-800/80 relative z-20 backdrop-blur-md"
+      >
+        <div className="max-w-7xl mx-auto px-2.5 py-2 sm:px-4 md:px-6 md:py-3.5">
+          <div className="relative group/banner flex items-center">
+            {campaignUrl ? (
+              <a
+                key={activeCampaign.id}
+                href={campaignUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => recordAdClick(activeCampaign.id)}
+                className="w-full block relative overflow-hidden rounded-xl sm:rounded-2xl border border-slate-800 hover:border-slate-700 h-[140px] sm:h-[185px] md:h-[225px] transition-all duration-300 shadow-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 group/campaign"
+                style={{ borderLeft: '4px solid #10B981' }}
+              >
+                {cardContent}
+              </a>
+            ) : (
+              <div
+                key={activeCampaign.id}
+                className="w-full block relative overflow-hidden rounded-xl sm:rounded-2xl border border-slate-800 h-[140px] sm:h-[185px] md:h-[225px] shadow-xl group/campaign"
+                style={{ borderLeft: '4px solid #10B981' }}
+              >
+                {cardContent}
+              </div>
+            )}
+
+            {campaigns.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCampaignIndex((prev) => (prev === 0 ? campaigns.length - 1 : prev - 1));
+                  }}
+                  aria-label="Előző kampány"
+                  className="hidden sm:flex items-center justify-center absolute left-2.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white border border-white/15 shadow-lg opacity-0 group-hover/banner:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                >
+                  <ChevronLeft size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setCampaignIndex((prev) => (prev + 1) % campaigns.length);
+                  }}
+                  aria-label="Következő kampány"
+                  className="hidden sm:flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 z-30 w-9 h-9 rounded-full bg-slate-900/80 hover:bg-slate-900 text-white border border-white/15 shadow-lg opacity-0 group-hover/banner:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
+                >
+                  <ChevronRight size={18} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
   }
 
   if (!activeCreative || !activeCreative.is_active || creatives.length === 0) {
@@ -515,9 +728,11 @@ interface InFeedAdBannerProps {
 
 export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
   const isPlacementActive = usePlacementActive('in_feed');
+  const campaigns = usePublishedCampaigns('in_feed', slots);
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('in_feed'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [campaignIndex, setCampaignIndex] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -561,11 +776,20 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
     };
   }, []);
 
+  const activeCampaign = campaigns[campaignIndex] || campaigns[0];
   const activeCreative = creatives[currentIndex] || creatives[0];
+
+  useEffect(() => {
+    if (!isPlacementActive || campaigns.length <= 1) return;
+    const timer = setTimeout(() => {
+      setCampaignIndex((prev) => (prev + 1) % campaigns.length);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [isPlacementActive, campaignIndex, campaigns.length]);
 
   // Dynamic Auto-rotation timer reading each ad's rotation_seconds
   useEffect(() => {
-    if (!isPlacementActive || creatives.length <= 1) return;
+    if (!isPlacementActive || Boolean(activeCampaign) || creatives.length <= 1) return;
 
     const durationSeconds = activeCreative?.rotation_seconds || 6;
     const timer = setTimeout(() => {
@@ -573,19 +797,23 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
     }, Math.max(2, durationSeconds) * 1000);
 
     return () => clearTimeout(timer);
-  }, [isPlacementActive, currentIndex, creatives.length, activeCreative?.rotation_seconds]);
+  }, [isPlacementActive, activeCampaign, currentIndex, creatives.length, activeCreative?.rotation_seconds]);
 
   useEffect(() => {
-    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
+    if (!isPlacementActive) return;
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+      return;
+    }
+    if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
   if (!isPlacementActive) {
     return null;
   }
 
-  const activeSlot = slots?.filter((s) => s.location === 'in_feed' && !s.isPlaceholder)?.[0];
   const inFeedImageUrl = (fallbackSettings as FallbackVideoSettings & { in_feed_image_url?: string }).in_feed_image_url;
 
   const getTransitionClass = (effect?: TransitionEffect) => {
@@ -603,6 +831,93 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
         return 'banner-trans-fade';
     }
   };
+
+  if (activeCampaign) {
+    const campaignUrl = sanitizeCampaignTargetUrl(activeCampaign.target_url);
+    const campaignImage = activeCampaign.banner_image_url?.trim() || '';
+
+    return (
+      <section className="mx-auto max-w-7xl px-4 py-6 sm:py-8 sm:px-6 lg:px-8">
+        <div
+          key={activeCampaign.id}
+          className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/30 p-5 sm:p-8 shadow-2xl group hover:border-emerald-400/60 transition-all duration-300"
+        >
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+            {campaignImage && (
+              <div className="lg:col-span-5 relative">
+                <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-lg aspect-video lg:aspect-[4/3] bg-slate-950">
+                  <img
+                    src={optimizeImageUrl(campaignImage, 800)}
+                    alt={activeCampaign.title}
+                    loading="lazy"
+                    decoding="async"
+                    onError={handleAdImageError}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className={`${campaignImage ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-4 text-center sm:text-left`}>
+              {activeCampaign.sponsor_name && (
+                <div className="inline-flex items-center gap-1.5 text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 rounded-full">
+                  <Sparkles size={12} /> {activeCampaign.sponsor_name}
+                </div>
+              )}
+              <h3 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white leading-tight">
+                {activeCampaign.title}
+              </h3>
+              {(campaignUrl || onNavigate) && (
+                <div className="pt-2 flex flex-col sm:flex-row flex-wrap items-center gap-3.5">
+                  {campaignUrl && (
+                    <a
+                      href={campaignUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => recordAdClick(activeCampaign.id)}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm transition-colors"
+                    >
+                      <span>Ajánlat Megtekintése</span>
+                      <ExternalLink size={16} />
+                    </a>
+                  )}
+                  {onNavigate && (
+                    <button
+                      onClick={() => onNavigate('partners')}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white font-bold text-sm border border-white/10 transition-all duration-300 cursor-pointer"
+                    >
+                      <span>Összes Partnerünk</span>
+                      <ArrowRight size={16} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {campaigns.length > 1 && (
+            <div className="pt-4 flex items-center justify-center gap-2">
+              {campaigns.map((c, idx) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-label={`Ugrás a(z) ${idx + 1}. kampányra`}
+                  onClick={() => setCampaignIndex(idx)}
+                  className="p-1.5 cursor-pointer rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <span
+                    className={`block h-2 rounded-full transition-all ${
+                      idx === campaignIndex ? 'w-6 bg-emerald-400' : 'w-2 bg-gray-600'
+                    }`}
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    );
+  }
 
   if (activeCreative && activeCreative.is_active) {
     const isVideoMedia = activeCreative.media_type === 'video' && Boolean(activeCreative.video_url || activeCreative.mobile_video_url);
@@ -766,45 +1081,6 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
     );
   }
 
-  if (activeSlot) {
-    return (
-      <section className="mx-auto max-w-7xl px-4 py-6 sm:py-8 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 border border-emerald-500/30 p-5 sm:p-8 shadow-2xl group hover:border-emerald-400/60 transition-all duration-300">
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-            <div className="lg:col-span-5 relative">
-              <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-lg aspect-video lg:aspect-[4/3]">
-                <img
-                  src={activeSlot.imageUrl || 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=800&q=80'}
-                  alt={activeSlot.title}
-                  onError={handleAdImageError}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-              </div>
-            </div>
-
-            <div className="lg:col-span-7 space-y-4 text-center sm:text-left">
-              <h3 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white leading-tight">
-                {activeSlot.title}
-              </h3>
-              <div className="pt-2 flex flex-col sm:flex-row flex-wrap items-center gap-3.5">
-                <a
-                  href={getValidAdUrl(activeSlot.targetUrl)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => recordAdClick(activeSlot.id)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-emerald-500 text-slate-950 font-black text-sm"
-                >
-                  <span>Ajánlat Megtekintése</span>
-                  <ExternalLink size={16} />
-                </a>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
   // Fallback Promo Banner for Industrial Partners
   if (!fallbackSettings.enabled) {
     return null;
@@ -858,9 +1134,11 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
 
 export function SidebarAdBanner() {
   const isPlacementActive = usePlacementActive('sidebar');
+  const campaigns = usePublishedCampaigns('sidebar');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('sidebar'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [campaignIndex, setCampaignIndex] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -903,16 +1181,76 @@ export function SidebarAdBanner() {
     };
   }, []);
 
+  const activeCampaign = campaigns[campaignIndex] || campaigns[0];
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
+    if (!isPlacementActive || campaigns.length <= 1) return;
+    const timer = setTimeout(() => {
+      setCampaignIndex((prev) => (prev + 1) % campaigns.length);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [isPlacementActive, campaignIndex, campaigns.length]);
+
+  useEffect(() => {
+    if (!isPlacementActive) return;
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+      return;
+    }
+    if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
   if (!isPlacementActive) {
     return null;
+  }
+
+  if (activeCampaign) {
+    const campaignUrl = sanitizeCampaignTargetUrl(activeCampaign.target_url);
+    const campaignImage = activeCampaign.banner_image_url?.trim() || '';
+
+    return (
+      <div className="bg-slate-900 border border-teal-500/30 rounded-2xl p-4.5 shadow-md space-y-3">
+        <div className="flex items-center justify-between text-[11px] text-teal-400 font-extrabold uppercase tracking-wider">
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck size={13} /> {activeCampaign.sponsor_name || 'Partneri ajánlat'}
+          </span>
+          <span className="text-[10px] text-gray-400 font-semibold bg-white/5 px-2 py-0.5 rounded-full">Hirdetés</span>
+        </div>
+
+        {campaignImage && (
+          <div className="rounded-xl overflow-hidden aspect-video border border-white/10">
+            <img
+              src={optimizeImageUrl(campaignImage, 600)}
+              alt={activeCampaign.title}
+              loading="lazy"
+              decoding="async"
+              onError={handleAdImageError}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
+
+        <h4 className="text-sm font-extrabold text-white leading-snug">
+          {activeCampaign.title}
+        </h4>
+
+        {campaignUrl && (
+          <a
+            href={campaignUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => recordAdClick(activeCampaign.id)}
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white font-extrabold text-xs transition-all shadow-xs"
+          >
+            <span>Ajánlat Megtekintése</span>
+            <ExternalLink size={12} />
+          </a>
+        )}
+      </div>
+    );
   }
 
   if (!activeCreative || !activeCreative.is_active) {
@@ -990,9 +1328,11 @@ export function SidebarAdBanner() {
 
 export function FooterAdBanner() {
   const isPlacementActive = usePlacementActive('footer_banner');
+  const campaigns = usePublishedCampaigns('footer_banner');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('footer_banner'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [campaignIndex, setCampaignIndex] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
@@ -1035,16 +1375,65 @@ export function FooterAdBanner() {
     };
   }, []);
 
+  const activeCampaign = campaigns[campaignIndex] || campaigns[0];
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
+    if (!isPlacementActive || campaigns.length <= 1) return;
+    const timer = setTimeout(() => {
+      setCampaignIndex((prev) => (prev + 1) % campaigns.length);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [isPlacementActive, campaignIndex, campaigns.length]);
+
+  useEffect(() => {
+    if (!isPlacementActive) return;
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+      return;
+    }
+    if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
   if (!isPlacementActive) {
     return null;
+  }
+
+  if (activeCampaign) {
+    const campaignUrl = sanitizeCampaignTargetUrl(activeCampaign.target_url);
+
+    return (
+      <section className="bg-gradient-to-r from-slate-950 via-emerald-950/40 to-slate-950 border-t border-emerald-500/30 py-6 px-4">
+        <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-4 text-center md:text-left">
+            <div>
+              {activeCampaign.sponsor_name && (
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                  {activeCampaign.sponsor_name}
+                </span>
+              )}
+              <h4 className="text-sm sm:text-base font-extrabold text-white mt-1">
+                {activeCampaign.title}
+              </h4>
+            </div>
+          </div>
+          {campaignUrl && (
+            <a
+              href={campaignUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => recordAdClick(activeCampaign.id)}
+              className="px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs inline-flex items-center gap-2 shrink-0 transition-all shadow-md"
+            >
+              <span>Ajánlat Megtekintése</span>
+              <ExternalLink size={14} />
+            </a>
+          )}
+        </div>
+      </section>
+    );
   }
 
   if (!activeCreative || !activeCreative.is_active) {
