@@ -23,6 +23,7 @@ import {
   isPlacementActiveInList,
   isPlacementActiveSync,
 } from '../services/adService';
+import { useSiteSettings } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 
 function handleAdImageError(e: React.SyntheticEvent<HTMLImageElement>) {
@@ -97,7 +98,7 @@ function mapSlotsToCampaigns(
 }
 
 function usePublishedCampaigns(
-  placementSlot: 'top_banner' | 'in_feed' | 'sidebar' | 'footer_banner',
+  placementSlot: 'top_banner' | 'in_feed' | 'sidebar' | 'footer_banner' | 'tile_ad',
   initialSlots?: AdvertisementSlot[]
 ): ExtendedAdCampaign[] {
   const [campaigns, setCampaigns] = useState<ExtendedAdCampaign[]>(() =>
@@ -1134,6 +1135,8 @@ export function InFeedAdBanner({ slots, onNavigate }: InFeedAdBannerProps) {
 
 export function SidebarAdBanner() {
   const isPlacementActive = usePlacementActive('sidebar');
+  const siteSettings = useSiteSettings();
+  const isSidebarEnabled = isPlacementActive && siteSettings.showSidebarAds !== false;
   const campaigns = usePublishedCampaigns('sidebar');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('sidebar'));
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
@@ -1185,15 +1188,15 @@ export function SidebarAdBanner() {
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (!isPlacementActive || campaigns.length <= 1) return;
+    if (!isSidebarEnabled || campaigns.length <= 1) return;
     const timer = setTimeout(() => {
       setCampaignIndex((prev) => (prev + 1) % campaigns.length);
     }, 6000);
     return () => clearTimeout(timer);
-  }, [isPlacementActive, campaignIndex, campaigns.length]);
+  }, [isSidebarEnabled, campaignIndex, campaigns.length]);
 
   useEffect(() => {
-    if (!isPlacementActive) return;
+    if (!isSidebarEnabled) return;
     if (activeCampaign?.id) {
       recordAdImpression(activeCampaign.id);
       return;
@@ -1201,9 +1204,9 @@ export function SidebarAdBanner() {
     if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
+  }, [isSidebarEnabled, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
-  if (!isPlacementActive) {
+  if (!isSidebarEnabled) {
     return null;
   }
 
@@ -1502,6 +1505,7 @@ export function FooterAdBanner() {
 
 export function InGridTileAd() {
   const isPlacementActive = usePlacementActive('tile_ad');
+  const campaigns = usePublishedCampaigns('tile_ad');
   const [creatives, setCreatives] = useState<AdCreative[]>(() => getCreativesByPlacementSync('tile_ad'));
 
   const [fallbackSettings, setFallbackSettings] = useState<FallbackVideoSettings>(() => getFallbackVideoSettings());
@@ -1549,16 +1553,87 @@ export function InGridTileAd() {
     };
   }, []);
 
+  const activeCampaign = campaigns[0];
   const activeCreative = creatives[currentIndex] || creatives[0];
 
   useEffect(() => {
-    if (isPlacementActive && activeCreative?.id && activeCreative.is_active) {
+    if (!isPlacementActive) return;
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+      return;
+    }
+    if (activeCreative?.id && activeCreative.is_active) {
       recordAdImpression(activeCreative.id);
     }
-  }, [isPlacementActive, activeCreative?.id, activeCreative?.is_active]);
+  }, [isPlacementActive, activeCampaign?.id, activeCreative?.id, activeCreative?.is_active]);
 
   if (!isPlacementActive) {
     return null;
+  }
+
+  if (activeCampaign) {
+    const campaignUrl = sanitizeCampaignTargetUrl(activeCampaign.target_url);
+    const campaignImage = activeCampaign.banner_image_url?.trim() || '';
+
+    return (
+      <article className="h-full flex flex-col justify-between bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950/50 border-2 border-emerald-500/40 hover:border-emerald-400 hover:shadow-2xl rounded-3xl transition-all duration-300 group overflow-hidden shadow-xs relative">
+        <div>
+          <div className="w-full aspect-[16/9] relative overflow-hidden bg-slate-900 flex items-center justify-center">
+            {campaignImage ? (
+              <img
+                src={optimizeImageUrl(campaignImage, 600)}
+                alt={activeCampaign.title}
+                loading="lazy"
+                decoding="async"
+                onError={handleAdImageError}
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+              />
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-slate-950 via-emerald-950 to-slate-900 flex flex-col items-center justify-center p-4 text-center">
+                <Sparkles size={32} className="text-emerald-400 mb-2" />
+              </div>
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
+
+            <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2 z-20">
+              {activeCampaign.sponsor_name && (
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-500 text-slate-950 uppercase tracking-wider shadow-sm flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-950 animate-pulse" />
+                  {activeCampaign.sponsor_name}
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-black/60 text-emerald-300 border border-emerald-500/30 uppercase tracking-widest backdrop-blur-xs ml-auto">
+                Hirdetés
+              </span>
+            </div>
+
+            <div className="absolute bottom-3 left-4 right-4 text-white">
+              <h3 className="text-base sm:text-lg font-extrabold leading-snug line-clamp-2 text-emerald-300 group-hover:text-emerald-200 transition-colors">
+                {activeCampaign.title}
+              </h3>
+            </div>
+          </div>
+        </div>
+
+        <div className="p-5 pt-3 border-t border-emerald-500/20 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
+            <ShieldCheck size={14} /> Szponzorált Csempe
+          </span>
+          {campaignUrl && (
+            <a
+              href={campaignUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => recordAdClick(activeCampaign.id)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs transition-all shadow-md group-hover:scale-105"
+            >
+              <span>Megtekintem</span>
+              <ExternalLink size={13} />
+            </a>
+          )}
+        </div>
+      </article>
+    );
   }
 
   if (!activeCreative || !activeCreative.is_active) {

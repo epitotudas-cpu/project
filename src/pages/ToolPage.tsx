@@ -31,10 +31,10 @@ import {
   Calculator,
 } from 'lucide-react';
 import { getActiveTools, getToolBySlug } from '../services/toolService';
-import { getAdsForTool, recordAdClick } from '../services/advertisementService';
+import { getPartnerHighlights, type PartnerHighlight } from '../services/advertisementService';
 import { getArticlesForTool, getPublishedArticles } from '../services/articleService';
 import { filterTools } from '../services/toolFilterService';
-import type { Tool, AdCampaign, RecommendedProduct, Article } from '../lib/supabase';
+import type { Tool, RecommendedProduct, Article } from '../lib/supabase';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import FormattedText from '../components/FormattedText';
@@ -167,18 +167,14 @@ const CATEGORIES_CONFIG = [
 ];
 
 interface FeaturedPartnerOffersProps {
-  partnerAds: AdCampaign[];
+  partnerAds: PartnerHighlight[];
 }
 
-function getValidAdUrl(url?: string | null): string {
-  if (!url || url.trim() === '' || url.trim() === '#' || url.includes('#contact') || url.includes('contact')) {
-    return '#partner-application';
+function getValidPartnerUrl(url?: string | null): string | null {
+  if (!url || !url.trim() || url.trim() === '#') {
+    return null;
   }
-  const trimmed = url.trim();
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/') || trimmed.startsWith('#')) {
-    return trimmed;
-  }
-  return `https://${trimmed}`;
+  return sanitizeExternalUrl(url.trim(), { allowAutoHttps: true, allowRelative: true }) || null;
 }
 
 function FeaturedPartnerOffers({ partnerAds }: FeaturedPartnerOffersProps) {
@@ -186,30 +182,105 @@ function FeaturedPartnerOffers({ partnerAds }: FeaturedPartnerOffersProps) {
 
   const featuredAd = partnerAds[0];
   const secondaryAds = partnerAds.slice(1);
+  const featuredUrl = getValidPartnerUrl(featuredAd.websiteUrl);
 
-  type AdWithExtras = AdCampaign & { description?: string; excerpt?: string; summary?: string; category?: string };
-
-  const getShortDesc = (ad: AdCampaign) => {
-    const ext = ad as AdWithExtras;
-    const rawDesc = ext.description || ext.excerpt || ext.summary;
+  const getShortDesc = (ad: PartnerHighlight) => {
+    const rawDesc = ad.description;
     if (rawDesc && typeof rawDesc === 'string') {
       if (rawDesc.length <= 120) return rawDesc;
       return rawDesc.slice(0, 117).trim() + '...';
     }
-    return 'Válogatott minőségű építőipari gép, szerszám vagy anyag megbízható partnerünktől.';
+    return 'Minősített építőipari szakmai partner szervezet.';
   };
 
+  const featuredCardBody = (
+    <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+      {/* Left Content Column */}
+      <div className="md:col-span-8 space-y-3.5">
+        {/* Brand logo/name & Partner Badges */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-400/20 text-amber-950 border border-amber-400/40 text-xs font-black rounded-xl uppercase tracking-wider">
+            <Sparkles size={13} className="text-amber-600 shrink-0" />
+            {featuredAd.name}
+          </span>
+          {featuredAd.isVerified && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-bold rounded-lg bg-gray-100 text-gray-600 border border-gray-200">
+              Hivatalos partner
+            </span>
+          )}
+          {featuredAd.category && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded-lg bg-slate-100 text-slate-600">
+              {featuredAd.category}
+            </span>
+          )}
+        </div>
+
+        {/* Offer Title */}
+        <h3 className="text-lg sm:text-xl font-black text-gray-900 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
+          {featuredAd.name}
+        </h3>
+
+        {/* Offer Description (Max 2 lines, <= 120 chars) */}
+        <p className="text-xs sm:text-sm text-gray-600 leading-relaxed line-clamp-2">
+          {getShortDesc(featuredAd)}
+        </p>
+
+        {/* CTA Action Button */}
+        {featuredUrl && (
+          <div className="pt-1">
+            <span className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white font-extrabold text-xs rounded-xl group-hover:bg-primary-800 transition-colors shadow-xs">
+              Partner megtekintése <ExternalLink size={14} className="opacity-90 shrink-0" />
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Right Column: Image or Fallback */}
+      <div className="md:col-span-4 flex justify-center md:justify-end">
+        {featuredAd.logoUrl ? (
+          <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl overflow-hidden border border-gray-200/80 bg-white shadow-xs group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none">
+            <img
+              src={featuredAd.logoUrl}
+              alt={featuredAd.name}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none';
+              }}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        ) : (
+          /* Elegant Graphic Fallback */
+          <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-primary p-5 flex flex-col justify-between text-white border border-gray-800 shadow-xs group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black text-accent font-mono uppercase tracking-wider">
+                {featuredAd.name}
+              </span>
+              <Sparkles size={16} className="text-accent" />
+            </div>
+            <div className="text-xs font-extrabold text-white/90 line-clamp-2 leading-snug">
+              {getShortDesc(featuredAd)}
+            </div>
+            <div className="text-[10px] text-gray-300 font-bold flex items-center gap-1">
+              <span>Kiemelt szakmai partner</span>
+              {featuredUrl && <ExternalLink size={11} className="text-accent" />}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <section aria-label="Kiemelt partneri ajánlatok" className="space-y-6">
+    <section aria-label="Kiemelt szakmai partnereink" className="space-y-6">
       {/* Section Header */}
       <div className="flex items-center justify-between flex-wrap gap-2 pb-1 border-b border-gray-200/60">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-lg sm:text-xl font-black text-gray-900 tracking-tight">
-              Kiemelt partneri ajánlatok
+              Kiemelt szakmai partnereink
             </h2>
             <span className="text-[11px] font-bold text-slate-600 bg-slate-100 border border-slate-200 px-2.5 py-0.5 rounded-full">
-              Partneri ajánlat
+              Szakmai partner
             </span>
           </div>
           <p className="text-xs text-gray-500 font-medium mt-0.5">
@@ -219,134 +290,95 @@ function FeaturedPartnerOffers({ partnerAds }: FeaturedPartnerOffersProps) {
       </div>
 
       {/* 1. FEATURED CARD (Highest Priority) */}
-      {featuredAd && (
+      {featuredUrl ? (
         <a
-          href={getValidAdUrl(featuredAd.target_url)}
+          href={featuredUrl}
           target="_blank"
           rel="noopener noreferrer"
-          onClick={() => recordAdClick(featuredAd.id)}
           className="group block bg-gradient-to-br from-amber-50/40 via-white to-slate-50/40 border border-amber-200/80 hover:border-amber-400 rounded-3xl p-6 sm:p-8 shadow-xs hover:shadow-md transition-all duration-200 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2"
         >
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-            {/* Left Content Column */}
-            <div className="md:col-span-8 space-y-3.5">
-              {/* Brand logo/name & Partner Badges */}
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-400/20 text-amber-950 border border-amber-400/40 text-xs font-black rounded-xl uppercase tracking-wider">
-                  <Sparkles size={13} className="text-amber-600 shrink-0" />
-                  {featuredAd.sponsor_name}
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-bold rounded-lg bg-gray-100 text-gray-600 border border-gray-200">
-                  Hivatalos partner
-                </span>
-                {(featuredAd as AdWithExtras).category && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-medium rounded-lg bg-slate-100 text-slate-600">
-                    {(featuredAd as AdWithExtras).category}
-                  </span>
-                )}
-              </div>
-
-              {/* Offer Title (Max 2 lines) */}
-              <h3 className="text-lg sm:text-xl font-black text-gray-900 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
-                {featuredAd.title}
-              </h3>
-
-              {/* Offer Description (Max 2 lines, <= 120 chars) */}
-              <p className="text-xs sm:text-sm text-gray-600 leading-relaxed line-clamp-2">
-                {getShortDesc(featuredAd)}
-              </p>
-
-              {/* CTA Action Button */}
-              <div className="pt-1">
-                <span className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary text-white font-extrabold text-xs rounded-xl group-hover:bg-primary-800 transition-colors shadow-xs">
-                  Ajánlat megtekintése <ExternalLink size={14} className="opacity-90 shrink-0" />
-                </span>
-              </div>
-            </div>
-
-            {/* Right Column: Image or Fallback */}
-            <div className="md:col-span-4 flex justify-center md:justify-end">
-              {featuredAd.banner_image_url ? (
-                <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl overflow-hidden border border-gray-200/80 bg-white shadow-xs group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none">
-                  <img
-                    src={featuredAd.banner_image_url}
-                    alt={`${featuredAd.sponsor_name} - ${featuredAd.title}`}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-              ) : (
-                /* Elegant Graphic Fallback */
-                <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-primary p-5 flex flex-col justify-between text-white border border-gray-800 shadow-xs group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-black text-accent font-mono uppercase tracking-wider">
-                      {featuredAd.sponsor_name}
-                    </span>
-                    <Sparkles size={16} className="text-accent" />
-                  </div>
-                  <div className="text-xs font-extrabold text-white/90 line-clamp-2 leading-snug">
-                    {featuredAd.title}
-                  </div>
-                  <div className="text-[10px] text-gray-300 font-bold flex items-center gap-1">
-                    <span>Kiemelt Ajánlat</span>
-                    <ExternalLink size={11} className="text-accent" />
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          {featuredCardBody}
         </a>
+      ) : (
+        <div className="group block bg-gradient-to-br from-amber-50/40 via-white to-slate-50/40 border border-amber-200/80 rounded-3xl p-6 sm:p-8 shadow-xs">
+          {featuredCardBody}
+        </div>
       )}
 
       {/* 2. SECONDARY COMPACT CARDS */}
       {secondaryAds.length > 0 && (
         <div className="space-y-3 pt-2">
           <h4 className="text-xs font-extrabold text-gray-500 uppercase tracking-wider">
-            További ajánlatok
+            További partnereink
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {secondaryAds.map((ad) => (
-              <a
-                key={ad.id}
-                href={getValidAdUrl(ad.target_url)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => recordAdClick(ad.id)}
-                className="group bg-white border border-gray-200/90 hover:border-primary/50 hover:bg-gray-50/60 rounded-2xl p-4 sm:p-5 transition-all duration-200 flex items-center justify-between gap-4 shadow-2xs hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500 motion-reduce:transition-none"
-              >
-                <div className="space-y-1.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-black text-primary uppercase tracking-wider">
-                      {ad.sponsor_name}
-                    </span>
-                    <span className="text-[9px] font-bold text-gray-500 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-md">
-                      Partneri ajánlat
-                    </span>
+            {secondaryAds.map((ad) => {
+              const adUrl = getValidPartnerUrl(ad.websiteUrl);
+              const cardInner = (
+                <>
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-black text-primary uppercase tracking-wider">
+                        {ad.name}
+                      </span>
+                      <span className="text-[9px] font-bold text-gray-500 bg-gray-100 border border-gray-200 px-2 py-0.5 rounded-md">
+                        Szakmai partner
+                      </span>
+                    </div>
+
+                    <h5 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
+                      {getShortDesc(ad)}
+                    </h5>
+
+                    {adUrl && (
+                      <div className="pt-0.5">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-gray-600 group-hover:text-primary transition-colors">
+                          Megnézem <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform motion-reduce:transition-none" />
+                        </span>
+                      </div>
+                    )}
                   </div>
 
-                  <h5 className="text-xs sm:text-sm font-bold text-gray-900 group-hover:text-primary transition-colors line-clamp-2 leading-snug">
-                    {ad.title}
-                  </h5>
+                  {ad.logoUrl ? (
+                    <img
+                      src={ad.logoUrl}
+                      alt={ad.name}
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-xl border border-gray-200/80 shrink-0 group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-400 shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
+                      <ExternalLink size={16} />
+                    </div>
+                  )}
+                </>
+              );
 
-                  <div className="pt-0.5">
-                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-gray-600 group-hover:text-primary transition-colors">
-                      Megnézem <ArrowRight size={12} className="group-hover:translate-x-0.5 transition-transform motion-reduce:transition-none" />
-                    </span>
-                  </div>
+              if (adUrl) {
+                return (
+                  <a
+                    key={ad.id}
+                    href={adUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="group bg-white border border-gray-200/90 hover:border-primary/50 hover:bg-gray-50/60 rounded-2xl p-4 sm:p-5 transition-all duration-200 flex items-center justify-between gap-4 shadow-2xs hover:shadow-xs focus:outline-none focus:ring-2 focus:ring-amber-500 motion-reduce:transition-none"
+                  >
+                    {cardInner}
+                  </a>
+                );
+              }
+
+              return (
+                <div
+                  key={ad.id}
+                  className="group bg-white border border-gray-200/90 rounded-2xl p-4 sm:p-5 flex items-center justify-between gap-4 shadow-2xs"
+                >
+                  {cardInner}
                 </div>
-
-                {ad.banner_image_url ? (
-                  <img
-                    src={ad.banner_image_url}
-                    alt={`${ad.sponsor_name} - ${ad.title}`}
-                    className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-xl border border-gray-200/80 shrink-0 group-hover:scale-105 transition-transform duration-200 motion-reduce:transition-none"
-                  />
-                ) : (
-                  <div className="w-10 h-10 rounded-xl bg-gray-100 border border-gray-200 flex items-center justify-center text-gray-400 shrink-0 group-hover:bg-primary/10 group-hover:text-primary transition-colors">
-                    <ExternalLink size={16} />
-                  </div>
-                )}
-              </a>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -566,7 +598,7 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
   );
   const [activeViewTab, setActiveViewTab] = useState<'catalog' | 'wizard' | 'brands'>('catalog');
   const isMachinesKnowledgeView = viewMode === 'gepek';
-  const [partnerAds, setPartnerAds] = useState<AdCampaign[]>([]);
+  const [partnerAds, setPartnerAds] = useState<PartnerHighlight[]>([]);
   const [relatedArticles, setRelatedArticles] = useState<Article[]>([]);
   const [allPublishedArticles, setAllPublishedArticles] = useState<Article[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -632,9 +664,16 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     }
   }, [selectedTool, isMachinesKnowledgeView]);
 
-  // Load Targeted Partner Ads & Related Articles
+  // Load Targeted Partner Offers & Related Articles
   useEffect(() => {
-    getAdsForTool(selectedTool?.id, selectedTool?.type || selectedCategory || undefined).then(setPartnerAds);
+    let isMounted = true;
+    getPartnerHighlights()
+      .then((items) => {
+        if (isMounted) setPartnerAds(items);
+      })
+      .catch(() => {
+        if (isMounted) setPartnerAds([]);
+      });
     if (selectedTool) {
       getArticlesForTool(selectedTool.id, selectedTool.slug, selectedTool.keywords).then(setRelatedArticles);
       getPublishedArticles().then((arts) => {
@@ -644,6 +683,9 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
       setRelatedArticles([]);
       setAllPublishedArticles([]);
     }
+    return () => {
+      isMounted = false;
+    };
   }, [selectedTool, selectedCategory]);
 
   // 1. Initial State from URL search params & hash

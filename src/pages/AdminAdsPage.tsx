@@ -199,7 +199,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [title, setTitle] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [bannerImageUrl, setBannerImageUrl] = useState('');
-  const [placementSlot, setPlacementSlot] = useState<'top_banner' | 'sidebar' | 'in_feed'>('top_banner');
+  const [placementSlot, setPlacementSlot] = useState<'top_banner' | 'sidebar' | 'in_feed' | 'footer_banner' | 'tile_ad'>('top_banner');
   const [packageTier, setPackageTier] = useState<PackageTier>('gold');
   const [priceHuf, setPriceHuf] = useState(249000);
   const [campaignStatus, setCampaignStatus] = useState<'active' | 'paused'>('active');
@@ -328,7 +328,10 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     setTargetUrl(camp.target_url || '');
     setBannerImageUrl(camp.banner_image_url || '');
     setPlacementSlot(
-      camp.placement_slot === 'sidebar' || camp.placement_slot === 'in_feed'
+      camp.placement_slot === 'sidebar' ||
+        camp.placement_slot === 'in_feed' ||
+        camp.placement_slot === 'footer_banner' ||
+        camp.placement_slot === 'tile_ad'
         ? camp.placement_slot
         : 'top_banner'
     );
@@ -1775,6 +1778,8 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <option value="top_banner">Főoldali Fejléc (Top Banner)</option>
                   <option value="sidebar">Oldalsáv Banner</option>
                   <option value="in_feed">Eszközök &amp; In-feed Banner</option>
+                  <option value="footer_banner">Lábléc Banner (Footer Banner)</option>
+                  <option value="tile_ad">Kategóriaoldali Csempe (Tile Ad)</option>
                 </select>
               </div>
               <div>
