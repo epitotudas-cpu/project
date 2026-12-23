@@ -31,10 +31,17 @@ import {
   Calculator,
 } from 'lucide-react';
 import { getActiveTools, getToolBySlug } from '../services/toolService';
-import { getPartnerHighlights, type PartnerHighlight } from '../services/advertisementService';
+import {
+  getPartnerHighlights,
+  listPublicAdCampaigns,
+  filterPublishedCampaignsBySlot,
+  recordAdImpression,
+  recordAdClick,
+  type PartnerHighlight,
+} from '../services/advertisementService';
 import { getArticlesForTool, getPublishedArticles } from '../services/articleService';
 import { filterTools } from '../services/toolFilterService';
-import type { Tool, RecommendedProduct, Article } from '../lib/supabase';
+import type { Tool, RecommendedProduct, Article, ExtendedAdCampaign } from '../lib/supabase';
 import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import FormattedText from '../components/FormattedText';
@@ -165,6 +172,118 @@ const CATEGORIES_CONFIG = [
     subtypes: ['Tervezőprogramok', 'CAD szoftverek', 'BIM rendszerek', 'Költségvetés készítők', 'Munkaszervezők', 'AI tervezési segédek'],
   },
 ];
+
+function ToolPartnerCampaignSpotlight({ campaigns }: { campaigns: ExtendedAdCampaign[] }) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [failedImageId, setFailedImageId] = useState<string | null>(null);
+
+  const safeIndex = campaigns.length > 0 ? currentIndex % campaigns.length : 0;
+  const activeCampaign = campaigns[safeIndex];
+
+  useEffect(() => {
+    if (campaigns.length <= 1) return;
+    const timer = setTimeout(() => {
+      setCurrentIndex((prev) => (prev + 1) % campaigns.length);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [safeIndex, campaigns.length]);
+
+  useEffect(() => {
+    if (activeCampaign?.id) {
+      recordAdImpression(activeCampaign.id);
+    }
+  }, [activeCampaign?.id]);
+
+  if (!activeCampaign) return null;
+
+  const campaignUrl = getValidPartnerUrl(activeCampaign.target_url);
+  const rawImageUrl =
+    typeof activeCampaign.banner_image_url === 'string' && activeCampaign.banner_image_url.trim()
+      ? activeCampaign.banner_image_url.trim()
+      : null;
+  const showImage = Boolean(rawImageUrl && failedImageId !== activeCampaign.id);
+
+  const cardBody = (
+    <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+      <div className="md:col-span-8 space-y-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/15 text-emerald-950 border border-emerald-500/35 text-xs font-black rounded-xl uppercase tracking-wider">
+            <Sparkles size={13} className="text-emerald-700 shrink-0" />
+            {activeCampaign.sponsor_name}
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-bold rounded-lg bg-emerald-950 text-emerald-300 border border-emerald-700/40">
+            Szponzorált szakmai partner
+          </span>
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-md bg-slate-100 text-slate-600 border border-slate-200">
+            Hirdetés
+          </span>
+        </div>
+
+        <h3 className="text-lg sm:text-xl font-black text-gray-900 group-hover:text-primary transition-colors motion-reduce:transition-none line-clamp-2 leading-snug">
+          {activeCampaign.title}
+        </h3>
+
+        {campaignUrl && (
+          <div className="pt-1">
+            <span className="inline-flex items-center gap-2 px-5 py-2.5 bg-emerald-700 text-white font-extrabold text-xs rounded-xl group-hover:bg-emerald-800 transition-colors motion-reduce:transition-none shadow-xs">
+              Partner megtekintése <ExternalLink size={14} className="opacity-90 shrink-0" />
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="md:col-span-4 flex justify-center md:justify-end">
+        {showImage && rawImageUrl ? (
+          <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl overflow-hidden border border-emerald-200/80 bg-white shadow-xs group-hover:scale-[1.02] transition-transform duration-200 motion-reduce:transition-none">
+            <img
+              key={activeCampaign.id}
+              src={rawImageUrl}
+              alt={`${activeCampaign.sponsor_name} - ${activeCampaign.title}`}
+              onError={() => setFailedImageId(activeCampaign.id)}
+              className="w-full h-full object-cover"
+            />
+          </div>
+        ) : (
+          <div className="w-full max-w-[240px] h-36 sm:h-40 rounded-2xl bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-900 p-5 flex flex-col justify-between text-white border border-emerald-800/60 shadow-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-black text-emerald-300 font-mono uppercase tracking-wider">
+                {activeCampaign.sponsor_name}
+              </span>
+              <Sparkles size={16} className="text-emerald-300" />
+            </div>
+            <div className="text-xs font-extrabold text-white/95 line-clamp-2 leading-snug">
+              {activeCampaign.title}
+            </div>
+            <div className="text-[10px] text-emerald-200 font-bold flex items-center gap-1">
+              <span>Szponzorált szakmai partner</span>
+              {campaignUrl && <ExternalLink size={11} className="text-emerald-300" />}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <section aria-label="Szponzorált szakmai partner" className="space-y-4">
+      {campaignUrl ? (
+        <a
+          href={campaignUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => recordAdClick(activeCampaign.id)}
+          className="group block bg-gradient-to-br from-emerald-50/50 via-white to-slate-50/60 border border-emerald-200/90 hover:border-emerald-400 rounded-3xl p-6 sm:p-8 shadow-xs hover:shadow-md transition-all duration-200 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2"
+        >
+          {cardBody}
+        </a>
+      ) : (
+        <div className="group block bg-gradient-to-br from-emerald-50/50 via-white to-slate-50/60 border border-emerald-200/90 rounded-3xl p-6 sm:p-8 shadow-xs">
+          {cardBody}
+        </div>
+      )}
+    </section>
+  );
+}
 
 interface FeaturedPartnerOffersProps {
   partnerAds: PartnerHighlight[];
@@ -599,6 +718,7 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
   const [activeViewTab, setActiveViewTab] = useState<'catalog' | 'wizard' | 'brands'>('catalog');
   const isMachinesKnowledgeView = viewMode === 'gepek';
   const [partnerAds, setPartnerAds] = useState<PartnerHighlight[]>([]);
+  const [toolPartnerCampaigns, setToolPartnerCampaigns] = useState<ExtendedAdCampaign[]>([]);
   const [relatedArticles, setRelatedArticles] = useState<Article[]>([]);
   const [allPublishedArticles, setAllPublishedArticles] = useState<Article[]>([]);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -664,9 +784,20 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     }
   }, [selectedTool, isMachinesKnowledgeView]);
 
-  // Load Targeted Partner Offers & Related Articles
+  // Load Targeted Partner Offers, Sponsored Tool Partner Campaigns & Related Articles
   useEffect(() => {
     let isMounted = true;
+
+    async function syncToolPartnerCampaigns() {
+      try {
+        const allPublic = await listPublicAdCampaigns();
+        if (!isMounted) return;
+        setToolPartnerCampaigns(filterPublishedCampaignsBySlot(allPublic, 'tool_partner'));
+      } catch {
+        if (isMounted) setToolPartnerCampaigns([]);
+      }
+    }
+
     getPartnerHighlights()
       .then((items) => {
         if (isMounted) setPartnerAds(items);
@@ -674,6 +805,15 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
       .catch(() => {
         if (isMounted) setPartnerAds([]);
       });
+    void syncToolPartnerCampaigns();
+
+    function handleCampaignsChange() {
+      void syncToolPartnerCampaigns();
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('ad-campaigns-changed', handleCampaignsChange);
+    }
+
     if (selectedTool) {
       getArticlesForTool(selectedTool.id, selectedTool.slug, selectedTool.keywords).then(setRelatedArticles);
       getPublishedArticles().then((arts) => {
@@ -685,6 +825,9 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     }
     return () => {
       isMounted = false;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('ad-campaigns-changed', handleCampaignsChange);
+      }
     };
   }, [selectedTool, selectedCategory]);
 
@@ -1353,7 +1496,7 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
               )}
 
               {/* Recommended Manufacturer Products & Dynamic Affiliate Campaigns */}
-              {((selectedTool.recommended_products && selectedTool.recommended_products.length > 0) || partnerAds.length > 0) && (
+              {((selectedTool.recommended_products && selectedTool.recommended_products.length > 0) || partnerAds.length > 0 || toolPartnerCampaigns.length > 0) && (
                 <div className="pt-8 border-t border-gray-200 space-y-6">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <div>
@@ -1364,6 +1507,8 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
                       Gyártói Termékbemutató
                     </span>
                   </div>
+
+                  <ToolPartnerCampaignSpotlight campaigns={toolPartnerCampaigns} />
 
                   <FeaturedPartnerOffers partnerAds={partnerAds} />
 
@@ -1852,6 +1997,7 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
           /* VIEW 3: CATALOG & SEARCH VIEW */
           <div className="space-y-8">
             {/* Active Partner Banners (Catalog view only) */}
+            {!isMachinesKnowledgeView && <ToolPartnerCampaignSpotlight campaigns={toolPartnerCampaigns} />}
             {!isMachinesKnowledgeView && <FeaturedPartnerOffers partnerAds={partnerAds} />}
 
             {/* Dedicated Search & Filter Hub Card Block */}

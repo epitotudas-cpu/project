@@ -75,6 +75,7 @@ import { useSiteSettings, adjustColorBrightness, getContrastTextColor } from '..
 import type {
   ExtendedAdCampaign,
   PackageTier,
+  PaymentStatus,
   AdvertisementContract,
   Advertiser,
   AdPlacement,
@@ -199,10 +200,13 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
   const [title, setTitle] = useState('');
   const [targetUrl, setTargetUrl] = useState('');
   const [bannerImageUrl, setBannerImageUrl] = useState('');
-  const [placementSlot, setPlacementSlot] = useState<'top_banner' | 'sidebar' | 'in_feed' | 'footer_banner' | 'tile_ad'>('top_banner');
+  const [placementSlot, setPlacementSlot] = useState<'top_banner' | 'sidebar' | 'in_feed' | 'footer_banner' | 'tile_ad' | 'tool_partner'>('top_banner');
   const [packageTier, setPackageTier] = useState<PackageTier>('gold');
   const [priceHuf, setPriceHuf] = useState(249000);
   const [campaignStatus, setCampaignStatus] = useState<'active' | 'paused'>('active');
+  const [campaignPaymentStatus, setCampaignPaymentStatus] = useState<PaymentStatus>('paid');
+  const [campaignStartDate, setCampaignStartDate] = useState('');
+  const [campaignEndDate, setCampaignEndDate] = useState('');
 
   // Form States for Advertiser
   const [advName, setAdvName] = useState('');
@@ -307,6 +311,16 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
 
   const activeAdvertisers = advertisers.filter((a) => a.isActive);
 
+  const toDateInputValue = (iso?: string | null): string => {
+    if (!iso || typeof iso !== 'string') return '';
+    const trimmed = iso.trim();
+    if (!trimmed) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const parsed = Date.parse(trimmed);
+    if (Number.isNaN(parsed)) return '';
+    return new Date(parsed).toISOString().slice(0, 10);
+  };
+
   const openCreateCampaignModal = () => {
     setEditingCampaign(null);
     setSponsorName(activeAdvertisers[0]?.name || '');
@@ -317,6 +331,9 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     setPackageTier('gold');
     setPriceHuf(249000);
     setCampaignStatus('active');
+    setCampaignPaymentStatus('paid');
+    setCampaignStartDate(new Date().toISOString().slice(0, 10));
+    setCampaignEndDate('');
     setModalFeedback(null);
     setShowCampaignModal(true);
   };
@@ -331,13 +348,17 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       camp.placement_slot === 'sidebar' ||
         camp.placement_slot === 'in_feed' ||
         camp.placement_slot === 'footer_banner' ||
-        camp.placement_slot === 'tile_ad'
+        camp.placement_slot === 'tile_ad' ||
+        camp.placement_slot === 'tool_partner'
         ? camp.placement_slot
         : 'top_banner'
     );
     setPackageTier(camp.package_tier || 'silver');
     setPriceHuf(typeof camp.price_huf === 'number' ? camp.price_huf : 99000);
     setCampaignStatus(camp.status === 'paused' ? 'paused' : 'active');
+    setCampaignPaymentStatus(camp.payment_status || 'paid');
+    setCampaignStartDate(toDateInputValue(camp.start_date));
+    setCampaignEndDate(toDateInputValue(camp.end_date));
     setModalFeedback(null);
     setShowCampaignModal(true);
   };
@@ -351,6 +372,24 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
     }
     if (!title.trim()) {
       setModalFeedback({ type: 'error', message: '⚠️ Kérjük, add meg a kampány címét!' });
+      return;
+    }
+
+    const trimmedStart = campaignStartDate.trim();
+    const trimmedEnd = campaignEndDate.trim();
+    const resolvedStartDate = trimmedStart
+      ? editingCampaign && trimmedStart === toDateInputValue(editingCampaign.start_date) && editingCampaign.start_date
+        ? editingCampaign.start_date
+        : `${trimmedStart}T00:00:00.000Z`
+      : editingCampaign?.start_date || new Date().toISOString();
+    const resolvedEndDate = trimmedEnd
+      ? editingCampaign && trimmedEnd === toDateInputValue(editingCampaign.end_date) && editingCampaign.end_date
+        ? editingCampaign.end_date
+        : `${trimmedEnd}T23:59:59.999Z`
+      : null;
+
+    if (resolvedEndDate && Date.parse(resolvedStartDate) > Date.parse(resolvedEndDate)) {
+      setModalFeedback({ type: 'error', message: '⚠️ A záródátum nem lehet korábbi a kezdődátumnál!' });
       return;
     }
 
@@ -368,8 +407,11 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
           placement_slot: placementSlot,
           package_tier: packageTier,
           price_huf: priceHuf,
+          payment_status: campaignPaymentStatus,
           status: campaignStatus,
           status_v2: campaignStatus === 'active' ? 'active' : 'draft',
+          start_date: resolvedStartDate,
+          end_date: resolvedEndDate,
         });
         setCampaigns((prev) => prev.map((c) => (c.id === saved.id ? saved : c)));
       } else {
@@ -381,9 +423,10 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
           placementSlot,
           packageTier,
           priceHuf,
-          paymentStatus: 'paid',
+          paymentStatus: campaignPaymentStatus,
           statusV2: campaignStatus === 'active' ? 'active' : 'draft',
-          startDate: new Date().toISOString(),
+          startDate: resolvedStartDate,
+          endDate: resolvedEndDate || undefined,
         });
         setCampaigns((prev) => [created, ...prev]);
       }
@@ -1736,7 +1779,7 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
       {/* Campaign Create / Edit Modal */}
       {showCampaignModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl">
+          <div style={{ backgroundColor: cardBg, borderColor: cardBorder }} className="border rounded-3xl p-6 max-w-md w-full space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
             <h3 className="text-lg font-black text-white">
               {editingCampaign ? 'Kampány Szerkesztése' : 'Új Kampány Indítása'}
             </h3>
@@ -1780,7 +1823,16 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <option value="in_feed">Eszközök &amp; In-feed Banner</option>
                   <option value="footer_banner">Lábléc Banner (Footer Banner)</option>
                   <option value="tile_ad">Kategóriaoldali Csempe (Tile Ad)</option>
+                  <option value="tool_partner">Szerszámoldali kiemelt szakmai partner</option>
                 </select>
+              </div>
+              <div>
+                <label className="font-bold text-gray-400 block mb-1">Kampánykép URL (opcionális)</label>
+                <input type="url" value={bannerImageUrl} onChange={(e) => setBannerImageUrl(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="https://..." />
+              </div>
+              <div>
+                <label className="font-bold text-gray-400 block mb-1">Cél URL (opcionális)</label>
+                <input type="url" value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" placeholder="https://..." />
               </div>
               <div>
                 <label className="font-bold text-gray-400 block mb-1">Reklámcsomag</label>
@@ -1797,11 +1849,30 @@ export default function AdminAdsPage({ onNavigate, onNavigateView }: AdminAdsPag
                   <input type="number" value={priceHuf} onChange={(e) => setPriceHuf(Number(e.target.value))} style={fieldStyle} className="w-full border rounded-xl p-2.5" />
                 </div>
                 <div>
+                  <label className="font-bold text-gray-400 block mb-1">Fizetési státusz</label>
+                  <select value={campaignPaymentStatus} onChange={(e) => setCampaignPaymentStatus(e.target.value as PaymentStatus)} style={fieldStyle} className="w-full border rounded-xl p-2.5">
+                    <option value="paid">Fizetve</option>
+                    <option value="partially_paid">Részben fizetve</option>
+                    <option value="unpaid">Fizetésre vár</option>
+                    <option value="overdue">Lejárt</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
                   <label className="font-bold text-gray-400 block mb-1">Státusz</label>
                   <select value={campaignStatus} onChange={(e) => setCampaignStatus(e.target.value as 'active' | 'paused')} style={fieldStyle} className="w-full border rounded-xl p-2.5">
                     <option value="active">Aktív</option>
                     <option value="paused">Szüneteltetve</option>
                   </select>
+                </div>
+                <div>
+                  <label className="font-bold text-gray-400 block mb-1">Kezdő dátum</label>
+                  <input type="date" value={campaignStartDate} onChange={(e) => setCampaignStartDate(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" />
+                </div>
+                <div>
+                  <label className="font-bold text-gray-400 block mb-1">Záró dátum</label>
+                  <input type="date" value={campaignEndDate} onChange={(e) => setCampaignEndDate(e.target.value)} style={fieldStyle} className="w-full border rounded-xl p-2.5" />
                 </div>
               </div>
               
