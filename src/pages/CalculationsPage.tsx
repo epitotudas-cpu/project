@@ -158,6 +158,59 @@ const TAB_PRICE_FIELDS: Record<
   plaster: [],
 };
 
+type CalculatorIconType =
+  | 'concrete' | 'masonry' | 'insulation' | 'tiling' | 'drywall'
+  | 'roofing' | 'rafter' | 'cable' | 'paint' | 'paving'
+  | 'earthwork' | 'underfloor' | 'formwork' | 'rebar' | 'plaster';
+
+function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
+  const common = {
+    viewBox: '0 0 24 24',
+    width: 18,
+    height: 18,
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.7,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    'aria-hidden': true as const,
+    focusable: false as const,
+  };
+
+  switch (type) {
+    case 'concrete':
+      return <svg {...common}><path d="M4 8h16l-2 11H6L4 8Z" /><path d="M7 8V5h10v3M8 12h8M9 15h6" /><path d="M3 19h18" /></svg>;
+    case 'masonry':
+      return <svg {...common}><path d="M3 5h8v5H3zM13 5h8v5h-8zM3 12h5v5H3zM10 12h11v5H10z" /><path d="M3 19h18" /></svg>;
+    case 'insulation':
+      return <svg {...common}><rect x="4" y="4" width="16" height="16" rx="1" /><path d="m4 9 5-5m-5 11L15 4m-8 16L20 7m-5 13 5-5" /></svg>;
+    case 'tiling':
+      return <svg {...common}><rect x="3" y="3" width="8" height="8" rx="1" /><rect x="13" y="3" width="8" height="8" rx="1" /><rect x="3" y="13" width="8" height="8" rx="1" /><rect x="13" y="13" width="8" height="8" rx="1" /></svg>;
+    case 'drywall':
+      return <svg {...common}><rect x="5" y="3" width="14" height="18" rx="1" /><path d="M8 6h8M8 18h8M7 9h.01M17 15h.01" /></svg>;
+    case 'roofing':
+      return <svg {...common}><path d="m3 11 9-7 9 7M5 10v10h14V10M8 20v-6h8v6" /><path d="M7 11h3m4 0h3" /></svg>;
+    case 'rafter':
+      return <svg {...common}><path d="M3 19 12 4l9 15H3Z" /><path d="M7 15h10M9 11h6M12 4v15" /></svg>;
+    case 'cable':
+      return <svg {...common}><path d="M7 3v5a5 5 0 0 0 10 0V6" /><path d="M5 3h4M15 3h4M12 13v8M9 18l3 3 3-3" /></svg>;
+    case 'paint':
+      return <svg {...common}><path d="M4 4h13v6H4zM17 7h3v3h-3M10 10v3a3 3 0 0 0 3 3h1v5" /><path d="M11 21h6" /></svg>;
+    case 'paving':
+      return <svg {...common}><path d="M3 5h8v6H3zM13 5h8v6h-8zM3 13h5v6H3zM10 13h11v6H10z" /><path d="M11 5v6M8 13v6" /></svg>;
+    case 'earthwork':
+      return <svg {...common}><path d="M3 18h18M5 18l3-5 3 3 3-7 5 9" /><path d="m14 5 4 4M16 3l4 4" /><path d="M4 21h16" /></svg>;
+    case 'underfloor':
+      return <svg {...common}><path d="M4 6h16M4 18h16" /><path d="M5 6v3a3 3 0 0 0 3 3h8a3 3 0 0 1 0 6H8a3 3 0 0 1-3-3v-1" /></svg>;
+    case 'formwork':
+      return <svg {...common}><path d="M4 3h16v18H4zM8 3v18M16 3v18M4 8h4m8 0h4M4 16h4m8 0h4" /></svg>;
+    case 'rebar':
+      return <svg {...common}><path d="M4 3v18M10 3v18M16 3v18M22 3v18M3 7h18M3 13h18M3 19h18" /><path d="m4 3 18 18M22 3 4 21" /></svg>;
+    case 'plaster':
+      return <svg {...common}><path d="m4 17 10-10 5 5-10 10H4v-5Z" /><path d="m12 9 3 3M5 4h7M5 7h4" /></svg>;
+  }
+}
+
 interface MainCategory {
   id: string;
   title: string;
@@ -3468,21 +3521,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-6 gap-2 bg-white p-2 rounded-2xl border border-gray-200 shadow-sm">
               {[
-                { id: 'concrete', label: 'Beton & Zsaluzat', icon: <Building size={16} /> },
-                { id: 'masonry', label: 'Falazás & Tégla', icon: <Home size={16} /> },
-                { id: 'insulation', label: 'Hőszigetelés (U)', icon: <Zap size={16} /> },
-                { id: 'tiling', label: 'Burkolat & Vakolat', icon: <Layers size={16} /> },
-                { id: 'drywall', label: 'Gipszkarton', icon: <Maximize2 size={16} /> },
-                { id: 'roofing', label: 'Tető & Cserép', icon: <Home size={16} /> },
-                { id: 'rafter', label: 'Szarufahossz', icon: <Compass size={16} /> },
-                { id: 'cable', label: 'Kábel & Keresztmetszet', icon: <Zap size={16} /> },
-                { id: 'paint', label: 'Festék & Glett', icon: <Paintbrush size={16} /> },
-                { id: 'paving', label: 'Térkő & Szegély', icon: <Layers size={16} /> },
-                { id: 'earthwork', label: 'Földmunka & Kavics', icon: <Truck size={16} /> },
-                { id: 'underfloor', label: 'Padlófűtés & Hőigény', icon: <Flame size={16} /> },
-                { id: 'formwork', label: 'Zsaluzás (Részletes)', icon: <Building size={16} /> },
-                { id: 'rebar', label: 'Betonacél & Vasalás', icon: <Layers size={16} /> },
-                { id: 'plaster', label: 'Vakolás (Részletes)', icon: <Paintbrush size={16} /> },
+                { id: 'concrete', label: 'Beton & Zsaluzat', icon: <CalculatorCategoryIcon type="concrete" /> },
+                { id: 'masonry', label: 'Falazás & Tégla', icon: <CalculatorCategoryIcon type="masonry" /> },
+                { id: 'insulation', label: 'Hőszigetelés (U)', icon: <CalculatorCategoryIcon type="insulation" /> },
+                { id: 'tiling', label: 'Burkolat & Vakolat', icon: <CalculatorCategoryIcon type="tiling" /> },
+                { id: 'drywall', label: 'Gipszkarton', icon: <CalculatorCategoryIcon type="drywall" /> },
+                { id: 'roofing', label: 'Tető & Cserép', icon: <CalculatorCategoryIcon type="roofing" /> },
+                { id: 'rafter', label: 'Szarufahossz', icon: <CalculatorCategoryIcon type="rafter" /> },
+                { id: 'cable', label: 'Kábel & Keresztmetszet', icon: <CalculatorCategoryIcon type="cable" /> },
+                { id: 'paint', label: 'Festék & Glett', icon: <CalculatorCategoryIcon type="paint" /> },
+                { id: 'paving', label: 'Térkő & Szegély', icon: <CalculatorCategoryIcon type="paving" /> },
+                { id: 'earthwork', label: 'Földmunka & Kavics', icon: <CalculatorCategoryIcon type="earthwork" /> },
+                { id: 'underfloor', label: 'Padlófűtés & Hőigény', icon: <CalculatorCategoryIcon type="underfloor" /> },
+                { id: 'formwork', label: 'Zsaluzás (Részletes)', icon: <CalculatorCategoryIcon type="formwork" /> },
+                { id: 'rebar', label: 'Betonacél & Vasalás', icon: <CalculatorCategoryIcon type="rebar" /> },
+                { id: 'plaster', label: 'Vakolás (Részletes)', icon: <CalculatorCategoryIcon type="plaster" /> },
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
