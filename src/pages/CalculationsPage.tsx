@@ -165,101 +165,136 @@ type CalculatorIconType =
 
 function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
   const common = {
-    viewBox: '0 0 24 24',
-    width: 22,
-    height: 22,
+    viewBox: '0 0 64 64',
+    width: 26,
+    height: 26,
     fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 2.1,
+    stroke: '#1D3042',
+    strokeWidth: 3.8,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,
     focusable: false as const,
   };
-  const accent = { stroke: '#13BFC3', strokeWidth: 2.3 };
+  const teal = '#16C6B8';
+  const filled = { fill: teal, stroke: '#1D3042', strokeWidth: 3.5 };
 
   switch (type) {
     case 'concrete':
       return <svg {...common}>
-        <path d="m6 7 8-3 5 3-2 8-7 3-4-3z" />
-        <path d="m6 7 7 3 6-3M13 10l-3 8" />
-        <path d="M5 8 3 6m15 1 3-2M7 18l-2 3m11-5 3 2" {...accent} />
-        <circle cx="6" cy="21" r="1" /><circle cx="18" cy="20" r="1" />
+        <path d="M17 16 42 9l13 8-5 29-19 8-17-10z" />
+        <path d="m17 16 18 8 20-7M35 24l-4 30" />
+        <path d="M19 19 8 17v18h9M52 19l7-2v18h-7" />
+        <path d="M21 25 17 42q14 15 29 1l-4-18" fill={teal} stroke="#1D3042" />
+        <path d="M24 53v5m23-5v5M14 58h39" />
+        <circle cx="19" cy="58" r="4" fill="#fff" /><circle cx="49" cy="58" r="4" fill="#fff" />
       </svg>;
     case 'masonry':
       return <svg {...common}>
-        <path d="M2.5 5h9v5h-9zM12.5 5h9v5h-9zM2.5 11h5v5h-5zM8.5 11h13v5h-13zM2.5 17h9v5h-9zM12.5 17h9v5h-9z" />
-        <path d="M7 5v5m10-5v5M5 11v5m10-5v5M7 17v5" {...accent} />
+        <path d="M6 9h22v11H6zM31 9h27v11H31zM3 25h27v11H3zM34 25h26v11H34zM7 41h22v11H7zM32 41h25v11H32z" />
+        <path d="M8 11h18v7H8zM33 11h23v7H33zM5 27h23v7H5zM36 27h22v7H36zM9 43h18v7H9zM34 43h21v7H34z" fill="#fff" />
+        <path d="m39 38 7-15 8 5-9 13-9 8z" fill="#fff" />
+        <path d="m45 23 8-7q4-3 7 1 3 4-1 7l-7 6z" {...filled} />
       </svg>;
     case 'insulation':
       return <svg {...common}>
-        <path d="m4 7 8-4 8 4-8 4zM4 7v9l8 5 8-5V7M4 16l8 5 8-5" />
-        <path d="m4 12 8 5 8-5" {...accent} />
+        <path d="m8 18 24-13 24 13-24 13z" fill="#fff" />
+        <path d="m8 18 24 13 24-13v8L32 40 8 26z" fill={teal} />
+        <path d="m8 26 24 14 24-14v8L32 48 8 34z" fill="#fff" />
+        <path d="m8 34 24 14 24-14" />
+        <path d="M14 29v4m9 1v4m9 1v4m9-9v4m8-9v4" stroke="#1D3042" strokeWidth="2.4" />
       </svg>;
     case 'tiling':
       return <svg {...common}>
-        <path d="M3 12h10v9H3zM3 16h10M7 12v9" />
-        <path d="m13 5 6-2 3 3-6 2zM13 5l-3 5 2 2 4-4" {...accent} />
+        <path d="M7 8h43v43H7zM28.5 8v43M7 29.5h43" />
+        <path d="M7 8h21.5v21.5H7zM28.5 29.5H50V51H28.5z" fill="#fff" />
+        <path d="m37 16 17-8 7 8-17 9-7-5z" {...filled} />
+        <path d="m38 20-8 10 5 5 9-10" fill="#fff" />
+        <path d="m34 35 9 8" />
+        <path d="m40 15 8-4 5 6-8 4z" fill={teal} stroke="#1D3042" />
       </svg>;
     case 'drywall':
       return <svg {...common}>
-        <path d="M3 3h10v18H3zM13 5h4v14h-4M17 7h4v10h-4" />
-        <path d="M5 7h6m-6 5h6m-6 5h6" {...accent} />
+        <path d="M9 6h31v49H9zM40 11h8v39h-8M48 15h8v31h-8" fill="#fff" />
+        <path d="M15 15h19M15 29h19M15 43h19" strokeWidth="2.6" />
+        <circle cx="15" cy="13" r="1.7" fill="#1D3042" /><circle cx="34" cy="13" r="1.7" fill="#1D3042" />
+        <circle cx="15" cy="48" r="1.7" fill="#1D3042" /><circle cx="34" cy="48" r="1.7" fill="#1D3042" />
+        <path d="M42 14h4v33h-4" stroke={teal} />
       </svg>;
     case 'roofing':
       return <svg {...common}>
-        <path d="m2 12 10-9 10 9M4 11v10h16V11M9 21v-5h6v5" />
-        <path d="m5 11 3-2 3 2 3-2 3 2M6 14h4m4 0h4m-12 3h4m4 0h4" {...accent} />
+        <path d="m5 34 14-22h25l15 22-12 21H8z" />
+        <path d="m5 34 14-22M17 37l14-25M30 37l14-25M43 37l14-3" />
+        <path d="M8 30h43M15 19h35M11 42h40M17 52h31" />
+        <path d="M19 12h25l-2 8H14zM13 29l8-8 8 8-8 8zM30 29l8-8 8 8-8 8zM18 42l8-8 8 8-8 8zM36 42l8-8 8 8-8 8z" fill={teal} stroke="#1D3042" strokeWidth="2.8" />
       </svg>;
     case 'rafter':
       return <svg {...common}>
-        <path d="m2 19 10-16 10 16zM5 19l7-11 7 11M12 3v16" />
-        <path d="M5 15h14" {...accent} />
+        <path d="M5 42 32 8l27 34H5z" />
+        <path d="M12 42 32 17l20 25M32 8v34M18 34h28M24 26h16" />
+        <path d="M8 42v12h8V42M48 42v12h8V42" fill={teal} />
+        <path d="M11 47h42" stroke={teal} />
       </svg>;
     case 'cable':
       return <svg {...common}>
-        <path d="M3 5h5v6a4 4 0 0 0 8 0V7h5v4a9 9 0 0 1-18 0z" />
-        <path d="M16 7h5" />
-        <path d="M13 16v4m-3-1 3 1 3-1" {...accent} />
-        <circle cx="13" cy="20" r="1" />
+        <path d="M7 50 31 28" />
+        <path d="m29 29 9-18q2-4 5-2 3 2 1 6l-7 15M35 32l15-19q3-4 6-1 3 3 0 6L43 34M39 36l17-12q4-3 6 1 2 4-2 6L45 42" />
+        <path d="m28 30 9-17q2-4 5-2 3 2 1 6l-7 15" fill={teal} />
+        <path d="m35 32 15-19q3-4 6-1 3 3 0 6L43 34" fill={teal} />
+        <path d="m39 36 17-12q4-3 6 1 2 4-2 6L45 42" fill={teal} />
       </svg>;
     case 'paint':
       return <svg {...common}>
-        <path d="M3 4h15v6H3zM18 5h3v4h-3M10.5 10v4a3 3 0 0 0 3 3h1.5v4" />
-        <path d="M5 4V2m11 2V2" {...accent} />
+        <rect x="9" y="8" width="40" height="13" rx="4" fill={teal} />
+        <path d="M49 12h7v10H49M29 21v9q0 4 5 4h7v21" />
+        <path d="M41 54v4H31" />
+        <path d="M13 11h32" stroke="#fff" strokeWidth="2" />
       </svg>;
     case 'paving':
       return <svg {...common}>
-        <path d="M3 4h8v6H3zM13 4h8v6h-8zM3 12h5v8H3zM10 12h11v8H10z" />
-        <path d="M7 4v6m10-6v6M5.5 12v8m10-8v8" {...accent} />
+        <path d="m7 31 14-10 15 6-14 11zM24 38l14-11 16 6-15 12zM4 45l14-10 15 7-14 11zM23 53l14-10 16 6-15 11z" fill="#fff" />
+        <path d="m21 21 15 6-14 11-15-7zM38 27l15 6-15 12-14-7z" fill={teal} />
+        <path d="m7 31 14-10 15 6-14 11zM24 38l14-11 16 6-15 12zM4 45l14-10 15 7-14 11zM23 53l14-10 16 6-15 11z" />
       </svg>;
     case 'earthwork':
       return <svg {...common}>
-        <path d="M2 19h20M4 17v-3h7l2-4h4l2 4h2v5H4z" />
-        <path d="m10 10-3-3-2-1M5 6 2 5 1 7l4 3 3-1M14 10l2-5 3 1" {...accent} />
-        <circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" />
+        <path d="M6 45h23v9H6zM9 38h16l8 7H9z" fill="#fff" />
+        <path d="M23 39 34 25l9-7 6 4-8 12-8 11" />
+        <path d="m34 25 9-12q4-5 8-2l3 4-11 13" />
+        <path d="m49 29 8 8-6 10-10-6z" fill={teal} />
+        <path d="M4 55h55M10 58h38" />
+        <circle cx="14" cy="54" r="5" fill="#fff" /><circle cx="27" cy="54" r="5" fill="#fff" />
+        <path d="M13 38V28h13v10" />
       </svg>;
     case 'underfloor':
       return <svg {...common}>
-        <path d="M3 5h18M3 20h18" />
-        <path d="M5 5v2a2 2 0 0 0 2 2h10a2 2 0 0 1 0 4H7a2 2 0 0 0 0 4h10" />
-        <path d="M7 3v2m10-2v2m-5 8v2m-5 2v2m10-2v2" {...accent} />
+        <path d="M8 20h48l7 34H2z" fill="#fff" />
+        <path d="M12 25h40" />
+        <path d="M15 29h30q7 0 7 5t-7 5H18q-7 0-7 5t7 5h28" stroke={teal} strokeWidth="5" />
+        <path d="M18 12V4m14 8V4m14 8V4" stroke={teal} strokeWidth="4" />
+        <path d="m13 8 5-5 5 5m9 0 5-5 5 5m4 0 5-5 5 5" stroke={teal} strokeWidth="3" />
       </svg>;
     case 'formwork':
       return <svg {...common}>
-        <path d="M4 3h12v18H4zM16 6h4v12h-4" />
-        <path d="M7 3v18m9-14-9 4v4l9 4" {...accent} />
-        <path d="M2 7h2m-2 5h2m-2 5h2m18-10h-2m2 5h-2m2 5h-2" />
+        <path d="M12 8h39v46H12zM8 13 2 19v28l10 7M51 13l8 6v28l-8 7" />
+        <path d="M17 16h29v8H17zM17 30h29v8H17zM17 44h29v8H17z" fill={teal} />
+        <path d="M17 16h29M17 30h29M17 44h29" />
+        <path d="M8 18v28m48-28v28" />
       </svg>;
     case 'rebar':
       return <svg {...common}>
-        <path d="M4 2v20M9 2v20M15 2v20M20 2v20M2 6h20M2 12h20M2 18h20" />
-        <path d="m4 6 5 6 6-6 5 6M4 18l5-6 6 6 5-6" {...accent} />
+        <path d="m8 48 16-34m-5 38 17-37m-4 38 17-34M4 25h53M4 39h53" />
+        <path d="m8 48 16-34m-5 38 17-37m-4 38 17-34" stroke={teal} strokeWidth="5" />
+        <path d="m4 25 53 0M4 39h53" stroke="#1D3042" strokeWidth="3" />
+        <path d="m17 20 6 3-6 3m16-3 6-3m-6 17 6 3" />
       </svg>;
     case 'plaster':
       return <svg {...common}>
-        <path d="m4 16 10-10 5 5L9 21H4zM14 6l2-2 5 5-2 2" />
-        <path d="m7 18-3 3" {...accent} />
+        <path d="M5 14q10-8 19-4t16-2q8-5 14 1v39H5z" fill="#fff" stroke="#9AA9B5" />
+        <path d="m24 37 19-22q3-4 7-1l6 5q3 3 0 6L37 48q-3 3-7 0l-6-5q-3-3 0-6z" fill="#fff" />
+        <path d="m44 15 7-8q3-3 6 0 3 3 0 6l-7 8" fill={teal} />
+        <path d="m24 37 19-22q3-4 7-1l6 5q3 3 0 6L37 48q-3 3-7 0l-6-5q-3-3 0-6z" />
+        <path d="m28 39 9 7" />
       </svg>;
   }
 }
