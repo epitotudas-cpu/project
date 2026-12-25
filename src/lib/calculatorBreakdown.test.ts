@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR_CONFIG } from '../services/calculatorConfigService';
-import { buildCalculatorReport, calculateConcreteSiteMixCosts, calculatePaving, calculateUnderfloor, type BuildCalculatorReportInput } from './calculatorBreakdown';
+import {
+  calculateFormwork,
+  calculateFormworkCosts,
+  type FormworkInput,
+} from './formworkCalculator';
+import {
+  buildCalculatorReport,
+  buildFormworkReport,
+  calculateConcreteSiteMixCosts,
+  calculateFormworkAdvancedCosts,
+  calculatePaving,
+  calculateUnderfloor,
+  type BuildCalculatorReportInput,
+  type FormworkAdvancedCostInput,
+} from './calculatorBreakdown';
 
 function createBaseInput(
   activeTab: BuildCalculatorReportInput['activeTab'],
@@ -845,6 +859,295 @@ describe('calculatorBreakdown', () => {
       expect(invalidVol.cementCost).toBeNull();
       expect(invalidVol.soderCost).toBeNull();
       expect(invalidVol.siteMixMaterialCost).toBeNull();
+    });
+  });
+
+  describe('formwork purchase, rental, and comparison (WP-K3.5)', () => {
+    function makeFormworkInput(overrides: Partial<FormworkInput> = {}): FormworkInput {
+      return {
+        workType: 'wall',
+        lengthM: 10,
+        widthM: 0.3,
+        heightM: 3,
+        count: 1,
+        sides: 2,
+        openingsAreaM2: 6,
+        panelLengthM: 2.5,
+        panelWidthM: 0.5,
+        sheathingType: 'plywood',
+        sheathingThicknessMm: 21,
+        lumberSection: '8x8',
+        bracingSpacingM: 0.6,
+        propSpacingM: 1.2,
+        tieType: 'threaded_rod',
+        tiesPerM2: 2.5,
+        wastePercent: 5,
+        reuseCycles: 1,
+        ...overrides,
+      };
+    }
+
+    function makeAdvInput(overrides: Partial<FormworkAdvancedCostInput> = {}): FormworkAdvancedCostInput {
+      return {
+        costMode: 'purchase',
+        purchaseUnit: 'per_m2',
+        sheathingPricePerM2: '4500',
+        panelPurchasePricePerPiece: '18000',
+        rentalUnit: 'per_panel_per_day',
+        rentalPrice: '250',
+        rentalDays: '14',
+        minRentalDays: '',
+        propsMode: 'purchase',
+        lumberMode: 'purchase',
+        tiesMode: 'purchase',
+        propPurchasePricePerPiece: '1200',
+        propRentalPricePerDay: '40',
+        lumberPurchasePricePerM3: '185000',
+        lumberRentalPricePerM3PerDay: '1200',
+        tiePurchasePricePerPiece: '350',
+        tieRentalPricePerPiecePerDay: '20',
+        laborNet: '50000',
+        shippingNet: '15000',
+        returnShippingNet: '',
+        cleaningNet: '',
+        damageOrOtherNet: '5000',
+        depositNet: '',
+        vatRatePercent: '27',
+        ...overrides,
+      };
+    }
+
+    it('1, 2 & 28. preserves legacy purchase model (Ft/m2) and 4-arg buildFormworkReport() compatibility', () => {
+      const fwIn = makeFormworkInput();
+      const fwCalc = calculateFormwork(fwIn);
+      const legacyPricing = {
+        sheathingPricePerM2: 4500,
+        lumberPricePerM3: 185000,
+        propPricePerPiece: 1200,
+        tiePricePerPiece: 350,
+        laborNet: 50000,
+        shippingNet: 15000,
+        otherNet: 5000,
+        vatRatePercent: 27,
+      };
+      const legacyCosts = calculateFormworkCosts(fwCalc, legacyPricing);
+      const adv = calculateFormworkAdvancedCosts(fwCalc, makeAdvInput());
+
+      expect(adv.purchase.hasRequiredPrices).toBe(true);
+      expect(adv.purchase.sheathingOrRentalCostNet).toBe(legacyCosts.sheathingCostNet);
+      expect(adv.purchase.propCostNet).toBe(legacyCosts.propCostNet);
+      expect(adv.purchase.lumberCostNet).toBe(legacyCosts.lumberCostNet);
+      expect(adv.purchase.tieCostNet).toBe(legacyCosts.tieCostNet);
+      expect(adv.purchase.materialNet).toBe(legacyCosts.materialNet);
+      expect(adv.purchase.subtotalNet).toBe(legacyCosts.subtotalNet);
+      expect(adv.purchase.vatAmount).toBe(legacyCosts.vatAmount);
+      expect(adv.purchase.totalGross).toBe(legacyCosts.totalGross);
+
+      const legacyReport = buildFormworkReport(fwIn, fwCalc, legacyPricing, legacyCosts);
+      expect(legacyReport.costBreakdown.totalGross).toBe(legacyCosts.totalGross);
+    });
+
+    it('3 & 9. purchase Ft/panel prices panelsToProcure (not panelsPerCycle) when reuseCycles > 1', () => {
+      const fwCalc = calculateFormwork(makeFormworkInput({ reuseCycles: 3 }));
+      expect(fwCalc.panelsPerCycle).toBe(39);
+      expect(fwCalc.panelsToProcure).toBe(13);
+
+      const adv = calculateFormworkAdvancedCosts(
+        fwCalc,
+        makeAdvInput({
+          purchaseUnit: 'per_panel',
+          panelPurchasePricePerPiece: '18000',
+        })
+      );
+      expect(adv.purchase.hasRequiredPrices).toBe(true);
+      expect(adv.purchase.sheathingOrRentalCostNet).toBe(13 * 18000);
+    });
+
+    it('4-8 & 10. rental units (per_panel_per_day, per_panel_per_week with ceil, per_m2_per_day), minRentalDays, and independence from reuseCycles', () => {
+      const fwCalc3 = calculateFormwork(makeFormworkInput({ reuseCycles: 3 }));
+      const fwCalc1 = calculateFormwork(makeFormworkInput({ reuseCycles: 1 }));
+
+      // 4. Ft/tábla/nap: 13 * 14 * 250 = 45 500
+      const perDay = calculateFormworkAdvancedCosts(
+        fwCalc3,
+        makeAdvInput({
+          costMode: 'rental',
+          rentalUnit: 'per_panel_per_day',
+          rentalPrice: '250',
+          rentalDays: '14',
+          propsMode: 'excluded',
+          lumberMode: 'excluded',
+          tiesMode: 'excluded',
+        })
+      );
+      expect(perDay.rental.billableDays).toBe(14);
+      expect(perDay.rental.sheathingOrRentalCostNet).toBe(13 * 14 * 250);
+
+      // 5 & 7. Ft/tábla/hét: 10 nap -> ceil(10/7) = 2 hét -> 13 * 2 * 1500
+      const perWeek = calculateFormworkAdvancedCosts(
+        fwCalc3,
+        makeAdvInput({
+          costMode: 'rental',
+          rentalUnit: 'per_panel_per_week',
+          rentalPrice: '1500',
+          rentalDays: '10',
+          propsMode: 'excluded',
+          lumberMode: 'excluded',
+          tiesMode: 'excluded',
+        })
+      );
+      expect(perWeek.rental.billableWeeks).toBe(2);
+      expect(perWeek.rental.sheathingOrRentalCostNet).toBe(13 * 2 * 1500);
+
+      // 6. Ft/m2/nap: grossSheathingAreaM2 (50.4) * 14 * 100
+      const perM2Day = calculateFormworkAdvancedCosts(
+        fwCalc3,
+        makeAdvInput({
+          costMode: 'rental',
+          rentalUnit: 'per_m2_per_day',
+          rentalPrice: '100',
+          rentalDays: '14',
+          propsMode: 'excluded',
+          lumberMode: 'excluded',
+          tiesMode: 'excluded',
+        })
+      );
+      expect(perM2Day.rental.sheathingOrRentalCostNet).toBe(Math.round(fwCalc3.grossSheathingAreaM2 * 14 * 100));
+
+      // 8 & 10. minRentalDays overrides smaller rentalDays; reuseCycles does NOT alter rentalDays
+      const withMin = calculateFormworkAdvancedCosts(
+        fwCalc1,
+        makeAdvInput({
+          costMode: 'rental',
+          rentalUnit: 'per_panel_per_day',
+          rentalPrice: '250',
+          rentalDays: '3',
+          minRentalDays: '7',
+          propsMode: 'excluded',
+          lumberMode: 'excluded',
+          tiesMode: 'excluded',
+        })
+      );
+      expect(withMin.rental.billableDays).toBe(7);
+      expect(withMin.rental.sheathingOrRentalCostNet).toBe(39 * 7 * 250);
+    });
+
+    it('11-17. accessory purchase/rental/excluded, shipping, returnShipping, cleaning, and separate deposit', () => {
+      const fwCalc = calculateFormwork(makeFormworkInput({ reuseCycles: 2 }));
+      const adv = calculateFormworkAdvancedCosts(
+        fwCalc,
+        makeAdvInput({
+          costMode: 'rental',
+          rentalUnit: 'per_panel_per_day',
+          rentalPrice: '200',
+          rentalDays: '10',
+          propsMode: 'rental',
+          lumberMode: 'excluded',
+          tiesMode: 'purchase',
+          propRentalPricePerDay: '35',
+          tiePurchasePricePerPiece: '350',
+          laborNet: '0',
+          shippingNet: '15000',
+          returnShippingNet: '12000',
+          cleaningNet: '8000',
+          damageOrOtherNet: '5000',
+          depositNet: '100000',
+        })
+      );
+
+      expect(adv.rental.hasRequiredPrices).toBe(true);
+      expect(adv.rental.excludedItems).toEqual(['Zsaluzó faanyag']);
+      expect(adv.rental.lumberCostNet).toBe(0);
+      expect(adv.rental.propCostNet).toBe(Math.ceil(fwCalc.propCount / 2) * 10 * 35);
+      expect(adv.rental.tieCostNet).toBe(fwCalc.tieCount * 350);
+      expect(adv.rental.otherTotalNet).toBe(15000 + 12000 + 8000 + 5000);
+      expect(adv.rental.depositNet).toBe(100000);
+      // Deposit MUST NOT be included in subtotalNet or totalGross
+      expect(adv.rental.subtotalNet).toBe(adv.rental.materialNet + adv.rental.otherTotalNet);
+      expect(adv.rental.totalGross).toBe(adv.rental.subtotalNet + adv.rental.vatAmount);
+    });
+
+    it('18-23. rejects empty, zero, negative, NaN, Infinity prices and invalid rentalDays without showing false 0 Ft', () => {
+      const fwCalc = calculateFormwork(makeFormworkInput());
+      const badValues: Array<string | number> = ['', '   ', '0', 0, '-10', -1, 'abc', 'NaN', NaN, 'Infinity', Infinity, -Infinity];
+      for (const bad of badValues) {
+        const badRentalPrice = calculateFormworkAdvancedCosts(
+          fwCalc,
+          makeAdvInput({ costMode: 'rental', rentalPrice: bad })
+        );
+        expect(badRentalPrice.rental.hasRequiredPrices).toBe(false);
+        expect(badRentalPrice.rental.totalGross).toBe(0);
+
+        const badDays = calculateFormworkAdvancedCosts(
+          fwCalc,
+          makeAdvInput({ costMode: 'rental', rentalDays: bad })
+        );
+        expect(badDays.rental.hasRequiredPrices).toBe(false);
+        expect(badDays.rental.totalGross).toBe(0);
+      }
+
+      // Excluded items with empty prices do NOT trigger missingPriceLabels
+      const excludedNoError = calculateFormworkAdvancedCosts(
+        fwCalc,
+        makeAdvInput({
+          costMode: 'rental',
+          propsMode: 'excluded',
+          lumberMode: 'excluded',
+          tiesMode: 'excluded',
+          propPurchasePricePerPiece: '',
+          lumberPurchasePricePerM3: '',
+          tiePurchasePricePerPiece: '',
+        })
+      );
+      expect(excludedNoError.rental.hasRequiredPrices).toBe(true);
+    });
+
+    it('24-27. comparison mode handles incomplete vs complete sides, net/gross consistency, and report alignment', () => {
+      const fwIn = makeFormworkInput({ reuseCycles: 2 });
+      const fwCalc = calculateFormwork(fwIn);
+      const pricing = {
+        sheathingPricePerM2: 4500,
+        lumberPricePerM3: 185000,
+        propPricePerPiece: 1200,
+        tiePricePerPiece: 350,
+        laborNet: 50000,
+        shippingNet: 15000,
+        otherNet: 5000,
+        vatRatePercent: 27,
+      };
+      const legacyCosts = calculateFormworkCosts(fwCalc, pricing);
+
+      // Incomplete comparison (missing rental price)
+      const incompleteCompare = calculateFormworkAdvancedCosts(
+        fwCalc,
+        makeAdvInput({ costMode: 'compare', rentalPrice: '' })
+      );
+      expect(incompleteCompare.isComparisonReady).toBe(false);
+      expect(incompleteCompare.differenceGross).toBe(0);
+      expect(incompleteCompare.lowerGrossOption).toBeNull();
+
+      // Complete comparison
+      const advIn = makeAdvInput({
+        costMode: 'compare',
+        rentalPrice: '250',
+        rentalDays: '10',
+        depositNet: '120000',
+      });
+      const completeCompare = calculateFormworkAdvancedCosts(fwCalc, advIn);
+      expect(completeCompare.isComparisonReady).toBe(true);
+      expect(completeCompare.differenceGross).toBe(
+        Math.abs(completeCompare.purchase.totalGross - completeCompare.rental.totalGross)
+      );
+      expect(completeCompare.rental.depositNet).toBe(120000);
+
+      const report = buildFormworkReport(fwIn, fwCalc, pricing, legacyCosts, {
+        advancedInput: advIn,
+        advancedCosts: completeCompare,
+      });
+      expect(report.costBreakdown.hasPricing).toBe(true);
+      expect(report.costBreakdown.totalGross).toBe(completeCompare.active.totalGross);
+      expect(report.explanation.steps.some((s) => s.includes('Összehasonlítás (bruttó):'))).toBe(true);
+      expect(report.explanation.steps.some((s) => s.includes('120'))).toBe(true);
     });
   });
 });

@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculateConcreteSiteMixCosts, calculatePaving, calculateUnderfloor, type CablePricingMode, type ConcreteProcurementMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculateConcreteSiteMixCosts, calculateFormworkAdvancedCosts, calculatePaving, calculateUnderfloor, type CablePricingMode, type ConcreteProcurementMode, type DrywallGeometryMode, type FormworkAccessoryMode, type FormworkAdvancedCostInput, type FormworkCostMode, type FormworkPurchaseUnit, type FormworkRentalUnit, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -1378,6 +1378,22 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [fwTiesPerM2, setFwTiesPerM2] = useState<string>('2.5');
   const [fwWaste, setFwWaste] = useState<string>('5');
   const [fwReuseCycles, setFwReuseCycles] = useState<string>('1');
+  const [fwCostMode, setFwCostMode] = useState<FormworkCostMode>('purchase');
+  const [fwPurchaseUnit, setFwPurchaseUnit] = useState<FormworkPurchaseUnit>('per_m2');
+  const [fwPanelPurchasePrice, setFwPanelPurchasePrice] = useState<string>('');
+  const [fwRentalUnit, setFwRentalUnit] = useState<FormworkRentalUnit>('per_panel_per_day');
+  const [fwRentalPrice, setFwRentalPrice] = useState<string>('');
+  const [fwRentalDays, setFwRentalDays] = useState<string>('14');
+  const [fwMinRentalDays, setFwMinRentalDays] = useState<string>('');
+  const [fwPropsMode, setFwPropsMode] = useState<FormworkAccessoryMode>('purchase');
+  const [fwLumberMode, setFwLumberMode] = useState<FormworkAccessoryMode>('purchase');
+  const [fwTiesMode, setFwTiesMode] = useState<FormworkAccessoryMode>('purchase');
+  const [fwPropRentalPrice, setFwPropRentalPrice] = useState<string>('');
+  const [fwLumberRentalPrice, setFwLumberRentalPrice] = useState<string>('');
+  const [fwTieRentalPrice, setFwTieRentalPrice] = useState<string>('');
+  const [fwReturnShippingNet, setFwReturnShippingNet] = useState<string>('');
+  const [fwCleaningNet, setFwCleaningNet] = useState<string>('');
+  const [fwDepositNet, setFwDepositNet] = useState<string>('');
   const [fwPrices, setFwPrices] = useState<{
     sheathingPricePerM2: string;
     lumberPricePerM3: string;
@@ -2304,6 +2320,44 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     [formworkCalc, formworkPricing]
   );
 
+  const formworkAdvancedInput = useMemo<FormworkAdvancedCostInput>(() => ({
+    costMode: fwCostMode,
+    purchaseUnit: fwPurchaseUnit,
+    sheathingPricePerM2: fwPrices.sheathingPricePerM2,
+    panelPurchasePricePerPiece: fwPanelPurchasePrice,
+    rentalUnit: fwRentalUnit,
+    rentalPrice: fwRentalPrice,
+    rentalDays: fwRentalDays,
+    minRentalDays: fwMinRentalDays,
+    propsMode: fwPropsMode,
+    lumberMode: fwLumberMode,
+    tiesMode: fwTiesMode,
+    propPurchasePricePerPiece: fwPrices.propPricePerPiece,
+    propRentalPricePerDay: fwPropRentalPrice,
+    lumberPurchasePricePerM3: fwPrices.lumberPricePerM3,
+    lumberRentalPricePerM3PerDay: fwLumberRentalPrice,
+    tiePurchasePricePerPiece: fwPrices.tiePricePerPiece,
+    tieRentalPricePerPiecePerDay: fwTieRentalPrice,
+    laborNet: fwPrices.laborNet,
+    shippingNet: fwPrices.shippingNet,
+    returnShippingNet: fwReturnShippingNet,
+    cleaningNet: fwCleaningNet,
+    damageOrOtherNet: fwPrices.otherNet,
+    depositNet: fwDepositNet,
+    vatRatePercent: fwPrices.vatRatePercent,
+  }), [
+    fwCostMode, fwPurchaseUnit, fwPrices, fwPanelPurchasePrice,
+    fwRentalUnit, fwRentalPrice, fwRentalDays, fwMinRentalDays,
+    fwPropsMode, fwLumberMode, fwTiesMode,
+    fwPropRentalPrice, fwLumberRentalPrice, fwTieRentalPrice,
+    fwReturnShippingNet, fwCleaningNet, fwDepositNet,
+  ]);
+
+  const formworkAdvancedCosts = useMemo(
+    () => calculateFormworkAdvancedCosts(formworkCalc, formworkAdvancedInput),
+    [formworkCalc, formworkAdvancedInput]
+  );
+
   const rebarInput = useMemo<RebarInput>(() => ({
     workType: rbWorkType,
     structureType: rbStructureType,
@@ -2486,7 +2540,10 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const activeReport = useMemo(() => {
     if (!isCurrentCalcReady) return null;
     if (activeTab === 'formwork') {
-      return buildFormworkReport(formworkInput, formworkCalc, formworkPricing, formworkCosts);
+      return buildFormworkReport(formworkInput, formworkCalc, formworkPricing, formworkCosts, {
+        advancedInput: formworkAdvancedInput,
+        advancedCosts: formworkAdvancedCosts,
+      });
     }
     if (activeTab === 'rebar') {
       return buildRebarReport(rebarInput, rebarCalc, rebarPricing, rebarCosts);
@@ -2620,7 +2677,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
 });
 }, [
   isCurrentCalcReady, activeTab, hasRequiredPrices, calcConfig, costEstimate,
-  formworkInput, formworkCalc, formworkPricing, formworkCosts,
+  formworkInput, formworkCalc, formworkPricing, formworkCosts, formworkAdvancedInput, formworkAdvancedCosts,
   rebarInput, rebarCalc, rebarPricing, rebarCosts,
   plasterInput, plasterCalc, plasterPricing, plasterCosts,
     concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc, concreteProcurementMode, concreteSiteMixCosts,
@@ -2776,13 +2833,31 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Szükséges Esztrich Beton: ${underfloorCalc.screedM3} m³\n`;
     } else if (activeTab === 'formwork' && formworkCalc.isReady) {
       text += `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[fwWorkType]}\n`;
+      text += `- Költségmód: ${fwCostMode === 'rental' ? 'Bérlés' : fwCostMode === 'compare' ? 'Vásárlás és bérlés összehasonlítása' : 'Vásárlás'}\n`;
       text += `- Nettó zsaluzandó felület: ${formworkCalc.netAreaM2} m² | Bruttó zsaluhéj (+${formworkCalc.wastePercent}%): ${formworkCalc.grossSheathingAreaM2} m²\n`;
       text += `- Teljes projekt táblaigénye: ${formworkCalc.panelsPerCycle} db | Beszerzendő zsalutáblák (${formworkCalc.reuseCycles} ciklus): ${formworkCalc.panelsToProcure} db (${fwPanelLength} × ${fwPanelWidth} m)\n`;
       text += `- Faanyag (${fwLumberSection} cm): ${formworkCalc.lumberGrossFm} fm (${formworkCalc.lumberVolumeM3} m³)\n`;
       text += `- Merevítők: ${formworkCalc.bracingCount} db (${formworkCalc.bracingLengthFm} fm) | Támaszok: ${formworkCalc.propCount} db | Kötőelemek: ${formworkCalc.tieCount} db\n`;
-      if (formworkCosts.hasRequiredPrices) {
-        text += `- Anyagköltség: ${formworkCosts.materialNet.toLocaleString('hu-HU')} Ft | Munkadíj: ${formworkCosts.laborNet.toLocaleString('hu-HU')} Ft | Szállítás & Egyéb: ${formworkCosts.otherTotalNet.toLocaleString('hu-HU')} Ft\n`;
-        text += `- Várható bruttó végösszeg (${formworkCosts.vatRatePercent}% ÁFA): ${formworkCosts.totalGross.toLocaleString('hu-HU')} Ft\n`;
+      if (formworkAdvancedCosts.active.excludedItems.length > 0) {
+        text += `- Kizárt költségelemek: ${formworkAdvancedCosts.active.excludedItems.join(', ')}\n`;
+      }
+      if (fwCostMode === 'compare') {
+        if (formworkAdvancedCosts.isComparisonReady) {
+          text += `- Vásárlás bruttó: ${formworkAdvancedCosts.purchase.totalGross.toLocaleString('hu-HU')} Ft | Bérlés bruttó: ${formworkAdvancedCosts.rental.totalGross.toLocaleString('hu-HU')} Ft\n`;
+          text += `- Különbség (megadott adatok alapján): ${formworkAdvancedCosts.differenceGross.toLocaleString('hu-HU')} Ft (${formworkAdvancedCosts.lowerGrossOption === 'purchase' ? 'Vásárlás alacsonyabb' : formworkAdvancedCosts.lowerGrossOption === 'rental' ? 'Bérlés alacsonyabb' : 'Megegyező'})\n`;
+          if (formworkAdvancedCosts.rental.depositNet > 0) {
+            text += `- Visszatérítendő kaució (külön kezelve): ${formworkAdvancedCosts.rental.depositNet.toLocaleString('hu-HU')} Ft\n`;
+          }
+        } else {
+          text += `- Összehasonlítás: hiányzó árak vagy bérleti időtartam\n`;
+        }
+      } else if (formworkAdvancedCosts.active.hasRequiredPrices) {
+        const s = formworkAdvancedCosts.active;
+        text += `- Anyag / Bérleti díj (nettó): ${s.materialNet.toLocaleString('hu-HU')} Ft | Munkadíj: ${s.laborNet.toLocaleString('hu-HU')} Ft | Szállítás, tisztítás & egyéb: ${s.otherTotalNet.toLocaleString('hu-HU')} Ft\n`;
+        text += `- Várható bruttó végösszeg (${s.vatRatePercent}% ÁFA): ${s.totalGross.toLocaleString('hu-HU')} Ft\n`;
+        if (fwCostMode === 'rental' && s.depositNet > 0) {
+          text += `- Visszatérítendő kaució – lekötött pénzügyi összeg: ${s.depositNet.toLocaleString('hu-HU')} Ft\n`;
+        }
       }
     } else if (activeTab === 'rebar' && rebarCalc.isReady) {
       text += `Betonacél- és Vasaláskalkulátor — ${REBAR_WORK_TYPE_LABELS[rbWorkType]}\n`;
@@ -4729,14 +4804,14 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                     <div className="pt-4 border-t border-gray-200 space-y-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
-                          <h4 className="text-sm font-bold text-gray-900">Költség- és Árbevitel (Aktuális kalkulációhoz)</h4>
+                          <h4 className="text-sm font-bold text-gray-900">Költségmód &amp; Árbevitel (Aktuális kalkulációhoz)</h4>
                           <p className="text-[11px] text-gray-500">
-                            Add meg az anyagárakat, munkadíjat, szállítást és egyéb költségeket. Az árak nem kerülnek mentésre.
+                            Válassz vásárlási, bérlési vagy összehasonlító módot. Az árak nem kerülnek mentésre.
                           </p>
                         </div>
                         <button
                           type="button"
-                          onClick={() =>
+                          onClick={() => {
                             setFwPrices({
                               sheathingPricePerM2: '',
                               lumberPricePerM3: '',
@@ -4746,47 +4821,274 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                               shippingNet: '',
                               otherNet: '',
                               vatRatePercent: '27',
-                            })
-                          }
+                            });
+                            setFwPanelPurchasePrice('');
+                            setFwRentalPrice('');
+                            setFwRentalDays('14');
+                            setFwMinRentalDays('');
+                            setFwPropRentalPrice('');
+                            setFwLumberRentalPrice('');
+                            setFwTieRentalPrice('');
+                            setFwReturnShippingNet('');
+                            setFwCleaningNet('');
+                            setFwDepositNet('');
+                          }}
                           className="text-xs font-semibold text-gray-600 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                         >
                           Árak törlése
                         </button>
                       </div>
 
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {([
+                          { id: 'purchase', label: 'Vásárlás' },
+                          { id: 'rental', label: 'Bérlés' },
+                          { id: 'compare', label: 'Összehasonlítás' },
+                        ] as const).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setFwCostMode(m.id)}
+                            className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                              fwCostMode === m.id
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {fwCostMode !== 'rental' && (
+                        <div className="space-y-3 bg-gray-50 border border-gray-200 rounded-xl p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-gray-800">Zsalutábla vásárlási árazás</span>
+                            <div className="flex gap-1.5">
+                              {([
+                                { id: 'per_m2', label: 'Ft/m²' },
+                                { id: 'per_panel', label: 'Ft/tábla' },
+                              ] as const).map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() => setFwPurchaseUnit(u.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                    fwPurchaseUnit === u.id
+                                      ? 'bg-primary text-white border-primary'
+                                      : 'bg-white text-gray-700 border-gray-200'
+                                  }`}
+                                >
+                                  {u.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          {fwPurchaseUnit === 'per_m2' ? (
+                            <CalculatorInput
+                              label="Zsaluhéj / zsalutábla ár (Ft/m²)"
+                              step="1"
+                              min="0"
+                              value={fwPrices.sheathingPricePerM2}
+                              onChange={(val) => setFwPrices((p) => ({ ...p, sheathingPricePerM2: val.toString() }))}
+                              placeholder="pl. 4500"
+                            />
+                          ) : (
+                            <CalculatorInput
+                              label="Zsalutábla beszerzési ár (Ft/tábla)"
+                              step="100"
+                              min="0"
+                              value={fwPanelPurchasePrice}
+                              onChange={(val) => setFwPanelPurchasePrice(val.toString())}
+                              placeholder="pl. 18000"
+                              helpText={`Beszerzendő készlet: ${formworkCalc.panelsToProcure} db tábla (${fwReuseCycles} ciklus alapján)`}
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {fwCostMode !== 'purchase' && (
+                        <div className="space-y-3 bg-amber-50/60 border border-amber-200 rounded-xl p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-gray-800">Zsalutábla bérlési beállítások</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {([
+                                { id: 'per_panel_per_day', label: 'Ft/tábla/nap' },
+                                { id: 'per_panel_per_week', label: 'Ft/tábla/hét' },
+                                { id: 'per_m2_per_day', label: 'Ft/m²/nap' },
+                              ] as const).map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  onClick={() => setFwRentalUnit(u.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                    fwRentalUnit === u.id
+                                      ? 'bg-primary text-white border-primary'
+                                      : 'bg-white text-gray-700 border-gray-200'
+                                  }`}
+                                >
+                                  {u.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <CalculatorInput
+                              label={`Bérleti díj (${fwRentalUnit === 'per_panel_per_week' ? 'Ft/tábla/hét' : fwRentalUnit === 'per_m2_per_day' ? 'Ft/m²/nap' : 'Ft/tábla/nap'})`}
+                              step="10"
+                              min="0"
+                              value={fwRentalPrice}
+                              onChange={(val) => setFwRentalPrice(val.toString())}
+                              placeholder="pl. 250"
+                            />
+                            <CalculatorInput
+                              label="Bérleti időtartam (nap)"
+                              step="1"
+                              min="1"
+                              value={fwRentalDays}
+                              onChange={(val) => setFwRentalDays(val.toString())}
+                              placeholder="pl. 14"
+                            />
+                            <CalculatorInput
+                              label="Min. bérleti idő (nap, opcionális)"
+                              step="1"
+                              min="1"
+                              value={fwMinRentalDays}
+                              onChange={(val) => setFwMinRentalDays(val.toString())}
+                              placeholder="pl. 7"
+                            />
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <CalculatorInput
+                              label="Visszaszállítás (Ft, nettó, opc.)"
+                              step="100"
+                              min="0"
+                              value={fwReturnShippingNet}
+                              onChange={(val) => setFwReturnShippingNet(val.toString())}
+                              placeholder="pl. 20000"
+                            />
+                            <CalculatorInput
+                              label="Tisztítási díj (Ft, nettó, opc.)"
+                              step="100"
+                              min="0"
+                              value={fwCleaningNet}
+                              onChange={(val) => setFwCleaningNet(val.toString())}
+                              placeholder="pl. 15000"
+                            />
+                            <CalculatorInput
+                              label="Kaució (Ft, visszatérítendő, opc.)"
+                              step="1000"
+                              min="0"
+                              value={fwDepositNet}
+                              onChange={(val) => setFwDepositNet(val.toString())}
+                              placeholder="pl. 100000"
+                              helpText="Nem része a nettó/bruttó költségnek"
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-3 bg-gray-50 border border-gray-200 rounded-xl p-3">
+                        <span className="block text-xs font-bold text-gray-800">Kiegészítő elemek kezelése</span>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          {([
+                            { title: 'Támaszok / dúcok', mode: fwPropsMode, setMode: setFwPropsMode },
+                            { title: 'Zsaluzó faanyag', mode: fwLumberMode, setMode: setFwLumberMode },
+                            { title: 'Kötőelemek', mode: fwTiesMode, setMode: setFwTiesMode },
+                          ]).map((acc) => (
+                            <div key={acc.title} className="bg-white border border-gray-200 rounded-xl p-2.5 space-y-2">
+                              <span className="block text-[11px] font-bold text-gray-700">{acc.title}</span>
+                              <div className="grid grid-cols-3 gap-1">
+                                {([
+                                  { id: 'purchase', label: 'Vásárlás' },
+                                  { id: 'rental', label: 'Bérlés' },
+                                  { id: 'excluded', label: 'Kizárva' },
+                                ] as const).map((opt) => (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    onClick={() => acc.setMode(opt.id)}
+                                    className={`py-1 px-1 rounded text-[10px] font-bold border cursor-pointer ${
+                                      acc.mode === opt.id
+                                        ? 'bg-primary text-white border-primary'
+                                        : 'bg-gray-50 text-gray-600 border-gray-200'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                          {fwPropsMode === 'purchase' && (
+                            <CalculatorInput
+                              label="Támasz / dúc beszerzési ár (Ft/db)"
+                              step="1"
+                              min="0"
+                              value={fwPrices.propPricePerPiece}
+                              onChange={(val) => setFwPrices((p) => ({ ...p, propPricePerPiece: val.toString() }))}
+                              placeholder="pl. 1200"
+                            />
+                          )}
+                          {fwPropsMode === 'rental' && (
+                            <CalculatorInput
+                              label="Támasz / dúc bérleti díj (Ft/db/nap)"
+                              step="1"
+                              min="0"
+                              value={fwPropRentalPrice}
+                              onChange={(val) => setFwPropRentalPrice(val.toString())}
+                              placeholder="pl. 45"
+                            />
+                          )}
+
+                          {fwLumberMode === 'purchase' && (
+                            <CalculatorInput
+                              label="Zsaluzó faanyag ár (Ft/m³)"
+                              step="1"
+                              min="0"
+                              value={fwPrices.lumberPricePerM3}
+                              onChange={(val) => setFwPrices((p) => ({ ...p, lumberPricePerM3: val.toString() }))}
+                              placeholder="pl. 185000"
+                            />
+                          )}
+                          {fwLumberMode === 'rental' && (
+                            <CalculatorInput
+                              label="Zsaluzó faanyag bérleti díj (Ft/m³/nap)"
+                              step="10"
+                              min="0"
+                              value={fwLumberRentalPrice}
+                              onChange={(val) => setFwLumberRentalPrice(val.toString())}
+                              placeholder="pl. 1200"
+                            />
+                          )}
+
+                          {fwTiesMode === 'purchase' && (
+                            <CalculatorInput
+                              label="Kötőelem ár (Ft/db)"
+                              step="1"
+                              min="0"
+                              value={fwPrices.tiePricePerPiece}
+                              onChange={(val) => setFwPrices((p) => ({ ...p, tiePricePerPiece: val.toString() }))}
+                              placeholder="pl. 350"
+                            />
+                          )}
+                          {fwTiesMode === 'rental' && (
+                            <CalculatorInput
+                              label="Kötőelem bérleti díj (Ft/db/nap)"
+                              step="1"
+                              min="0"
+                              value={fwTieRentalPrice}
+                              onChange={(val) => setFwTieRentalPrice(val.toString())}
+                              placeholder="pl. 20"
+                            />
+                          )}
+                        </div>
+                      </div>
+
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <CalculatorInput
-                          label="Zsaluhéj / zsalutábla ár (Ft/m²)"
-                          step="1"
-                          min="0"
-                          value={fwPrices.sheathingPricePerM2}
-                          onChange={(val) => setFwPrices((p) => ({ ...p, sheathingPricePerM2: val.toString() }))}
-                          placeholder="pl. 4500"
-                        />
-                        <CalculatorInput
-                          label="Zsaluzó faanyag ár (Ft/m³)"
-                          step="1"
-                          min="0"
-                          value={fwPrices.lumberPricePerM3}
-                          onChange={(val) => setFwPrices((p) => ({ ...p, lumberPricePerM3: val.toString() }))}
-                          placeholder="pl. 185000"
-                        />
-                        <CalculatorInput
-                          label="Támasz / dúc ár vagy bérlet (Ft/db)"
-                          step="1"
-                          min="0"
-                          value={fwPrices.propPricePerPiece}
-                          onChange={(val) => setFwPrices((p) => ({ ...p, propPricePerPiece: val.toString() }))}
-                          placeholder="pl. 1200"
-                        />
-                        <CalculatorInput
-                          label="Kötőelem ár (Ft/db)"
-                          step="1"
-                          min="0"
-                          value={fwPrices.tiePricePerPiece}
-                          onChange={(val) => setFwPrices((p) => ({ ...p, tiePricePerPiece: val.toString() }))}
-                          placeholder="pl. 350"
-                        />
                         <CalculatorInput
                           label="Munkadíj (Ft, nettó, opcionális)"
                           step="100"
@@ -4804,7 +5106,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           placeholder="pl. 25000"
                         />
                         <CalculatorInput
-                          label="Egyéb költségek (Ft, nettó, opcionális)"
+                          label="Egyéb / sérülési díj (Ft, nettó, opcionális)"
                           step="100"
                           min="0"
                           value={fwPrices.otherNet}
@@ -6161,20 +6463,74 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                        💰 Becsült Zsaluzási Költségösszesítő
+                        💰 Becsült Zsaluzási Költségösszesítő ({fwCostMode === 'rental' ? 'Bérlés' : fwCostMode === 'compare' ? 'Összehasonlítás' : 'Vásárlás'})
                       </span>
                       <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
-                        {formworkCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
+                        {(fwCostMode === 'compare' ? formworkAdvancedCosts.isComparisonReady : formworkAdvancedCosts.active.hasRequiredPrices)
+                          ? 'Megadott árak alapján'
+                          : 'Árbevitel szükséges'}
                       </span>
                     </div>
 
-                    {!formworkCosts.hasRequiredPrices ? (
+                    {formworkAdvancedCosts.active.excludedItems.length > 0 && (
+                      <div className="text-[11px] text-gray-300 bg-white/5 border border-white/10 rounded-xl px-3 py-2">
+                        Kizárt költségelemek: <strong className="text-white">{formworkAdvancedCosts.active.excludedItems.join(', ')}</strong>
+                      </div>
+                    )}
+
+                    {fwCostMode === 'compare' ? (
+                      !formworkAdvancedCosts.isComparisonReady ? (
+                        <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
+                          <div className="font-bold text-amber-300">
+                            Az összehasonlítás megjelenítéséhez add meg mindkét mód hiányzó adatait:
+                          </div>
+                          <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
+                            {[...formworkAdvancedCosts.purchase.missingPriceLabels, ...formworkAdvancedCosts.rental.missingPriceLabels].map((lbl, idx) => (
+                              <li key={`${lbl}-${idx}`}>{lbl}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                            <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1">
+                              <div className="font-bold text-white">Vásárlás</div>
+                              <div className="text-gray-400">Nettó: {formworkAdvancedCosts.purchase.subtotalNet.toLocaleString('hu-HU')} Ft | ÁFA: {formworkAdvancedCosts.purchase.vatAmount.toLocaleString('hu-HU')} Ft</div>
+                              <div className="text-base font-black text-accent">{formworkAdvancedCosts.purchase.totalGross.toLocaleString('hu-HU')} Ft bruttó</div>
+                            </div>
+                            <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1">
+                              <div className="font-bold text-white">Bérlés ({formworkAdvancedCosts.rental.billableDays} nap / {formworkAdvancedCosts.rental.billableWeeks} hét)</div>
+                              <div className="text-gray-400">Nettó: {formworkAdvancedCosts.rental.subtotalNet.toLocaleString('hu-HU')} Ft | ÁFA: {formworkAdvancedCosts.rental.vatAmount.toLocaleString('hu-HU')} Ft</div>
+                              <div className="text-base font-black text-accent">{formworkAdvancedCosts.rental.totalGross.toLocaleString('hu-HU')} Ft bruttó</div>
+                            </div>
+                          </div>
+                          <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between text-xs">
+                            <span className="text-gray-200 font-bold">
+                              {formworkAdvancedCosts.lowerGrossOption === 'purchase'
+                                ? 'A megadott adatok alapján a vásárlás alacsonyabb'
+                                : formworkAdvancedCosts.lowerGrossOption === 'rental'
+                                  ? 'A megadott adatok alapján a bérlés alacsonyabb'
+                                  : 'A két opció bruttó összege megegyezik'}
+                            </span>
+                            <span className="text-base font-black text-amber-300">
+                              Δ {formworkAdvancedCosts.differenceGross.toLocaleString('hu-HU')} Ft
+                            </span>
+                          </div>
+                          {formworkAdvancedCosts.rental.depositNet > 0 && (
+                            <div className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between text-[11px]">
+                              <span className="text-gray-300">Visszatérítendő kaució – lekötött pénzügyi összeg</span>
+                              <span className="font-bold text-white">{formworkAdvancedCosts.rental.depositNet.toLocaleString('hu-HU')} Ft</span>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    ) : !formworkAdvancedCosts.active.hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
                         <div className="font-bold text-amber-300">
-                          A végösszeg számításához add meg a szükséges egységárakat:
+                          A végösszeg számításához add meg a szükséges adatokat:
                         </div>
                         <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
-                          {formworkCosts.missingPriceLabels.map((lbl) => (
+                          {formworkAdvancedCosts.active.missingPriceLabels.map((lbl) => (
                             <li key={lbl}>{lbl}</li>
                           ))}
                         </ul>
@@ -6183,28 +6539,35 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       <>
                         <div className="grid grid-cols-3 gap-2 text-[11px]">
                           <div className="bg-white/5 p-2.5 rounded-xl">
-                            <div className="text-gray-400">Anyagköltség:</div>
-                            <div className="text-sm font-extrabold text-white">{formworkCosts.materialNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-gray-400">{fwCostMode === 'rental' ? 'Bérlet & anyag:' : 'Anyagköltség:'}</div>
+                            <div className="text-sm font-extrabold text-white">{formworkAdvancedCosts.active.materialNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                           <div className="bg-white/5 p-2.5 rounded-xl">
                             <div className="text-gray-400">Munkadíj:</div>
-                            <div className="text-sm font-extrabold text-gray-200">{formworkCosts.laborNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-sm font-extrabold text-gray-200">{formworkAdvancedCosts.active.laborNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                           <div className="bg-white/5 p-2.5 rounded-xl">
                             <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
-                            <div className="text-sm font-extrabold text-amber-300">{formworkCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-sm font-extrabold text-amber-300">{formworkAdvancedCosts.active.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                         </div>
 
                         <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
-                            <div className="text-xs text-gray-400 font-mono">({formworkCosts.vatRatePercent}% ÁFA-val)</div>
+                            <div className="text-xs text-gray-400 font-mono">({formworkAdvancedCosts.active.vatRatePercent}% ÁFA-val)</div>
                           </div>
                           <div className="text-xl font-black text-amber-300">
-                            {formworkCosts.totalGross.toLocaleString('hu-HU')} Ft
+                            {formworkAdvancedCosts.active.totalGross.toLocaleString('hu-HU')} Ft
                           </div>
                         </div>
+
+                        {fwCostMode === 'rental' && formworkAdvancedCosts.active.depositNet > 0 && (
+                          <div className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 flex items-center justify-between text-[11px]">
+                            <span className="text-gray-300">Visszatérítendő kaució – lekötött pénzügyi összeg</span>
+                            <span className="font-bold text-white">{formworkAdvancedCosts.active.depositNet.toLocaleString('hu-HU')} Ft</span>
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

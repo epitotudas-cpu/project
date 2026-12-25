@@ -30,6 +30,369 @@ export type PaintSurfaceMode = 'walls_and_ceiling' | 'walls_only';
 export type DrywallGeometryMode = 'area_estimate' | 'dimensions';
 export type PavingPalletMode = 'full_pallet' | 'individual';
 export type ConcreteProcurementMode = 'ready_mix' | 'site_mix';
+export type FormworkCostMode = 'purchase' | 'rental' | 'compare';
+export type FormworkPurchaseUnit = 'per_m2' | 'per_panel';
+export type FormworkRentalUnit = 'per_panel_per_day' | 'per_panel_per_week' | 'per_m2_per_day';
+export type FormworkAccessoryMode = 'purchase' | 'rental' | 'excluded';
+
+export interface FormworkAdvancedCostInput {
+  costMode: FormworkCostMode;
+  purchaseUnit: FormworkPurchaseUnit;
+  sheathingPricePerM2: number | string | null | undefined;
+  panelPurchasePricePerPiece: number | string | null | undefined;
+  rentalUnit: FormworkRentalUnit;
+  rentalPrice: number | string | null | undefined;
+  rentalDays: number | string | null | undefined;
+  minRentalDays?: number | string | null | undefined;
+  propsMode: FormworkAccessoryMode;
+  lumberMode: FormworkAccessoryMode;
+  tiesMode: FormworkAccessoryMode;
+  propPurchasePricePerPiece: number | string | null | undefined;
+  propRentalPricePerDay: number | string | null | undefined;
+  lumberPurchasePricePerM3: number | string | null | undefined;
+  lumberRentalPricePerM3PerDay: number | string | null | undefined;
+  tiePurchasePricePerPiece: number | string | null | undefined;
+  tieRentalPricePerPiecePerDay: number | string | null | undefined;
+  laborNet?: number | string | null | undefined;
+  shippingNet?: number | string | null | undefined;
+  returnShippingNet?: number | string | null | undefined;
+  cleaningNet?: number | string | null | undefined;
+  damageOrOtherNet?: number | string | null | undefined;
+  depositNet?: number | string | null | undefined;
+  vatRatePercent?: number | string | null | undefined;
+}
+
+export interface FormworkModeSideResult {
+  hasRequiredPrices: boolean;
+  missingPriceLabels: string[];
+  sheathingOrRentalCostNet: number;
+  propCostNet: number;
+  lumberCostNet: number;
+  tieCostNet: number;
+  materialNet: number;
+  laborNet: number;
+  shippingNet: number;
+  returnShippingNet: number;
+  cleaningNet: number;
+  damageOrOtherNet: number;
+  otherTotalNet: number;
+  subtotalNet: number;
+  vatRatePercent: number;
+  vatAmount: number;
+  totalGross: number;
+  depositNet: number;
+  billableDays: number;
+  billableWeeks: number;
+  excludedItems: string[];
+}
+
+export interface FormworkAdvancedCostResult {
+  costMode: FormworkCostMode;
+  purchase: FormworkModeSideResult;
+  rental: FormworkModeSideResult;
+  active: FormworkModeSideResult;
+  isComparisonReady: boolean;
+  differenceNet: number;
+  differenceGross: number;
+  lowerGrossOption: 'purchase' | 'rental' | 'equal' | null;
+}
+
+function parsePositiveStrict(val: number | string | null | undefined): number | null {
+  const parsed = parseNumberValue(val);
+  if (parsed === null || !Number.isFinite(parsed) || parsed <= 0) return null;
+  return parsed;
+}
+
+function parseOptionalNonNegative(
+  val: number | string | null | undefined,
+  label: string,
+  missingLabels: string[]
+): number {
+  if (val === null || val === undefined) return 0;
+  if (typeof val === 'string' && val.trim() === '') return 0;
+  const parsed = parseNumberValue(val);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+    missingLabels.push(`${label} (érvénytelen érték)`);
+    return 0;
+  }
+  return parsed;
+}
+
+/**
+ * Computes formwork purchase, rental, and comparison costs without modifying formworkCalculator.ts.
+ */
+export function calculateFormworkAdvancedCosts(
+  result: FormworkResult,
+  input: FormworkAdvancedCostInput
+): FormworkAdvancedCostResult {
+  const vatRaw = parseNumberValue(input.vatRatePercent);
+  const vatRatePercent =
+    vatRaw !== null && Number.isFinite(vatRaw) ? Math.min(50, Math.max(0, vatRaw)) : 27;
+
+  const excludedItems: string[] = [];
+  if (input.propsMode === 'excluded') excludedItems.push('Támaszok / dúcok');
+  if (input.lumberMode === 'excluded') excludedItems.push('Zsaluzó faanyag');
+  if (input.tiesMode === 'excluded') excludedItems.push('Kötőelemek');
+
+  const computeRentalDuration = (missing: string[]): { billableDays: number; billableWeeks: number } => {
+    const days = parsePositiveStrict(input.rentalDays);
+    if (days === null) {
+      missing.push('Bérleti időtartam (nap)');
+      return { billableDays: 0, billableWeeks: 0 };
+    }
+    let minDays = 0;
+    if (
+      input.minRentalDays !== null &&
+      input.minRentalDays !== undefined &&
+      !(typeof input.minRentalDays === 'string' && input.minRentalDays.trim() === '')
+    ) {
+      const parsedMin = parsePositiveStrict(input.minRentalDays);
+      if (parsedMin === null) {
+        missing.push('Minimum bérleti idő (nap)');
+      } else {
+        minDays = parsedMin;
+      }
+    }
+    const billableDays = Math.max(days, minDays);
+    const billableWeeks = Math.ceil(billableDays / 7);
+    return { billableDays, billableWeeks };
+  };
+
+  // --- PURCHASE SIDE ---
+  const pMissing: string[] = [];
+  let pSheathingCost = 0;
+  if (input.purchaseUnit === 'per_panel') {
+    const panelPrice = parsePositiveStrict(input.panelPurchasePricePerPiece);
+    if (panelPrice === null) {
+      pMissing.push('Zsalutábla beszerzési ár (Ft/db)');
+    } else if (result.isReady) {
+      pSheathingCost = Math.round(result.panelsToProcure * panelPrice);
+    }
+  } else {
+    const m2Price = parsePositiveStrict(input.sheathingPricePerM2);
+    if (m2Price === null) {
+      pMissing.push('Zsaluhéj / zsalutábla egységár (Ft/m²)');
+    } else if (result.isReady) {
+      const effectiveSheathingArea = result.grossSheathingAreaM2 / result.reuseCycles;
+      pSheathingCost = Math.round(effectiveSheathingArea * m2Price);
+    }
+  }
+
+  const pNeedsRentalDuration =
+    input.costMode === 'purchase' &&
+    (input.propsMode === 'rental' || input.lumberMode === 'rental' || input.tiesMode === 'rental');
+  const pDuration = pNeedsRentalDuration ? computeRentalDuration(pMissing) : { billableDays: 0, billableWeeks: 0 };
+
+  let pPropCost = 0;
+  if (input.propsMode === 'purchase') {
+    const propPrice = parsePositiveStrict(input.propPurchasePricePerPiece);
+    if (propPrice === null) pMissing.push('Támasz / dúc beszerzési ár (Ft/db)');
+    else if (result.isReady) {
+      pPropCost = Math.round(Math.ceil(result.propCount / result.reuseCycles) * propPrice);
+    }
+  } else if (input.propsMode === 'rental' && input.costMode === 'purchase') {
+    const propRent = parsePositiveStrict(input.propRentalPricePerDay);
+    if (propRent === null) pMissing.push('Támasz / dúc bérleti díj (Ft/db/nap)');
+    else if (result.isReady && pDuration.billableDays > 0) {
+      pPropCost = Math.round(Math.ceil(result.propCount / result.reuseCycles) * pDuration.billableDays * propRent);
+    }
+  }
+
+  let pLumberCost = 0;
+  if (input.lumberMode === 'purchase') {
+    const lumberPrice = parsePositiveStrict(input.lumberPurchasePricePerM3);
+    if (lumberPrice === null) pMissing.push('Zsaluzó faanyag egységár (Ft/m³)');
+    else if (result.isReady) {
+      pLumberCost = Math.round(result.lumberVolumeM3 * lumberPrice);
+    }
+  } else if (input.lumberMode === 'rental' && input.costMode === 'purchase') {
+    const lumberRent = parsePositiveStrict(input.lumberRentalPricePerM3PerDay);
+    if (lumberRent === null) pMissing.push('Zsaluzó faanyag bérleti díj (Ft/m³/nap)');
+    else if (result.isReady && pDuration.billableDays > 0) {
+      pLumberCost = Math.round(result.lumberVolumeM3 * pDuration.billableDays * lumberRent);
+    }
+  }
+
+  let pTieCost = 0;
+  if (input.tiesMode === 'purchase') {
+    const tiePrice = parsePositiveStrict(input.tiePurchasePricePerPiece);
+    if (tiePrice === null) pMissing.push('Kötőelem egységár (Ft/db)');
+    else if (result.isReady) {
+      pTieCost = Math.round(result.tieCount * tiePrice);
+    }
+  } else if (input.tiesMode === 'rental' && input.costMode === 'purchase') {
+    const tieRent = parsePositiveStrict(input.tieRentalPricePerPiecePerDay);
+    if (tieRent === null) pMissing.push('Kötőelem bérleti díj (Ft/db/nap)');
+    else if (result.isReady && pDuration.billableDays > 0) {
+      pTieCost = Math.round(result.tieCount * pDuration.billableDays * tieRent);
+    }
+  }
+
+  const pLabor = Math.round(parseOptionalNonNegative(input.laborNet, 'Munkadíj', pMissing));
+  const pShipping = Math.round(parseOptionalNonNegative(input.shippingNet, 'Szállítási díj', pMissing));
+  const pOther = Math.round(parseOptionalNonNegative(input.damageOrOtherNet, 'Egyéb költség', pMissing));
+  const pHasPrices = result.isReady && pMissing.length === 0;
+  const pMaterialNet = pHasPrices ? pSheathingCost + pPropCost + pLumberCost + pTieCost : 0;
+  const pOtherTotalNet = pHasPrices ? pShipping + pOther : 0;
+  const pSubtotalNet = pHasPrices ? pMaterialNet + pLabor + pOtherTotalNet : 0;
+  const pVatAmount = pHasPrices ? Math.round(pSubtotalNet * (vatRatePercent / 100)) : 0;
+  const pTotalGross = pHasPrices ? pSubtotalNet + pVatAmount : 0;
+
+  const purchase: FormworkModeSideResult = {
+    hasRequiredPrices: pHasPrices,
+    missingPriceLabels: pMissing,
+    sheathingOrRentalCostNet: pHasPrices ? pSheathingCost : 0,
+    propCostNet: pHasPrices ? pPropCost : 0,
+    lumberCostNet: pHasPrices ? pLumberCost : 0,
+    tieCostNet: pHasPrices ? pTieCost : 0,
+    materialNet: pMaterialNet,
+    laborNet: pHasPrices ? pLabor : 0,
+    shippingNet: pHasPrices ? pShipping : 0,
+    returnShippingNet: 0,
+    cleaningNet: 0,
+    damageOrOtherNet: pHasPrices ? pOther : 0,
+    otherTotalNet: pOtherTotalNet,
+    subtotalNet: pSubtotalNet,
+    vatRatePercent,
+    vatAmount: pVatAmount,
+    totalGross: pTotalGross,
+    depositNet: 0,
+    billableDays: pDuration.billableDays,
+    billableWeeks: pDuration.billableWeeks,
+    excludedItems,
+  };
+
+  // --- RENTAL SIDE ---
+  const rMissing: string[] = [];
+  const rDuration = computeRentalDuration(rMissing);
+  const rPrice = parsePositiveStrict(input.rentalPrice);
+  if (rPrice === null) {
+    const unitLabel =
+      input.rentalUnit === 'per_panel_per_week'
+        ? 'Ft/tábla/hét'
+        : input.rentalUnit === 'per_m2_per_day'
+          ? 'Ft/m²/nap'
+          : 'Ft/tábla/nap';
+    rMissing.push(`Zsalutábla bérleti díj (${unitLabel})`);
+  }
+
+  let rPanelRentalCost = 0;
+  if (result.isReady && rPrice !== null && rDuration.billableDays > 0) {
+    if (input.rentalUnit === 'per_panel_per_week') {
+      rPanelRentalCost = Math.round(result.panelsToProcure * rDuration.billableWeeks * rPrice);
+    } else if (input.rentalUnit === 'per_m2_per_day') {
+      rPanelRentalCost = Math.round(result.grossSheathingAreaM2 * rDuration.billableDays * rPrice);
+    } else {
+      rPanelRentalCost = Math.round(result.panelsToProcure * rDuration.billableDays * rPrice);
+    }
+  }
+
+  let rPropCost = 0;
+  if (input.propsMode === 'rental') {
+    const propRent = parsePositiveStrict(input.propRentalPricePerDay);
+    if (propRent === null) rMissing.push('Támasz / dúc bérleti díj (Ft/db/nap)');
+    else if (result.isReady && rDuration.billableDays > 0) {
+      rPropCost = Math.round(Math.ceil(result.propCount / result.reuseCycles) * rDuration.billableDays * propRent);
+    }
+  } else if (input.propsMode === 'purchase') {
+    const propPrice = parsePositiveStrict(input.propPurchasePricePerPiece);
+    if (propPrice === null) rMissing.push('Támasz / dúc beszerzési ár (Ft/db)');
+    else if (result.isReady) {
+      rPropCost = Math.round(Math.ceil(result.propCount / result.reuseCycles) * propPrice);
+    }
+  }
+
+  let rLumberCost = 0;
+  if (input.lumberMode === 'rental') {
+    const lumberRent = parsePositiveStrict(input.lumberRentalPricePerM3PerDay);
+    if (lumberRent === null) rMissing.push('Zsaluzó faanyag bérleti díj (Ft/m³/nap)');
+    else if (result.isReady && rDuration.billableDays > 0) {
+      rLumberCost = Math.round(result.lumberVolumeM3 * rDuration.billableDays * lumberRent);
+    }
+  } else if (input.lumberMode === 'purchase') {
+    const lumberPrice = parsePositiveStrict(input.lumberPurchasePricePerM3);
+    if (lumberPrice === null) rMissing.push('Zsaluzó faanyag egységár (Ft/m³)');
+    else if (result.isReady) {
+      rLumberCost = Math.round(result.lumberVolumeM3 * lumberPrice);
+    }
+  }
+
+  let rTieCost = 0;
+  if (input.tiesMode === 'rental') {
+    const tieRent = parsePositiveStrict(input.tieRentalPricePerPiecePerDay);
+    if (tieRent === null) rMissing.push('Kötőelem bérleti díj (Ft/db/nap)');
+    else if (result.isReady && rDuration.billableDays > 0) {
+      rTieCost = Math.round(result.tieCount * rDuration.billableDays * tieRent);
+    }
+  } else if (input.tiesMode === 'purchase') {
+    const tiePrice = parsePositiveStrict(input.tiePurchasePricePerPiece);
+    if (tiePrice === null) rMissing.push('Kötőelem egységár (Ft/db)');
+    else if (result.isReady) {
+      rTieCost = Math.round(result.tieCount * tiePrice);
+    }
+  }
+
+  const rLabor = Math.round(parseOptionalNonNegative(input.laborNet, 'Munkadíj', rMissing));
+  const rShipping = Math.round(parseOptionalNonNegative(input.shippingNet, 'Kiszállítási díj', rMissing));
+  const rReturnShipping = Math.round(parseOptionalNonNegative(input.returnShippingNet, 'Visszaszállítási díj', rMissing));
+  const rCleaning = Math.round(parseOptionalNonNegative(input.cleaningNet, 'Tisztítási díj', rMissing));
+  const rDamageOther = Math.round(parseOptionalNonNegative(input.damageOrOtherNet, 'Sérülési / egyéb díj', rMissing));
+  const rDeposit = Math.round(parseOptionalNonNegative(input.depositNet, 'Kaució', rMissing));
+
+  const rHasPrices = result.isReady && rMissing.length === 0;
+  const rMaterialNet = rHasPrices ? rPanelRentalCost + rPropCost + rLumberCost + rTieCost : 0;
+  const rOtherTotalNet = rHasPrices ? rShipping + rReturnShipping + rCleaning + rDamageOther : 0;
+  const rSubtotalNet = rHasPrices ? rMaterialNet + rLabor + rOtherTotalNet : 0;
+  const rVatAmount = rHasPrices ? Math.round(rSubtotalNet * (vatRatePercent / 100)) : 0;
+  const rTotalGross = rHasPrices ? rSubtotalNet + rVatAmount : 0;
+
+  const rental: FormworkModeSideResult = {
+    hasRequiredPrices: rHasPrices,
+    missingPriceLabels: rMissing,
+    sheathingOrRentalCostNet: rHasPrices ? rPanelRentalCost : 0,
+    propCostNet: rHasPrices ? rPropCost : 0,
+    lumberCostNet: rHasPrices ? rLumberCost : 0,
+    tieCostNet: rHasPrices ? rTieCost : 0,
+    materialNet: rMaterialNet,
+    laborNet: rHasPrices ? rLabor : 0,
+    shippingNet: rHasPrices ? rShipping : 0,
+    returnShippingNet: rHasPrices ? rReturnShipping : 0,
+    cleaningNet: rHasPrices ? rCleaning : 0,
+    damageOrOtherNet: rHasPrices ? rDamageOther : 0,
+    otherTotalNet: rOtherTotalNet,
+    subtotalNet: rSubtotalNet,
+    vatRatePercent,
+    vatAmount: rVatAmount,
+    totalGross: rTotalGross,
+    depositNet: rHasPrices ? rDeposit : 0,
+    billableDays: rDuration.billableDays,
+    billableWeeks: rDuration.billableWeeks,
+    excludedItems,
+  };
+
+  const active = input.costMode === 'rental' ? rental : purchase;
+  const isComparisonReady = purchase.hasRequiredPrices && rental.hasRequiredPrices;
+  const differenceNet = isComparisonReady ? Math.abs(purchase.subtotalNet - rental.subtotalNet) : 0;
+  const differenceGross = isComparisonReady ? Math.abs(purchase.totalGross - rental.totalGross) : 0;
+  const lowerGrossOption = !isComparisonReady
+    ? null
+    : purchase.totalGross < rental.totalGross
+      ? 'purchase'
+      : rental.totalGross < purchase.totalGross
+        ? 'rental'
+        : 'equal';
+
+  return {
+    costMode: input.costMode,
+    purchase,
+    rental,
+    active,
+    isComparisonReady,
+    differenceNet,
+    differenceGross,
+    lowerGrossOption,
+  };
+}
 
 export interface ConcreteSiteMixCostInput {
   isReady: boolean;
@@ -1303,26 +1666,285 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
   }
 }
 
+export interface FormworkReportModeOptions {
+  advancedInput: FormworkAdvancedCostInput;
+  advancedCosts: FormworkAdvancedCostResult;
+}
+
 export function buildFormworkReport(
   input: FormworkInput,
   result: FormworkResult,
   pricing: FormworkPricingInput,
-  costs: FormworkCostResult
+  costs: FormworkCostResult,
+  modeOptions?: FormworkReportModeOptions
 ): CalculatorReportData {
-  const hasPricing = costs.hasRequiredPrices;
-  const effectiveSheathing = Math.round((result.grossSheathingAreaM2 / result.reuseCycles) * 100) / 100;
+  if (!modeOptions) {
+    const hasPricing = costs.hasRequiredPrices;
+    const effectiveSheathing = Math.round((result.grossSheathingAreaM2 / result.reuseCycles) * 100) / 100;
+    const effectiveProps = Math.ceil(result.propCount / result.reuseCycles);
+
+    return {
+      title: `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[input.workType]}`,
+      inputsSummary: [
+        { label: 'Munkatípus', value: FORMWORK_WORK_TYPE_LABELS[input.workType] },
+        { label: 'Hossz × Magasság', value: `${input.lengthM} m × ${input.heightM} m (${input.count} db)` },
+        ...(input.openingsAreaM2 > 0 ? [{ label: 'Nyílások / kihagyások', value: `${input.openingsAreaM2} m²` }] : []),
+        { label: 'Zsaluhéj', value: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)` },
+        { label: 'Zsalutábla méret', value: `${input.panelLengthM} × ${input.panelWidthM} m` },
+        { label: 'Faanyag / kiosztás', value: `${input.lumberSection} cm, merevítés: ${input.bracingSpacingM} m, támasz: ${input.propSpacingM} m` },
+        { label: 'Újrafelhasználás', value: `${result.reuseCycles} ütem` },
+      ],
+      wasteSummary: {
+        netQuantity: result.netAreaM2,
+        wastePercent: result.wastePercent,
+        grossQuantity: result.grossSheathingAreaM2,
+        unit: 'm²',
+      },
+      materialItems: [
+        {
+          name: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)`,
+          quantity: String(result.grossSheathingAreaM2),
+          unit: 'm²',
+          unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.sheathingCostNet : undefined,
+          note: `nettó ${result.netAreaM2} m² + ${result.wasteAreaM2} m² vágási veszteség${result.reuseCycles > 1 ? `, ${result.reuseCycles} ütemre osztva: ${effectiveSheathing} m²` : ''}`,
+        },
+        {
+          name: `Zsaluzó faanyag (${input.lumberSection} cm, merevítés + heveder)`,
+          quantity: String(result.lumberVolumeM3),
+          unit: 'm³',
+          unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.lumberCostNet : undefined,
+          note: `${result.lumberGrossFm} fm (ebből ${result.lumberWasteFm} fm vágási ráhagyás)`,
+        },
+        {
+          name: 'Támaszok / dúcok (kiosztás alapján)',
+          quantity: String(result.propCount),
+          unit: 'db',
+          unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.propCostNet : undefined,
+          note: result.reuseCycles > 1 ? `${result.reuseCycles} ütemre osztva: ${effectiveProps} db` : undefined,
+        },
+        {
+          name: FORMWORK_TIE_LABELS[input.tieType],
+          quantity: String(result.tieCount),
+          unit: 'db',
+          unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.tieCostNet : undefined,
+          note: `${input.tiesPerM2} db/m² alapján`,
+        },
+      ],
+      procurementItems: [
+        {
+          name: 'Beszerzendő zsalutáblák',
+          neededText: `${result.panelsToProcure} db tábla`,
+          packSizeText: `${result.panelAreaM2} m²/tábla`,
+          orderCountText: `${result.panelsToProcure} db tábla`,
+          unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.sheathingCostNet : undefined,
+        },
+        {
+          name: `Faanyag (${input.lumberSection} cm)`,
+          neededText: `${result.lumberNetFm} fm`,
+          packSizeText: `${result.lumberGrossFm} fm (+${result.wastePercent}%)`,
+          orderCountText: `${result.lumberVolumeM3} m³`,
+          unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.lumberCostNet : undefined,
+        },
+        {
+          name: 'Támasz / dúc',
+          neededText: `${result.propCount} db`,
+          packSizeText: '1 db / ütem',
+          orderCountText: `${effectiveProps} db`,
+          unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.propCostNet : undefined,
+        },
+        {
+          name: FORMWORK_TIE_LABELS[input.tieType],
+          neededText: `${result.tieCount} db`,
+          packSizeText: '1 db',
+          orderCountText: `${result.tieCount} db`,
+          unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
+          subtotal: hasPricing ? costs.tieCostNet : undefined,
+        },
+      ],
+      costBreakdown: {
+        hasPricing,
+        materialNet: costs.materialNet,
+        machineryNet: costs.otherTotalNet,
+        laborNet: costs.laborNet,
+        subtotalNet: costs.subtotalNet,
+        vatRatePercent: costs.vatRatePercent,
+        vatAmount: costs.vatAmount,
+        totalGross: costs.totalGross,
+      },
+      explanation: {
+        formula: 'A_nettó × (1 + ráhagyás%), Tábla = ceil(A_nettó / A_tábla), Faanyag V = L_bruttó × A_keresztmetszet',
+        steps: [
+          `Nettó zsaluzandó felület: ${result.netAreaM2} m², vágási veszteség (+${result.wastePercent}%): ${result.wasteAreaM2} m² → ${result.grossSheathingAreaM2} m².`,
+          `Teljes projekt táblaigénye: ${result.panelsPerCycle} db (${input.panelLengthM} × ${input.panelWidthM} m), beszerzendő zsalutáblák (${result.reuseCycles} ciklus alapján): ${result.panelsToProcure} db; merevítők: ${result.bracingCount} db (${result.bracingLengthFm} fm).`,
+          `Összes faanyag: ${result.lumberGrossFm} fm (${result.lumberVolumeM3} m³); támaszok: ${result.propCount} db; kötőelemek: ${result.tieCount} db.`,
+        ],
+        note: 'Mennyiségi becslés a megadott geometriai és kiosztási adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet; a támasz- és merevítés-kiosztást gyártói rendszeradat vagy felelős tervező határozza meg.',
+      },
+    };
+  }
+
+  const { advancedInput, advancedCosts } = modeOptions;
+  const activeSide = advancedCosts.active;
+  const hasPricing = activeSide.hasRequiredPrices;
   const effectiveProps = Math.ceil(result.propCount / result.reuseCycles);
+  const effectiveSheathing = Math.round((result.grossSheathingAreaM2 / result.reuseCycles) * 100) / 100;
+  const modeLabel =
+    advancedInput.costMode === 'rental'
+      ? 'Bérlés'
+      : advancedInput.costMode === 'compare'
+        ? 'Vásárlás és bérlés összehasonlítása'
+        : 'Vásárlás';
+  const accessoryLabel = (m: FormworkAccessoryMode) =>
+    m === 'purchase' ? 'Vásárlás' : m === 'rental' ? 'Bérlés' : 'Kizárva';
+
+  const materialItems: CalculatorReportData['materialItems'] = [];
+  const procurementItems: CalculatorReportData['procurementItems'] = [];
+
+  if (advancedInput.costMode === 'rental') {
+    const rentalUnitText =
+      advancedInput.rentalUnit === 'per_panel_per_week'
+        ? `${activeSide.billableWeeks} hét (${activeSide.billableDays} nap)`
+        : `${activeSide.billableDays} nap`;
+    materialItems.push({
+      name: `Zsalutábla bérlés (${FORMWORK_SHEATHING_LABELS[input.sheathingType]})`,
+      quantity:
+        advancedInput.rentalUnit === 'per_m2_per_day'
+          ? String(result.grossSheathingAreaM2)
+          : String(result.panelsToProcure),
+      unit: advancedInput.rentalUnit === 'per_m2_per_day' ? 'm²' : 'db tábla',
+      subtotal: hasPricing ? activeSide.sheathingOrRentalCostNet : undefined,
+      note: `Számlázott időtartam: ${rentalUnitText}`,
+    });
+    procurementItems.push({
+      name: 'Bérelt zsalutáblák',
+      neededText: `${result.panelsToProcure} db tábla`,
+      packSizeText: rentalUnitText,
+      orderCountText: `${result.panelsToProcure} db tábla`,
+      subtotal: hasPricing ? activeSide.sheathingOrRentalCostNet : undefined,
+    });
+  } else {
+    materialItems.push({
+      name: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)`,
+      quantity:
+        advancedInput.purchaseUnit === 'per_panel'
+          ? String(result.panelsToProcure)
+          : String(result.grossSheathingAreaM2),
+      unit: advancedInput.purchaseUnit === 'per_panel' ? 'db tábla' : 'm²',
+      subtotal: hasPricing ? activeSide.sheathingOrRentalCostNet : undefined,
+      note:
+        advancedInput.purchaseUnit === 'per_panel'
+          ? `${result.panelsToProcure} db (${result.reuseCycles} ütem)`
+          : `nettó ${result.netAreaM2} m² + ${result.wasteAreaM2} m² vágási veszteség${result.reuseCycles > 1 ? `, ${result.reuseCycles} ütemre osztva: ${effectiveSheathing} m²` : ''}`,
+    });
+    procurementItems.push({
+      name: 'Beszerzendő zsalutáblák',
+      neededText: `${result.panelsToProcure} db tábla`,
+      packSizeText: `${result.panelAreaM2} m²/tábla`,
+      orderCountText: `${result.panelsToProcure} db tábla`,
+      subtotal: hasPricing ? activeSide.sheathingOrRentalCostNet : undefined,
+    });
+  }
+
+  if (advancedInput.lumberMode !== 'excluded') {
+    materialItems.push({
+      name: `Zsaluzó faanyag (${input.lumberSection} cm — ${accessoryLabel(advancedInput.lumberMode)})`,
+      quantity: String(result.lumberVolumeM3),
+      unit: 'm³',
+      subtotal: hasPricing ? activeSide.lumberCostNet : undefined,
+      note: `${result.lumberGrossFm} fm (ebből ${result.lumberWasteFm} fm vágási ráhagyás)`,
+    });
+    procurementItems.push({
+      name: `Faanyag (${input.lumberSection} cm — ${accessoryLabel(advancedInput.lumberMode)})`,
+      neededText: `${result.lumberNetFm} fm`,
+      packSizeText: `${result.lumberGrossFm} fm (+${result.wastePercent}%)`,
+      orderCountText: `${result.lumberVolumeM3} m³`,
+      subtotal: hasPricing ? activeSide.lumberCostNet : undefined,
+    });
+  }
+
+  if (advancedInput.propsMode !== 'excluded') {
+    materialItems.push({
+      name: `Támaszok / dúcok (${accessoryLabel(advancedInput.propsMode)})`,
+      quantity: String(result.propCount),
+      unit: 'db',
+      subtotal: hasPricing ? activeSide.propCostNet : undefined,
+      note: result.reuseCycles > 1 ? `${result.reuseCycles} ütemre osztva: ${effectiveProps} db` : undefined,
+    });
+    procurementItems.push({
+      name: `Támasz / dúc (${accessoryLabel(advancedInput.propsMode)})`,
+      neededText: `${result.propCount} db`,
+      packSizeText: '1 db / ütem',
+      orderCountText: `${effectiveProps} db`,
+      subtotal: hasPricing ? activeSide.propCostNet : undefined,
+    });
+  }
+
+  if (advancedInput.tiesMode !== 'excluded') {
+    materialItems.push({
+      name: `${FORMWORK_TIE_LABELS[input.tieType]} (${accessoryLabel(advancedInput.tiesMode)})`,
+      quantity: String(result.tieCount),
+      unit: 'db',
+      subtotal: hasPricing ? activeSide.tieCostNet : undefined,
+      note: `${input.tiesPerM2} db/m² alapján`,
+    });
+    procurementItems.push({
+      name: `${FORMWORK_TIE_LABELS[input.tieType]} (${accessoryLabel(advancedInput.tiesMode)})`,
+      neededText: `${result.tieCount} db`,
+      packSizeText: '1 db',
+      orderCountText: `${result.tieCount} db`,
+      subtotal: hasPricing ? activeSide.tieCostNet : undefined,
+    });
+  }
+
+  const steps: string[] = [
+    `Nettó zsaluzandó felület: ${result.netAreaM2} m², vágási veszteség (+${result.wastePercent}%): ${result.wasteAreaM2} m² → ${result.grossSheathingAreaM2} m².`,
+    `Teljes projekt táblaigénye: ${result.panelsPerCycle} db, egyidejűleg szükséges készlet (${result.reuseCycles} ciklus): ${result.panelsToProcure} db.`,
+  ];
+  if (activeSide.excludedItems.length > 0) {
+    steps.push(`Kizárt elemek (nem részei a költségszámításnak): ${activeSide.excludedItems.join(', ')}.`);
+  }
+  if (advancedInput.costMode === 'rental' && activeSide.depositNet > 0) {
+    steps.push(`Visszatérítendő kaució – lekötött pénzügyi összeg (nem része a nettó/bruttó költségnek): ${activeSide.depositNet.toLocaleString('hu-HU')} Ft.`);
+  }
+  if (advancedInput.costMode === 'compare') {
+    if (advancedCosts.isComparisonReady) {
+      const lowerText =
+        advancedCosts.lowerGrossOption === 'purchase'
+          ? 'Vásárlás alacsonyabb'
+          : advancedCosts.lowerGrossOption === 'rental'
+            ? 'Bérlés alacsonyabb'
+            : 'Megegyező összeg';
+      steps.push(
+        `Összehasonlítás (bruttó): Vásárlás = ${advancedCosts.purchase.totalGross.toLocaleString('hu-HU')} Ft, Bérlés = ${advancedCosts.rental.totalGross.toLocaleString('hu-HU')} Ft (${lowerText}, különbség: ${advancedCosts.differenceGross.toLocaleString('hu-HU')} Ft).`
+      );
+      if (advancedCosts.rental.depositNet > 0) {
+        steps.push(`Bérléshez kapcsolódó visszatérítendő kaució (külön kezelve): ${advancedCosts.rental.depositNet.toLocaleString('hu-HU')} Ft.`);
+      }
+    } else {
+      steps.push('Az összehasonlítás hiányos: add meg mindkét mód összes szükséges ár- és időtartam-adatát.');
+    }
+  }
 
   return {
     title: `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[input.workType]}`,
     inputsSummary: [
+      { label: 'Költségszámítási mód', value: modeLabel },
       { label: 'Munkatípus', value: FORMWORK_WORK_TYPE_LABELS[input.workType] },
       { label: 'Hossz × Magasság', value: `${input.lengthM} m × ${input.heightM} m (${input.count} db)` },
       ...(input.openingsAreaM2 > 0 ? [{ label: 'Nyílások / kihagyások', value: `${input.openingsAreaM2} m²` }] : []),
-      { label: 'Zsaluhéj', value: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)` },
-      { label: 'Zsalutábla méret', value: `${input.panelLengthM} × ${input.panelWidthM} m` },
-      { label: 'Faanyag / kiosztás', value: `${input.lumberSection} cm, merevítés: ${input.bracingSpacingM} m, támasz: ${input.propSpacingM} m` },
+      { label: 'Zsalutábla méret', value: `${input.panelLengthM} × ${input.panelWidthM} m (${result.panelsToProcure} db/ütem)` },
       { label: 'Újrafelhasználás', value: `${result.reuseCycles} ütem` },
+      ...(advancedInput.costMode !== 'purchase' && advancedCosts.rental.billableDays > 0
+        ? [{ label: 'Számlázott bérleti idő', value: `${advancedCosts.rental.billableDays} nap (${advancedCosts.rental.billableWeeks} hét)` }]
+        : []),
+      { label: 'Kiegészítők (Támasz / Fa / Kötőelem)', value: `${accessoryLabel(advancedInput.propsMode)} / ${accessoryLabel(advancedInput.lumberMode)} / ${accessoryLabel(advancedInput.tiesMode)}` },
     ],
     wasteSummary: {
       netQuantity: result.netAreaM2,
@@ -1330,92 +1952,22 @@ export function buildFormworkReport(
       grossQuantity: result.grossSheathingAreaM2,
       unit: 'm²',
     },
-    materialItems: [
-      {
-        name: `${FORMWORK_SHEATHING_LABELS[input.sheathingType]} (${input.sheathingThicknessMm} mm)`,
-        quantity: String(result.grossSheathingAreaM2),
-        unit: 'm²',
-        unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.sheathingCostNet : undefined,
-        note: `nettó ${result.netAreaM2} m² + ${result.wasteAreaM2} m² vágási veszteség${result.reuseCycles > 1 ? `, ${result.reuseCycles} ütemre osztva: ${effectiveSheathing} m²` : ''}`,
-      },
-      {
-        name: `Zsaluzó faanyag (${input.lumberSection} cm, merevítés + heveder)`,
-        quantity: String(result.lumberVolumeM3),
-        unit: 'm³',
-        unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.lumberCostNet : undefined,
-        note: `${result.lumberGrossFm} fm (ebből ${result.lumberWasteFm} fm vágási ráhagyás)`,
-      },
-      {
-        name: 'Támaszok / dúcok (kiosztás alapján)',
-        quantity: String(result.propCount),
-        unit: 'db',
-        unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.propCostNet : undefined,
-        note: result.reuseCycles > 1 ? `${result.reuseCycles} ütemre osztva: ${effectiveProps} db` : undefined,
-      },
-      {
-        name: FORMWORK_TIE_LABELS[input.tieType],
-        quantity: String(result.tieCount),
-        unit: 'db',
-        unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.tieCostNet : undefined,
-        note: `${input.tiesPerM2} db/m² alapján`,
-      },
-    ],
-    procurementItems: [
-      {
-        name: 'Beszerzendő zsalutáblák',
-        neededText: `${result.panelsToProcure} db tábla`,
-        packSizeText: `${result.panelAreaM2} m²/tábla`,
-        orderCountText: `${result.panelsToProcure} db tábla`,
-        unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.sheathingCostNet : undefined,
-      },
-      {
-        name: `Faanyag (${input.lumberSection} cm)`,
-        neededText: `${result.lumberNetFm} fm`,
-        packSizeText: `${result.lumberGrossFm} fm (+${result.wastePercent}%)`,
-        orderCountText: `${result.lumberVolumeM3} m³`,
-        unitPrice: hasPricing ? (pricing.lumberPricePerM3 ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.lumberCostNet : undefined,
-      },
-      {
-        name: 'Támasz / dúc',
-        neededText: `${result.propCount} db`,
-        packSizeText: '1 db / ütem',
-        orderCountText: `${effectiveProps} db`,
-        unitPrice: hasPricing ? (pricing.propPricePerPiece ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.propCostNet : undefined,
-      },
-      {
-        name: FORMWORK_TIE_LABELS[input.tieType],
-        neededText: `${result.tieCount} db`,
-        packSizeText: '1 db',
-        orderCountText: `${result.tieCount} db`,
-        unitPrice: hasPricing ? (pricing.tiePricePerPiece ?? undefined) : undefined,
-        subtotal: hasPricing ? costs.tieCostNet : undefined,
-      },
-    ],
+    materialItems,
+    procurementItems,
     costBreakdown: {
-      hasPricing,
-      materialNet: costs.materialNet,
-      machineryNet: costs.otherTotalNet,
-      laborNet: costs.laborNet,
-      subtotalNet: costs.subtotalNet,
-      vatRatePercent: costs.vatRatePercent,
-      vatAmount: costs.vatAmount,
-      totalGross: costs.totalGross,
+      hasPricing: advancedInput.costMode === 'compare' ? advancedCosts.isComparisonReady : hasPricing,
+      materialNet: activeSide.materialNet,
+      machineryNet: activeSide.otherTotalNet,
+      laborNet: activeSide.laborNet,
+      subtotalNet: activeSide.subtotalNet,
+      vatRatePercent: activeSide.vatRatePercent,
+      vatAmount: activeSide.vatAmount,
+      totalGross: activeSide.totalGross,
     },
     explanation: {
-      formula: 'A_nettó × (1 + ráhagyás%), Tábla = ceil(A_nettó / A_tábla), Faanyag V = L_bruttó × A_keresztmetszet',
-      steps: [
-        `Nettó zsaluzandó felület: ${result.netAreaM2} m², vágási veszteség (+${result.wastePercent}%): ${result.wasteAreaM2} m² → ${result.grossSheathingAreaM2} m².`,
-        `Teljes projekt táblaigénye: ${result.panelsPerCycle} db (${input.panelLengthM} × ${input.panelWidthM} m), beszerzendő zsalutáblák (${result.reuseCycles} ciklus alapján): ${result.panelsToProcure} db; merevítők: ${result.bracingCount} db (${result.bracingLengthFm} fm).`,
-        `Összes faanyag: ${result.lumberGrossFm} fm (${result.lumberVolumeM3} m³); támaszok: ${result.propCount} db; kötőelemek: ${result.tieCount} db.`,
-      ],
-      note: 'Mennyiségi becslés a megadott geometriai és kiosztási adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet; a támasz- és merevítés-kiosztást gyártói rendszeradat vagy felelős tervező határozza meg.',
+      formula: 'A_nettó × (1 + ráhagyás%), Tábla = ceil(A_nettó / A_tábla), Készlet = ceil(Tábla / Ciklus)',
+      steps,
+      note: 'Mennyiségi és költségbecslés a megadott adatok alapján. A kaució visszatérítendő pénzügyi teherként külön kezelendő, és nem része a nettó vagy bruttó költségnek.',
     },
   };
 }
