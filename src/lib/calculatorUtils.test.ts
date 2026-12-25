@@ -21,21 +21,31 @@ describe('calculatorUtils', () => {
   });
 
   describe('parseNumberValue', () => {
-    it('returns null for empty, null, undefined, or non-numeric strings', () => {
+    it('returns null for empty, null, undefined, non-finite, or malformed strings', () => {
       expect(parseNumberValue(null)).toBeNull();
       expect(parseNumberValue(undefined)).toBeNull();
       expect(parseNumberValue('')).toBeNull();
       expect(parseNumberValue('   ')).toBeNull();
       expect(parseNumberValue('abc')).toBeNull();
+      expect(parseNumberValue('12abc')).toBeNull();
       expect(parseNumberValue(Number.NaN)).toBeNull();
+      expect(parseNumberValue('NaN')).toBeNull();
+      expect(parseNumberValue(Number.POSITIVE_INFINITY)).toBeNull();
+      expect(parseNumberValue(Number.NEGATIVE_INFINITY)).toBeNull();
+      expect(parseNumberValue('Infinity')).toBeNull();
+      expect(parseNumberValue('1 2 3')).toBeNull();
     });
 
-    it('parses numbers with dot or comma decimals and whitespace', () => {
+    it('parses numbers with dot or comma decimals, whitespace, and valid thousands grouping', () => {
       expect(parseNumberValue(0)).toBe(0);
       expect(parseNumberValue('0')).toBe(0);
+      expect(parseNumberValue('12,5')).toBe(12.5);
       expect(parseNumberValue(' 12,5 ')).toBe(12.5);
+      expect(parseNumberValue('-7,25')).toBe(-7.25);
       expect(parseNumberValue('3.14')).toBe(3.14);
       expect(parseNumberValue(-7.25)).toBe(-7.25);
+      expect(parseNumberValue('1 200')).toBe(1200);
+      expect(parseNumberValue('1 200,50')).toBe(1200.5);
     });
   });
 

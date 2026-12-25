@@ -13,22 +13,27 @@ export const formatInputValue = (val: number | string | null | undefined): strin
   return String(val);
 };
 
+const STRICT_NUMBER_REGEX = /^[+-]?(?:(?:\d{1,3}(?:[ \u00A0]\d{3})+|\d+)(?:[.,]\d+)?|[.,]\d+)$/;
+
 /**
  * Safely parses input state (number | string | null | undefined) to number or null.
- * Returns null if the value is empty, null, or undefined (meaning not entered),
- * and returns the number (including 0) if entered.
+ * Returns null if the value is empty, null, undefined, non-finite, or malformed,
+ * and returns the finite number (including 0) if valid.
  */
 export const parseNumberValue = (val: number | string | null | undefined): number | null => {
   if (val === '' || val === null || val === undefined) {
     return null;
   }
   if (typeof val === 'number') {
-    return Number.isNaN(val) ? null : val;
+    return Number.isFinite(val) ? val : null;
   }
-  const normalized = String(val).trim().replace(',', '.');
-  if (normalized === '') return null;
-  const parsed = parseFloat(normalized);
-  return Number.isNaN(parsed) ? null : parsed;
+  const trimmed = String(val).trim();
+  if (trimmed === '' || !STRICT_NUMBER_REGEX.test(trimmed)) {
+    return null;
+  }
+  const normalized = trimmed.replace(/[ \u00A0]/g, '').replace(',', '.');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : null;
 };
 
 /**
