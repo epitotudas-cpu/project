@@ -1186,7 +1186,8 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'insulation': {
       const ins = input.insulation;
-      const sysSub = Math.round(ins.meshM2 * calcConfig.insulationPricePerM2);
+      const boardGrossM2 = Math.round(ins.boardPcs * 0.5 * 100) / 100;
+      const boardSub = Math.round(boardGrossM2 * calcConfig.insulationPricePerM2);
       return {
         title: 'Hőszigetelés & U-érték Kalkulátor',
         inputsSummary: [
@@ -1197,27 +1198,28 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
         ],
         materialItems: [
           {
-            name: `${ins.matName} rendszer (${ins.thicknessCm} cm)`,
-            quantity: String(ins.meshM2),
+            name: 'Hőszigetelő táblák',
+            quantity: String(boardGrossM2),
             unit: 'm²',
             unitPrice: calcConfig.insulationPricePerM2,
-            subtotal: sysSub,
-            note: '10% hálóátfedéssel',
+            subtotal: boardSub,
+            note: `${ins.matName} (${ins.thicknessCm} cm) — ${ins.boardPcs} db (0,5 m²/db)`,
           },
-          { name: 'Szigetelő táblák (0,5 m²/db)', quantity: String(ins.boardPcs), unit: 'db' },
+          { name: 'Üvegszövet háló (+10% átfedés)', quantity: String(ins.meshM2), unit: 'm²' },
           { name: 'Ragasztó- és beágyazó habarcs', quantity: String(ins.adhesiveBags), unit: 'zsák', note: '25 kg/zsák' },
           { name: 'Homlokzati dűbel', quantity: String(ins.dowelPcs), unit: 'db', note: '6 db/m²' },
           { name: 'Vakolatalapozó', quantity: String(ins.primerLiters), unit: 'liter' },
         ],
         procurementItems: [
           {
-            name: 'Homlokzati hőszigetelő tábla + háló',
-            neededText: `${ins.boardPcs} db (${ins.meshM2} m²)`,
+            name: 'Hőszigetelő táblák',
+            neededText: `${boardGrossM2} m² (${ins.boardPcs} db)`,
             packSizeText: '0,5 m² / tábla',
             orderCountText: `${ins.boardPcs} db`,
             unitPrice: calcConfig.insulationPricePerM2,
-            subtotal: sysSub,
+            subtotal: boardSub,
           },
+          { name: 'Üvegszövet háló (+10% átfedés)', neededText: `${ins.meshM2} m²`, packSizeText: 'm²', orderCountText: `${ins.meshM2} m²` },
           { name: 'Ragasztóhabarcs', neededText: `${ins.adhesiveBags} zsák`, packSizeText: '25 kg / zsák', orderCountText: `${ins.adhesiveBags} zsák` },
           { name: 'Dűbel', neededText: `${ins.dowelPcs} db`, packSizeText: 'db', orderCountText: `${ins.dowelPcs} db` },
         ],
@@ -1227,8 +1229,9 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           steps: [
             `Nettó szigetelendő felület: ${ins.netArea} m².`,
             `Számított hőátbocsátási tényező: U = ${ins.uValue} W/m²K (${ins.passesKNE ? 'megfelel <= 0,24' : 'vastagabb szigetelés javasolt'}).`,
-            `Rendszerköltség 10% üvegszövet háló átfedéssel számolva (${ins.meshM2} m²).`,
+            `Hőszigetelő táblák beszerzési felülete (${ins.boardPcs} db × 0,5 m²): ${boardGrossM2} m² × ${calcConfig.insulationPricePerM2.toLocaleString('hu-HU')} Ft/m² = ${boardSub.toLocaleString('hu-HU')} Ft.`,
           ],
+          note: 'A megadott Ft/m² egységár kizárólag a hőszigetelő táblák költségét tartalmazza; a ragasztó, dübel, üvegszövet háló és alapozó ára nincs benne a végösszegben.',
         },
       };
     }

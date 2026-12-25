@@ -1314,4 +1314,82 @@ describe('calculatorBreakdown', () => {
       expect(plasterReport.costBreakdown.totalGross).toBe(plasterCosts.totalGross);
     });
   });
+
+  describe('insulation board-only pricing (WP-K3.8-A)', () => {
+    it('prices 90 m2 net (180 boards -> 90 m2 procured) at 6800 Ft/m2 -> 612 000 Ft independently of 10% mesh overlap', () => {
+      const report = buildCalculatorReport(
+        createBaseInput('insulation', {
+          insulation: {
+            ...createBaseInput('insulation').insulation,
+            grossArea: '90',
+            deduction: '0',
+            netArea: 90,
+            boardPcs: 180,
+            meshM2: 99,
+            adhesiveBags: 33,
+            dowelPcs: 540,
+            primerLiters: 18,
+          },
+          costEstimate: {
+            materialNet: 612000,
+            machineryNet: 0,
+            laborNet: 153000,
+            subtotalNet: 765000,
+            vatAmount: 206550,
+            totalGross: 971550,
+          },
+        })
+      );
+
+      expect(report.materialItems[0].name).toBe('Hőszigetelő táblák');
+      expect(report.materialItems[0].quantity).toBe('90');
+      expect(report.materialItems[0].unitPrice).toBe(6800);
+      expect(report.materialItems[0].subtotal).toBe(612000);
+      expect(report.procurementItems[0].name).toBe('Hőszigetelő táblák');
+      expect(report.procurementItems[0].orderCountText).toBe('180 db');
+      expect(report.procurementItems[0].subtotal).toBe(612000);
+      expect(report.explanation.note).toContain('kizárólag a hőszigetelő táblák költségét tartalmazza');
+      expect(report.costBreakdown.laborNet).toBe(153000);
+      expect(report.costBreakdown.totalGross).toBe(971550);
+    });
+
+    it('keeps board cost unchanged when meshM2, adhesiveBags, dowelPcs, or primerLiters change', () => {
+      const modifiedAccessories = buildCalculatorReport(
+        createBaseInput('insulation', {
+          insulation: {
+            ...createBaseInput('insulation').insulation,
+            netArea: 90,
+            boardPcs: 180,
+            meshM2: 150,
+            adhesiveBags: 99,
+            dowelPcs: 999,
+            primerLiters: 80,
+          },
+        })
+      );
+      expect(modifiedAccessories.materialItems[0].subtotal).toBe(612000);
+      expect(modifiedAccessories.materialItems[1].subtotal).toBeUndefined();
+      expect(modifiedAccessories.materialItems[2].subtotal).toBeUndefined();
+      expect(modifiedAccessories.materialItems[3].subtotal).toBeUndefined();
+      expect(modifiedAccessories.materialItems[4].subtotal).toBeUndefined();
+    });
+
+    it('hides board pricing when hasPricing is false (missing/invalid price)', () => {
+      const noPricing = buildCalculatorReport(
+        createBaseInput('insulation', {
+          hasPricing: false,
+          insulation: {
+            ...createBaseInput('insulation').insulation,
+            netArea: 90,
+            boardPcs: 180,
+            meshM2: 99,
+          },
+        })
+      );
+      expect(noPricing.costBreakdown.hasPricing).toBe(false);
+      expect(noPricing.materialItems[0].unitPrice).toBeUndefined();
+      expect(noPricing.materialItems[0].subtotal).toBeUndefined();
+      expect(noPricing.procurementItems[0].subtotal).toBeUndefined();
+    });
+  });
 });

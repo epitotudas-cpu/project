@@ -116,7 +116,7 @@ const TAB_PRICE_FIELDS: Record<
     { key: 'masonryMortarPricePerM2', label: 'Habarcs / ragasztó ár', unit: 'Ft/m²', placeholder: 'pl. 4500' },
   ],
   insulation: [
-    { key: 'insulationPricePerM2', label: 'Hőszigetelő rendszer ár', unit: 'Ft/m²', placeholder: 'pl. 6800' },
+    { key: 'insulationPricePerM2', label: 'Hőszigetelő táblák ára', unit: 'Ft/m²', placeholder: 'pl. 6800' },
   ],
   tiling: [
     { key: 'tilingTilePricePerM2', label: 'Burkolólap ár', unit: 'Ft/m²', placeholder: 'pl. 3800' },
@@ -2491,7 +2491,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         : masonryCalc.netArea * calcConfig.masonryMortarPricePerM2 +
           masonryCalc.grossPcs * calcConfig.masonryBrickPricePerPiece;
     } else if (activeTab === 'insulation' && insulationCalc.isReady) {
-      materialNet = insulationCalc.meshM2 * calcConfig.insulationPricePerM2;
+      materialNet = (insulationCalc.boardPcs * 0.5) * calcConfig.insulationPricePerM2;
     } else if (activeTab === 'tiling' && tilingCalc.isReady) {
       if (tilingType === 'tile') {
         materialNet =
@@ -2756,11 +2756,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Hőszigetelés: ${insulationCalc.matName} (${insulationCm} cm)\n`;
       text += `- Eredő hőátbocsátási tényező (U-érték): ${insulationCalc.uValue} W/m²K\n`;
       text += `- KNE 7/2006 (TNM) Energetikai Minősítés: ${insulationCalc.passesKNE ? 'MEGFELELT (U <= 0.24 W/m²K)' : 'NEM FELELT MEG (Vastagabb szigetelés javasolt!)'}\n`;
-      text += `- Hőszigetelő táblák száma: ${insulationCalc.boardPcs} db\n`;
+      text += `- Hőszigetelő táblák száma: ${insulationCalc.boardPcs} db (${insulationCalc.boardPcs * 0.5} m²)\n`;
       text += `- Ragasztó- és beágyazó habarcs: ${insulationCalc.adhesiveBags} zsák (25 kg/zsák)\n`;
       text += `- Rögzítő dűbelek száma: ${insulationCalc.dowelPcs} db (6 db/m²)\n`;
       text += `- Üvegszövet háló: ${insulationCalc.meshM2} m²\n`;
       text += `- Színező alapozó: ${insulationCalc.primerLiters} liter\n`;
+      text += `- Megjegyzés: A megadott Ft/m² ár kizárólag a hőszigetelő táblák költségét tartalmazza; a ragasztó, dűbel, üvegszövet háló és alapozó ára nincs benne.\n`;
     } else if (activeTab === 'tiling') {
       text += `Vakolat, Esztrich & Burkolat Kalkulátor\n`;
       if (tilingType === 'tile') {
