@@ -170,69 +170,62 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
     height: 22,
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.75,
+    strokeWidth: 2,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,
     focusable: false as const,
   };
-  const accent = { stroke: '#13BFC3', strokeWidth: 2 };
+  const accent = { stroke: '#13BFC3', strokeWidth: 2.2 };
 
   switch (type) {
     case 'concrete':
       return <svg {...common}>
-        <path d="m6 7 9-3 5 3-9 4z" />
-        <path d="m6 7 1 9 9 4 4-10-5-3" />
-        <path d="m7 16 9-4m-5 8 1-8" />
-        <path d="M4 5 3 3m17 4 2-1M5 19l-2 2m17-1 1 2" {...accent} />
+        <path d="M7 6.5 17 4l3 2-2 11-7 3-5-3z" />
+        <path d="m7 6.5 7 3 6-3.5M14 9.5l-3 10.5" />
+        <path d="M8 5 5 3m14 2 2-2M5 18l-2 2m15 0 2 1" {...accent} />
       </svg>;
     case 'masonry':
       return <svg {...common}>
-        <path d="M2.5 5h9v5h-9zM12.5 5h9v5h-9zM2.5 11h5v5h-5zM8.5 11h13v5h-13zM2.5 17h9v5h-9zM12.5 17h9v5h-9z" />
-        <path d="M7 5v5m10-5v5M5 11v5m10-5v5M7 17v5" {...accent} />
+        <path d="M3 5h8v5H3zM13 5h8v5h-8zM3 12h5v5H3zM10 12h11v5H10zM3 19h8v3H3zM13 19h8v3h-8z" />
+        <path d="M7 5v5m10-5v5M5.5 12v5m10-5v5M7 19v3" {...accent} />
       </svg>;
     case 'insulation':
       return <svg {...common}>
-        <path d="M3 4h5v16H3zM10 4h5v16h-5zM17 4h4v16h-4z" />
-        <path d="M8 4v16m7-16v16" {...accent} />
-        <path d="m4 8 3-3m-3 8 3-3m-3 8 3-3m7-7 3-3m-3 8 3-3m-3 8 3-3" />
+        <path d="M4 3h5v18H4zM10 3h5v18h-5zM16 3h4v18h-4z" />
+        <path d="M9 3v18m6-18v18" {...accent} />
+        <path d="m5 8 3-3m-3 9 3-3m-3 8 3-3m8-7 3-3m-3 9 3-3" />
       </svg>;
     case 'tiling':
       return <svg {...common}>
-        <path d="M3 12h10v9H3zM5 14h6m-6 3h6" />
-        <path d="m13 5 7-2 2 3-7 2zM13 5l-3 5 2 1 4-3" {...accent} />
-        <path d="m16 8-3 4" />
+        <path d="M3 11h10v10H3zM5 13h6m-6 3h6m-6 3h6" />
+        <path d="m14 5 6-2 2 3-6 2zM14 5l-3 5 2 1 4-3" {...accent} />
       </svg>;
     case 'drywall':
       return <svg {...common}>
         <path d="M3 3h10v18H3zM13 5h4v14h-4M17 7h4v10h-4" />
-        <path d="M5 7h6m-6 4h6m-6 4h6" {...accent} />
-        <path d="M13 5v14m4-12v10" />
+        <path d="M5 7h6m-6 5h6m-6 5h6" {...accent} />
       </svg>;
     case 'roofing':
       return <svg {...common}>
-        <path d="m2 11 10-8 10 8M4 10v11h16V10" />
-        <path d="m5 10 3-2 3 2 3-2 3 2 2-1M6 13h4m4 0h4m-12 3h4m4 0h4" {...accent} />
-        <path d="M9 21v-5h6v5" />
+        <path d="m2 11 10-8 10 8M4 10v11h16V10M9 21v-5h6v5" />
+        <path d="m5 10 3-2 3 2 3-2 3 2M6 13h4m4 0h4m-12 3h4m4 0h4" {...accent} />
       </svg>;
     case 'rafter':
       return <svg {...common}>
         <path d="m2 19 10-15 10 15M4 19h16M7 14h10M12 4v15" />
         <path d="m6 19 6-9 6 9" {...accent} />
-        <path d="M4 21h16M8 19v2m8-2v2" />
       </svg>;
     case 'cable':
       return <svg {...common}>
-        <path d="M3 5c0-1.1.9-2 2-2h3v7a4 4 0 0 0 8 0V7h5v3a6.5 6.5 0 0 1-13 0V5" />
-        <path d="M16 7h5v3h-5z" />
-        <path d="M18.5 10v5m-2.5 0h5" {...accent} />
-        <circle cx="18.5" cy="17.5" r="1.5" />
+        <path d="M4 4h5v7a4 4 0 0 0 8 0V7h3v4a7 7 0 0 1-14 0V4z" />
+        <path d="M17 7h3v4h-3" />
+        <path d="M17 15v4m-3-1 3 1 3-1" {...accent} />
       </svg>;
     case 'paint':
       return <svg {...common}>
         <path d="M3 4h14v6H3zM17 5h4v4h-4M10 10v4a3 3 0 0 0 3 3h2v4" />
         <path d="M5 4V2m10 2V2" {...accent} />
-        <path d="M12 21h6" />
       </svg>;
     case 'paving':
       return <svg {...common}>
@@ -241,9 +234,8 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
       </svg>;
     case 'earthwork':
       return <svg {...common}>
-        <path d="M2 19h20M4 18v-3h7l2-4h4l2 4h2v3" />
-        <path d="m9 15 1-5 4-2 3 2 1 4M10 10 7 7 5 6" />
-        <path d="m5 6-3-1-1 2 4 3 3-1M14 8l2-4 3 1" {...accent} />
+        <path d="M2 19h20M4 17v-3h7l2-4h4l2 4h2v5H4z" />
+        <path d="m10 10-3-3-2-1M5 6 2 5 1 7l4 3 3-1M14 10l2-4 3 1" {...accent} />
         <circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" />
       </svg>;
     case 'underfloor':
@@ -254,9 +246,9 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
       </svg>;
     case 'formwork':
       return <svg {...common}>
-        <path d="M4 2h12v20H4zM16 5h4v14h-4" />
-        <path d="M7 2v20M2 6h2m-2 6h2m-2 6h2m18-12h-2m2 6h-2m2 6h-2" />
+        <path d="M4 2h12v20H4zM16 5h4v14h-4M7 2v20" />
         <path d="m7 7 9 3v4l-9 3" {...accent} />
+        <path d="M2 6h2m-2 6h2m-2 6h2m18-12h-2m2 6h-2m2 6h-2" />
       </svg>;
     case 'rebar':
       return <svg {...common}>
@@ -265,9 +257,9 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
       </svg>;
     case 'plaster':
       return <svg {...common}>
-        <path d="m3 16 11-11 5 5L8 21H3zM14 5l2-2 5 5-2 2" />
+        <path d="m4 16 10-10 5 5L9 21H4zM14 6l2-2 5 5-2 2" />
         <path d="m7 18-3 3" {...accent} />
-        <path d="M3 4h7M3 7h4" />
+        <path d="M3 4h6M3 7h4" />
       </svg>;
   }
 }
