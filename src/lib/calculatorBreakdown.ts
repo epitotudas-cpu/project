@@ -362,7 +362,9 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'masonry': {
       const m = input.masonry;
-      const mortarSub = Math.round(m.netArea * calcConfig.masonryMortarPricePerM2);
+      const mortarSub = m.isZsaluko
+        ? Math.round(m.zsalukoConcreteM3 * calcConfig.concretePricePerM3)
+        : Math.round(m.netArea * calcConfig.masonryMortarPricePerM2);
       const brickSub = Math.round(m.grossPcs * calcConfig.masonryBrickPricePerPiece);
       const netPcs = Math.round(m.grossPcs / (1 + m.wastePercent / 100));
       return {
@@ -391,7 +393,7 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
             name: m.isZsaluko ? 'Kiöntőbeton (zsalukőhöz)' : m.mortarName,
             quantity: m.isZsaluko ? String(m.zsalukoConcreteM3) : String(m.mortarBags),
             unit: m.isZsaluko ? 'm³' : 'zsák',
-            unitPrice: calcConfig.masonryMortarPricePerM2,
+            unitPrice: m.isZsaluko ? calcConfig.concretePricePerM3 : calcConfig.masonryMortarPricePerM2,
             subtotal: mortarSub,
             note: `${m.netArea} m² nettó falfelületre`,
           },
@@ -410,6 +412,7 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
             neededText: m.isZsaluko ? `${m.zsalukoConcreteM3} m³` : `${m.mortarBags} zsák`,
             packSizeText: m.isZsaluko ? 'm³' : '25 kg / zsák',
             orderCountText: m.isZsaluko ? `${m.zsalukoConcreteM3} m³` : `${m.mortarBags} zsák`,
+            ...(m.isZsaluko ? { unitPrice: calcConfig.concretePricePerM3 } : {}),
             subtotal: mortarSub,
           },
         ],
@@ -514,7 +517,10 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           : [
               { name: 'Szárazhabarcs / Esztrich', neededText: `${t.screedBags * 25} kg`, packSizeText: '25 kg / zsák', orderCountText: `${t.screedBags} zsák` },
             ],
-        costBreakdown,
+        costBreakdown: {
+          ...costBreakdown,
+          hasPricing: t.type === 'tile' ? costBreakdown.hasPricing : false,
+        },
         explanation: {
           formula: t.type === 'tile' ? 'A_bruttó = ceil(A_nettó × (1 + r / 100))' : 'Zsák = ceil((A × d_cm × 19 × (1 + r/100)) / 25)',
           steps: t.type === 'tile'

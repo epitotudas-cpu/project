@@ -1289,15 +1289,30 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     };
   }, [userPrices]);
 
+  const activePriceFields = useMemo(() => {
+    if (activeTab === 'masonry' && brickType === 'zsaluko30') {
+      return [
+        { key: 'masonryBrickPricePerPiece' as keyof CalculatorConfig, label: 'Tégla / falazóelem ár', unit: 'Ft/db', placeholder: 'pl. 950' },
+        { key: 'concretePricePerM3' as keyof CalculatorConfig, label: 'Beton egységár', unit: 'Ft/m³', placeholder: 'pl. 32000' },
+      ];
+    }
+    if (activeTab === 'tiling' && tilingType !== 'tile') {
+      return [];
+    }
+    return TAB_PRICE_FIELDS[activeTab] || [];
+  }, [activeTab, brickType, tilingType]);
+
   const missingPriceLabels = useMemo(() => {
-    const fields = TAB_PRICE_FIELDS[activeTab] || [];
-    return fields
+    if (activeTab === 'tiling' && tilingType !== 'tile') {
+      return ['Esztrich / vakolat zsákos egységár (jelenleg nem érhető el ebben a módban)'];
+    }
+    return activePriceFields
       .filter((f) => {
         const parsed = parseNumberValue(userPrices[f.key] ?? '');
         return parsed === null || parsed <= 0;
       })
       .map((f) => `${f.label} (${f.unit})`);
-  }, [activeTab, userPrices]);
+  }, [activeTab, tilingType, activePriceFields, userPrices]);
 
   const hasRequiredPrices = missingPriceLabels.length === 0;
 
@@ -2353,9 +2368,11 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     if (activeTab === 'concrete' && concreteCalc.isReady) {
       materialNet = concreteCalc.grossVol * calcConfig.concretePricePerM3;
     } else if (activeTab === 'masonry' && masonryCalc.isReady) {
-      materialNet =
-        masonryCalc.netArea * calcConfig.masonryMortarPricePerM2 +
-        masonryCalc.grossPcs * calcConfig.masonryBrickPricePerPiece;
+      materialNet = masonryCalc.isZsaluko
+        ? masonryCalc.zsalukoConcreteM3 * calcConfig.concretePricePerM3 +
+          masonryCalc.grossPcs * calcConfig.masonryBrickPricePerPiece
+        : masonryCalc.netArea * calcConfig.masonryMortarPricePerM2 +
+          masonryCalc.grossPcs * calcConfig.masonryBrickPricePerPiece;
     } else if (activeTab === 'insulation' && insulationCalc.isReady) {
       materialNet = insulationCalc.meshM2 * calcConfig.insulationPricePerM2;
     } else if (activeTab === 'tiling' && tilingCalc.isReady) {
@@ -5086,7 +5103,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 )}
 
                 {/* 💰 USER IN-MEMORY PRICE INPUTS (CURRENT CALCULATION ONLY) */}
-                {activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && (
+                {activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && !(activeTab === 'tiling' && tilingType !== 'tile') && (
                 <div className="mt-6 pt-6 border-t border-gray-200 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -5105,7 +5122,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    {(TAB_PRICE_FIELDS[activeTab] || []).map((pf) => (
+                    {activePriceFields.map((pf) => (
                       <CalculatorInput
                         key={pf.key}
                         label={`${pf.label} (${pf.unit})`}
