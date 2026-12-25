@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculatePaving, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -2165,38 +2165,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [pavingThickness, setPavingThickness] = useState<'6cm' | '8cm'>('6cm');
   const [pavingPattern, setPavingPattern] = useState<'straight' | 'diagonal'>('straight');
   const [beddingThickness, setBeddingThickness] = useState<string>('4');
+  const [pavingPalletMode, setPavingPalletMode] = useState<PavingPalletMode>('full_pallet');
+  const [pavingPalletSizeM2, setPavingPalletSizeM2] = useState<string>('10');
 
   const pavingCalc = useMemo(() => {
-    const area = parseNumberValue(pavingArea);
-    const peri = pavingPerimeter.trim() === '' ? 0 : parseNumberValue(pavingPerimeter);
-    const bedTh = beddingThickness.trim() === '' ? 4 : parseNumberValue(beddingThickness);
-
-    if (
-      area === null || area <= 0 ||
-      peri === null || peri < 0 ||
-      bedTh === null || bedTh < 0
-    ) return { isReady: false, grossArea: 0, pallets: 0, borderStones: 0, borderConcreteM3: 0, beddingM3: 0, jointSandKg: 0 };
-
-    const wastePct = pavingPattern === 'diagonal'
-      ? calcConfig.pavingDiagonalWastePercent
-      : calcConfig.pavingStandardWastePercent;
-    const grossArea = area * (1 + wastePct / 100);
-    const pallets = Math.ceil(grossArea / 10);
-    const borderStones = Math.ceil(peri * 1.05);
-    const borderConcreteM3 = Math.round(peri * 0.05 * 1.10 * 100) / 100;
-    const beddingM3 = Math.round(area * (bedTh / 100) * 1.25 * 10) / 10;
-    const jointSandKg = Math.round(area * 3.5);
-
-    return {
-      isReady: true,
-      grossArea: Math.round(grossArea * 10) / 10,
-      pallets,
-      borderStones,
-      borderConcreteM3,
-      beddingM3,
-      jointSandKg,
-    };
-  }, [pavingArea, pavingPerimeter, pavingPattern, beddingThickness, calcConfig.pavingDiagonalWastePercent, calcConfig.pavingStandardWastePercent]);
+    return calculatePaving({
+      area: pavingArea,
+      perimeter: pavingPerimeter,
+      beddingThickness,
+      pattern: pavingPattern,
+      diagonalWastePercent: calcConfig.pavingDiagonalWastePercent,
+      standardWastePercent: calcConfig.pavingStandardWastePercent,
+      palletMode: pavingPalletMode,
+      palletSizeM2: pavingPalletSizeM2,
+    });
+  }, [pavingArea, pavingPerimeter, pavingPattern, beddingThickness, pavingPalletMode, pavingPalletSizeM2, calcConfig.pavingDiagonalWastePercent, calcConfig.pavingStandardWastePercent]);
 
   // 11. FÖLDMUNKA & TÖMÖRÍTÉS STATE & MEMO
   const [earthType, setEarthType] = useState<'pit' | 'trench'>('pit');
@@ -2457,7 +2440,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         paintCalc.glettBags * calcConfig.puttyBagPrice;
     } else if (activeTab === 'paving' && pavingCalc.isReady) {
       materialNet =
-        pavingCalc.grossArea * calcConfig.pavingStonePricePerM2 +
+        pavingCalc.procuredAreaM2 * calcConfig.pavingStonePricePerM2 +
         pavingCalc.borderStones * calcConfig.pavingBorderPricePerPiece +
         pavingCalc.beddingM3 * calcConfig.pavingBeddingPricePerM3;
     } else if (activeTab === 'earthwork' && earthCalc.isReady) {
@@ -2596,6 +2579,10 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         beddingThickness,
         wastePercent: pavingPattern === 'diagonal' ? calcConfig.pavingDiagonalWastePercent : calcConfig.pavingStandardWastePercent,
         ...pavingCalc,
+        palletMode: pavingPalletMode,
+        palletSizeM2: pavingCalc.palletSizeM2,
+        procuredAreaM2: pavingCalc.procuredAreaM2,
+        informativePallets: pavingCalc.informativePallets,
       },
       earthwork: {
         type: earthType,
@@ -2628,7 +2615,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection, rafterCalc,
     cablePhase, cablePower, cableLength, cableMaterial, cableCosPhi, cableCalc, cablePricingMode, customCablePricePerM,
     roomLength, roomWidth, roomHeight, openingArea, paintSurfaceMode, paintCoats, paintCoverage, glettThickness, paintCalc,
-    pavingArea, pavingPerimeter, pavingThickness, pavingPattern, beddingThickness, pavingCalc,
+    pavingArea, pavingPerimeter, pavingThickness, pavingPattern, beddingThickness, pavingPalletMode, pavingCalc,
     earthType, earthLength, earthWidth, earthDepth, soilType, gravelBedThickness, earthCalc,
     ufArea, ufInsulation, ufSpacing, ufMaxCircuit, underfloorCalc,
   ]);
@@ -2740,7 +2727,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Glettanyag igénylés (${glettThickness} mm vastagságban): ${paintCalc.glettKg} kg (${paintCalc.glettBags} zsák 25kg)\n`;
     } else if (activeTab === 'paving') {
       text += `Térkő, Szegélykő & Besöprőhomok Kalkulátor\n`;
-      text += `- Térkövezendő Felület: ${pavingArea} m² | Bruttó szükséglet: ${pavingCalc.grossArea} m² (~${pavingCalc.pallets} raklap)\n`;
+      text += `- Nettó szükséglet: ${pavingCalc.netArea} m² | Veszteséggel növelt: ${pavingCalc.grossArea} m²\n`;
+      text += `- Beszerzési mód: ${pavingPalletMode === 'full_pallet' ? 'Teljes raklapos beszerzés' : 'Egyedi mennyiségi beszerzés'} (${pavingCalc.palletSizeM2} m²/raklap)\n`;
+      text += `- Raklapszám: ${pavingPalletMode === 'full_pallet' ? `${pavingCalc.pallets} teljes raklap` : `~${pavingCalc.informativePallets} raklap (tájékoztató)`} | Tényleges beszerzendő: ${pavingCalc.procuredAreaM2} m²\n`;
       text += `- Szegélykő igénylés: ${pavingCalc.borderStones} db (${pavingPerimeter} m hosszon)\n`;
       text += `- Szegélyágyazati C12/15 Beton: ${pavingCalc.borderConcreteM3} m³\n`;
       text += `- Ágyazati Zúzottkő: ${pavingCalc.beddingM3} m³ | Besöprő Quartzhomok: ${pavingCalc.jointSandKg} kg\n`;
@@ -4230,6 +4219,46 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         onChange={(v) => setBeddingThickness(v.toString())}
                         placeholder="pl. 4"
                         helpText="Fektető zúzottkő/homok ágyazat (3-5 cm)"
+                      />
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <label className="block text-xs font-bold text-gray-700">Beszerzési mód &amp; Raklapkapacitás</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPavingPalletMode('full_pallet')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            pavingPalletMode === 'full_pallet'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Teljes raklapos beszerzés
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPavingPalletMode('individual')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            pavingPalletMode === 'individual'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Egyedi mennyiségi beszerzés
+                        </button>
+                      </div>
+                      <CalculatorInput
+                        label="Raklapkapacitás (m²/raklap)"
+                        step="0.5"
+                        value={pavingPalletSizeM2}
+                        onChange={(v) => setPavingPalletSizeM2(v.toString())}
+                        placeholder="pl. 10"
+                        helpText={
+                          pavingPalletMode === 'full_pallet'
+                            ? 'Teljes raklapra felfelé kerekítve számolja a beszerzendő m²-t és árat.'
+                            : 'A beszerzendő mennyiség a veszteséggel növelt m²; a raklapszám csak tájékoztató.'
+                        }
                       />
                     </div>
                   </div>
@@ -5832,9 +5861,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 ) : (
                   <div className="space-y-4 text-xs">
                     <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-1">
-                      <span className="text-xs text-gray-400 font-medium">Bruttó Térkő Felület (Vágással)</span>
-                      <div className="text-3xl font-black text-accent">{pavingCalc.grossArea} m²</div>
-                      <p className="text-[11px] text-gray-300">Raklapszám: ~{pavingCalc.pallets} raklap | Vágási veszteség: {pavingPattern === 'diagonal' ? '10%' : '5%'}</p>
+                      <span className="text-xs text-gray-400 font-medium">Tényleges Beszerzendő Térkő ({pavingPalletMode === 'full_pallet' ? 'Teljes raklapos' : 'Egyedi'})</span>
+                      <div className="text-3xl font-black text-accent">{pavingCalc.procuredAreaM2} m²</div>
+                      <p className="text-[11px] text-gray-300">
+                        Nettó: {pavingCalc.netArea} m² | Veszteséggel (+{pavingPattern === 'diagonal' ? calcConfig.pavingDiagonalWastePercent : calcConfig.pavingStandardWastePercent}%): {pavingCalc.grossArea} m²
+                      </p>
+                      <p className="text-[11px] text-gray-400">
+                        {pavingPalletMode === 'full_pallet'
+                          ? `Szükséges raklapszám: ${pavingCalc.pallets} raklap (${pavingCalc.palletSizeM2} m²/raklap)`
+                          : `Tájékoztató raklapszám: ~${pavingCalc.informativePallets} raklap (${pavingCalc.palletSizeM2} m²/raklap)`}
+                      </p>
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">

@@ -1,3 +1,4 @@
+import { parseNumberValue } from './calculatorUtils';
 import type { CalculatorConfig } from '../services/calculatorConfigService';
 import {
   FORMWORK_SHEATHING_LABELS,
@@ -27,6 +28,94 @@ import {
 export type CablePricingMode = 'one_time_gauge' | 'per_meter_gauge' | 'custom_per_meter';
 export type PaintSurfaceMode = 'walls_and_ceiling' | 'walls_only';
 export type DrywallGeometryMode = 'area_estimate' | 'dimensions';
+export type PavingPalletMode = 'full_pallet' | 'individual';
+
+export interface PavingCalculationInput {
+  area: number | string;
+  perimeter: number | string;
+  beddingThickness: number | string;
+  pattern: 'straight' | 'diagonal';
+  diagonalWastePercent: number;
+  standardWastePercent: number;
+  palletMode: PavingPalletMode;
+  palletSizeM2: number | string;
+}
+
+export interface PavingCalculationResult {
+  isReady: boolean;
+  netArea: number;
+  grossArea: number;
+  pallets: number;
+  informativePallets: number;
+  palletSizeM2: number;
+  procuredAreaM2: number;
+  borderStones: number;
+  borderConcreteM3: number;
+  beddingM3: number;
+  jointSandKg: number;
+}
+
+/**
+ * Pure paving calculator with strict pallet capacity validation.
+ */
+export function calculatePaving(input: PavingCalculationInput): PavingCalculationResult {
+  const area = parseNumberValue(input.area);
+  const periStr = typeof input.perimeter === 'string' ? input.perimeter.trim() : String(input.perimeter);
+  const peri = periStr === '' ? 0 : parseNumberValue(input.perimeter);
+  const bedStr = typeof input.beddingThickness === 'string' ? input.beddingThickness.trim() : String(input.beddingThickness);
+  const bedTh = bedStr === '' ? 4 : parseNumberValue(input.beddingThickness);
+  const palletSizeM2 = parseNumberValue(input.palletSizeM2);
+
+  if (
+    area === null || area <= 0 ||
+    peri === null || peri < 0 ||
+    bedTh === null || bedTh < 0 ||
+    palletSizeM2 === null || !Number.isFinite(palletSizeM2) || palletSizeM2 <= 0
+  ) {
+    return {
+      isReady: false,
+      netArea: 0,
+      grossArea: 0,
+      pallets: 0,
+      informativePallets: 0,
+      palletSizeM2: 0,
+      procuredAreaM2: 0,
+      borderStones: 0,
+      borderConcreteM3: 0,
+      beddingM3: 0,
+      jointSandKg: 0,
+    };
+  }
+
+  const wastePct = input.pattern === 'diagonal'
+    ? input.diagonalWastePercent
+    : input.standardWastePercent;
+  const grossArea = Math.round(area * (1 + wastePct / 100) * 10) / 10;
+  const pallets = Math.ceil(grossArea / palletSizeM2);
+  const informativePallets = Math.round((grossArea / palletSizeM2) * 10) / 10;
+  const procuredAreaM2 =
+    input.palletMode === 'full_pallet'
+      ? Math.round(pallets * palletSizeM2 * 10) / 10
+      : grossArea;
+  const borderStones = Math.ceil(peri * 1.05);
+  const borderConcreteM3 = Math.round(peri * 0.05 * 1.10 * 100) / 100;
+  const beddingM3 = Math.round(area * (bedTh / 100) * 1.25 * 10) / 10;
+  const jointSandKg = Math.round(area * 3.5);
+
+  return {
+    isReady: true,
+    netArea: Math.round(area * 10) / 10,
+    grossArea,
+    pallets,
+    informativePallets,
+    palletSizeM2,
+    procuredAreaM2,
+    borderStones,
+    borderConcreteM3,
+    beddingM3,
+    jointSandKg,
+  };
+}
 
 export type CalculatorTabId =
   | 'concrete'
@@ -244,6 +333,10 @@ export interface BuildCalculatorReportInput {
     wastePercent: number;
     grossArea: number;
     pallets: number;
+    palletMode?: PavingPalletMode;
+    palletSizeM2?: number;
+    procuredAreaM2?: number;
+    informativePallets?: number;
     borderStones: number;
     borderConcreteM3: number;
     beddingM3: number;
@@ -804,7 +897,23 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
     case 'paving': {
       const pv = input.paving;
       const areaNum = Number(pv.area) || 0;
-      const stoneSub = Math.round(pv.grossArea * calcConfig.pavingStonePricePerM2);
+      const palletMode: PavingPalletMode = pv.palletMode ?? 'full_pallet';
+      const palletSizeM2 =
+        pv.palletSizeM2 !== undefined && Number.isFinite(pv.palletSizeM2) && pv.palletSizeM2 > 0
+          ? pv.palletSizeM2
+          : 10;
+      const pallets =
+        pv.grossArea > 0
+          ? Math.ceil(pv.grossArea / palletSizeM2)
+          : pv.pallets;
+      const procuredAreaM2 =
+        palletMode === 'full_pallet'
+          ? Math.round(pallets * palletSizeM2 * 10) / 10
+          : pv.grossArea;
+      const informativePallets = Math.round((pv.grossArea / palletSizeM2) * 10) / 10;
+      const modeLabel =
+        palletMode === 'full_pallet' ? 'Teljes raklapos beszerzés' : 'Egyedi mennyiségi beszerzés';
+      const stoneSub = Math.round(procuredAreaM2 * calcConfig.pavingStonePricePerM2);
       const borderSub = Math.round(pv.borderStones * calcConfig.pavingBorderPricePerPiece);
       const bedSub = Math.round(pv.beddingM3 * calcConfig.pavingBeddingPricePerM3);
       return {
@@ -814,6 +923,8 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           { label: 'Vastagság / Kötés', value: `${pv.thickness}, ${pv.pattern === 'diagonal' ? 'átlós' : 'normál'}` },
           { label: 'Ágyazat vastagság', value: `${pv.beddingThickness} cm` },
           { label: 'Vágási ráhagyás', value: `${pv.wastePercent}%` },
+          { label: 'Beszerzési mód', value: modeLabel },
+          { label: 'Raklapkapacitás', value: `${palletSizeM2} m²/raklap` },
         ],
         wasteSummary: {
           netQuantity: areaNum,
@@ -822,14 +933,34 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           unit: 'm²',
         },
         materialItems: [
-          { name: `Térkő (${pv.thickness})`, quantity: String(pv.grossArea), unit: 'm²', unitPrice: calcConfig.pavingStonePricePerM2, subtotal: stoneSub },
+          {
+            name: `Térkő (${pv.thickness})`,
+            quantity: String(procuredAreaM2),
+            unit: 'm²',
+            unitPrice: calcConfig.pavingStonePricePerM2,
+            subtotal: stoneSub,
+            note:
+              palletMode === 'full_pallet'
+                ? `Veszteséggel: ${pv.grossArea} m² → ${pallets} teljes raklap`
+                : `Veszteséggel: ${pv.grossArea} m² (tájékoztató: ~${informativePallets} raklap)`,
+          },
           { name: 'Kerti szegélykő (1 m/db)', quantity: String(pv.borderStones), unit: 'db', unitPrice: calcConfig.pavingBorderPricePerPiece, subtotal: borderSub },
           { name: 'Zúzottkő ágyazat (0/4 murva)', quantity: String(pv.beddingM3), unit: 'm³', unitPrice: calcConfig.pavingBeddingPricePerM3, subtotal: bedSub },
           { name: 'Szegély-beton (C16)', quantity: String(pv.borderConcreteM3), unit: 'm³' },
           { name: 'Kvarchomok (fugázáshoz)', quantity: String(pv.jointSandKg), unit: 'kg' },
         ],
         procurementItems: [
-          { name: `Térkő (${pv.thickness})`, neededText: `${pv.grossArea} m²`, packSizeText: '10 m² / raklap', orderCountText: `${pv.pallets} raklap`, unitPrice: calcConfig.pavingStonePricePerM2, subtotal: stoneSub },
+          {
+            name: `Térkő (${pv.thickness})`,
+            neededText: `${pv.grossArea} m²`,
+            packSizeText: `${palletSizeM2} m² / raklap`,
+            orderCountText:
+              palletMode === 'full_pallet'
+                ? `${pallets} raklap (${procuredAreaM2} m²)`
+                : `${procuredAreaM2} m² (tájékoztató: ~${informativePallets} raklap)`,
+            unitPrice: calcConfig.pavingStonePricePerM2,
+            subtotal: stoneSub,
+          },
           { name: 'Szegélykő', neededText: `${pv.borderStones} db`, packSizeText: 'db (1 fm)', orderCountText: `${pv.borderStones} db`, unitPrice: calcConfig.pavingBorderPricePerPiece, subtotal: borderSub },
           { name: 'Ágyazó murva', neededText: `${pv.beddingM3} m³`, packSizeText: 'm³', orderCountText: `${pv.beddingM3} m³`, unitPrice: calcConfig.pavingBeddingPricePerM3, subtotal: bedSub },
         ],
@@ -837,7 +968,9 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
         explanation: {
           formula: 'A_bruttó = A_nettó × (1 + r / 100)',
           steps: [
-            `${pv.pattern === 'diagonal' ? 'Átlós' : 'Normál'} kötéshez alkalmazott vágási ráhagyás (+${pv.wastePercent}%): bruttó térkő = ${pv.grossArea} m² (${pv.pallets} raklap).`,
+            palletMode === 'full_pallet'
+              ? `${pv.pattern === 'diagonal' ? 'Átlós' : 'Normál'} kötéshez alkalmazott vágási ráhagyás (+${pv.wastePercent}%): ${pv.grossArea} m² → ${pallets} teljes raklap (${palletSizeM2} m²/raklap) = ${procuredAreaM2} m² beszerzés.`
+              : `${pv.pattern === 'diagonal' ? 'Átlós' : 'Normál'} kötéshez alkalmazott vágási ráhagyás (+${pv.wastePercent}%): ${procuredAreaM2} m² egyedi beszerzés (tájékoztató: ~${informativePallets} raklap ${palletSizeM2} m²/raklappal).`,
             `Szegélykő (+5% vágás): ${pv.borderStones} db; ágyazat tömörödési ráhagyással (+25%): ${pv.beddingM3} m³.`,
           ],
         },

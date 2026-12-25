@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR_CONFIG } from '../services/calculatorConfigService';
-import { buildCalculatorReport, type BuildCalculatorReportInput } from './calculatorBreakdown';
+import { buildCalculatorReport, calculatePaving, type BuildCalculatorReportInput } from './calculatorBreakdown';
 
 function createBaseInput(
   activeTab: BuildCalculatorReportInput['activeTab'],
@@ -402,6 +402,199 @@ describe('calculatorBreakdown', () => {
         label: 'Számítási mód',
         value: 'Terület alapú becslés',
       });
+    });
+  });
+
+  describe('paving pallet modes and capacity', () => {
+    it('1. full_pallet mode: 80 m2 net, 5% waste, 10 m2/pallet -> 84 m2 gross, 9 pallets, 90 m2 procured', () => {
+      const calc = calculatePaving({
+        area: '80',
+        perimeter: '28',
+        beddingThickness: '4',
+        pattern: 'straight',
+        diagonalWastePercent: 10,
+        standardWastePercent: 5,
+        palletMode: 'full_pallet',
+        palletSizeM2: '10',
+      });
+      expect(calc.isReady).toBe(true);
+      expect(calc.netArea).toBe(80);
+      expect(calc.grossArea).toBe(84);
+      expect(calc.pallets).toBe(9);
+      expect(calc.procuredAreaM2).toBe(90);
+
+      const report = buildCalculatorReport(
+        createBaseInput('paving', {
+          paving: {
+            ...createBaseInput('paving').paving,
+            area: '80',
+            pattern: 'straight',
+            wastePercent: 5,
+            grossArea: calc.grossArea,
+            pallets: calc.pallets,
+            palletMode: 'full_pallet',
+            palletSizeM2: calc.palletSizeM2,
+            procuredAreaM2: calc.procuredAreaM2,
+            informativePallets: calc.informativePallets,
+          },
+        })
+      );
+      expect(report.inputsSummary).toContainEqual({ label: 'Beszerzési mód', value: 'Teljes raklapos beszerzés' });
+      expect(report.inputsSummary).toContainEqual({ label: 'Raklapkapacitás', value: '10 m²/raklap' });
+      expect(report.materialItems[0].quantity).toBe('90');
+      expect(report.materialItems[0].subtotal).toBe(Math.round(90 * DEFAULT_CALCULATOR_CONFIG.pavingStonePricePerM2));
+      expect(report.procurementItems[0].orderCountText).toBe('9 raklap (90 m²)');
+      expect(report.explanation?.steps[0]).toContain('9 teljes raklap');
+      expect(report.explanation?.steps[0]).toContain('90 m² beszerzés');
+    });
+
+    it('2. individual mode: 80 m2 net, 5% waste, 10 m2/pallet -> 84 m2 procured and ~8.4 informative pallets', () => {
+      const calc = calculatePaving({
+        area: '80',
+        perimeter: '28',
+        beddingThickness: '4',
+        pattern: 'straight',
+        diagonalWastePercent: 10,
+        standardWastePercent: 5,
+        palletMode: 'individual',
+        palletSizeM2: '10',
+      });
+      expect(calc.isReady).toBe(true);
+      expect(calc.grossArea).toBe(84);
+      expect(calc.procuredAreaM2).toBe(84);
+      expect(calc.informativePallets).toBe(8.4);
+
+      const report = buildCalculatorReport(
+        createBaseInput('paving', {
+          paving: {
+            ...createBaseInput('paving').paving,
+            area: '80',
+            pattern: 'straight',
+            wastePercent: 5,
+            grossArea: calc.grossArea,
+            pallets: calc.pallets,
+            palletMode: 'individual',
+            palletSizeM2: calc.palletSizeM2,
+            procuredAreaM2: calc.procuredAreaM2,
+            informativePallets: calc.informativePallets,
+          },
+        })
+      );
+      expect(report.inputsSummary).toContainEqual({ label: 'Beszerzési mód', value: 'Egyedi mennyiségi beszerzés' });
+      expect(report.materialItems[0].quantity).toBe('84');
+      expect(report.materialItems[0].subtotal).toBe(Math.round(84 * DEFAULT_CALCULATOR_CONFIG.pavingStonePricePerM2));
+      expect(report.procurementItems[0].orderCountText).toBe('84 m² (tájékoztató: ~8.4 raklap)');
+      expect(report.explanation?.steps[0]).toContain('84 m² egyedi beszerzés');
+      expect(report.explanation?.steps[0]).toContain('~8.4 raklap');
+    });
+
+    it('3. custom 12 m2/pallet capacity: ceiling rounding, procured area, and stone cost', () => {
+      const exactFit = calculatePaving({
+        area: '80',
+        perimeter: '28',
+        beddingThickness: '4',
+        pattern: 'straight',
+        diagonalWastePercent: 10,
+        standardWastePercent: 5,
+        palletMode: 'full_pallet',
+        palletSizeM2: '12',
+      });
+      expect(exactFit.isReady).toBe(true);
+      expect(exactFit.grossArea).toBe(84);
+      expect(exactFit.pallets).toBe(7);
+      expect(exactFit.procuredAreaM2).toBe(84);
+
+      const roundedUpCalc = calculatePaving({
+        area: '81',
+        perimeter: '28',
+        beddingThickness: '4',
+        pattern: 'straight',
+        diagonalWastePercent: 10,
+        standardWastePercent: 5,
+        palletMode: 'full_pallet',
+        palletSizeM2: '12',
+      });
+      expect(roundedUpCalc.isReady).toBe(true);
+      expect(roundedUpCalc.grossArea).toBe(85.1);
+      expect(roundedUpCalc.pallets).toBe(8);
+      expect(roundedUpCalc.procuredAreaM2).toBe(96);
+
+      const roundedUpReport = buildCalculatorReport(
+        createBaseInput('paving', {
+          paving: {
+            ...createBaseInput('paving').paving,
+            area: '81',
+            pattern: 'straight',
+            wastePercent: 5,
+            grossArea: roundedUpCalc.grossArea,
+            pallets: roundedUpCalc.pallets,
+            palletMode: 'full_pallet',
+            palletSizeM2: 12,
+          },
+        })
+      );
+      expect(roundedUpReport.inputsSummary).toContainEqual({ label: 'Raklapkapacitás', value: '12 m²/raklap' });
+      expect(roundedUpReport.materialItems[0].quantity).toBe('96');
+      expect(roundedUpReport.materialItems[0].subtotal).toBe(Math.round(96 * DEFAULT_CALCULATOR_CONFIG.pavingStonePricePerM2));
+      expect(roundedUpReport.procurementItems[0].packSizeText).toBe('12 m² / raklap');
+      expect(roundedUpReport.procurementItems[0].orderCountText).toBe('8 raklap (96 m²)');
+      expect(roundedUpReport.procurementItems[0].subtotal).toBe(roundedUpReport.materialItems[0].subtotal);
+    });
+
+    it('4. invalid palletSizeM2 (empty, zero, negative, non-numeric, NaN, Infinity) returns isReady: false without 10 m2 fallback', () => {
+      const invalidInputs: Array<number | string> = ['', '   ', '0', 0, '-5', -1, 'abc', 'NaN', NaN, 'Infinity', Infinity, -Infinity];
+      for (const invalidCapacity of invalidInputs) {
+        const res = calculatePaving({
+          area: '80',
+          perimeter: '28',
+          beddingThickness: '4',
+          pattern: 'straight',
+          diagonalWastePercent: 10,
+          standardWastePercent: 5,
+          palletMode: 'full_pallet',
+          palletSizeM2: invalidCapacity,
+        });
+        expect(res.isReady).toBe(false);
+        expect(res.palletSizeM2).toBe(0);
+        expect(res.procuredAreaM2).toBe(0);
+        expect(res.pallets).toBe(0);
+      }
+    });
+
+    it('5. keeps report procured area, pallet count, and stone cost consistent even if input.pallets is stale', () => {
+      const report = buildCalculatorReport(
+        createBaseInput('paving', {
+          paving: {
+            ...createBaseInput('paving').paving,
+            area: '80',
+            pattern: 'straight',
+            wastePercent: 5,
+            grossArea: 84,
+            pallets: 99,
+            palletMode: 'full_pallet',
+            palletSizeM2: 12,
+          },
+        })
+      );
+      const expectedCost = Math.round(84 * DEFAULT_CALCULATOR_CONFIG.pavingStonePricePerM2);
+      expect(report.materialItems[0].quantity).toBe('84');
+      expect(report.materialItems[0].subtotal).toBe(expectedCost);
+      expect(report.procurementItems[0].orderCountText).toBe('7 raklap (84 m²)');
+      expect(report.procurementItems[0].subtotal).toBe(expectedCost);
+      expect(report.explanation?.steps[0]).toContain('7 teljes raklap');
+      expect(report.explanation?.steps[0]).toContain('84 m² beszerzés');
+    });
+
+    it('6. remains backward-compatible when legacy paving report input omits optional pallet fields', () => {
+      const legacyReport = buildCalculatorReport(createBaseInput('paving'));
+      // createBaseInput('paving'): grossArea = 49.5, default palletSizeM2 = 10 -> 5 pallets, 50 m2
+      const expectedStoneCost = Math.round(50 * DEFAULT_CALCULATOR_CONFIG.pavingStonePricePerM2);
+      expect(legacyReport.inputsSummary).toContainEqual({ label: 'Beszerzési mód', value: 'Teljes raklapos beszerzés' });
+      expect(legacyReport.inputsSummary).toContainEqual({ label: 'Raklapkapacitás', value: '10 m²/raklap' });
+      expect(legacyReport.materialItems[0].quantity).toBe('50');
+      expect(legacyReport.materialItems[0].subtotal).toBe(expectedStoneCost);
+      expect(legacyReport.procurementItems[0].orderCountText).toBe('5 raklap (50 m²)');
+      expect(legacyReport.procurementItems[0].subtotal).toBe(expectedStoneCost);
     });
   });
 });
