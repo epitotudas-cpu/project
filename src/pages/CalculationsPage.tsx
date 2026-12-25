@@ -188,7 +188,12 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
     case 'tiling':
       return <svg {...common}><path d="M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z" /><path {...accent} d="M7 4v7m10-7v7M7 13v7m10-7v7M3 7.5h8m2 0h8M3 16.5h8m2 0h8" /></svg>;
     case 'drywall':
-      return <svg {...common}><path d="M5 3h11l3 3v15H5zM16 3v4h3" /><path d="M3 7v14h13" /><path {...accent} d="M8 10h8m-8 3h8m-8 3h5" /></svg>;
+      return <svg {...common}>
+        <path d="M4 3h8v18H4z" />
+        <path d="M12 5h4v14h-4M16 7h4v10h-4" />
+        <path {...accent} d="M6 6h4m-4 4h4m-4 4h4m-4 4h4M14 8h2m-2 8h2" />
+        <path d="M3 21h18" />
+      </svg>;
     case 'roofing':
       return <svg {...common}><path d="m2.5 11 9.5-7 9.5 7M4.5 10v10h15V10M8 20v-5h8v5" /><path {...accent} d="m5.5 9 2.5-2 2.5 2 2.5-2 2.5 2m-10 5h2m2 0h2m2 0h2" /></svg>;
     case 'rafter':
@@ -200,7 +205,13 @@ function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
     case 'paving':
       return <svg {...common}><path d="M3 5h8v5H3zM13 5h8v5h-8zM3 13h5v6H3zM10 13h11v6H10z" /><path {...accent} d="M7 5v5m10-5v5M5.5 13v6m10-6v6M3 21h18" /></svg>;
     case 'earthwork':
-      return <svg {...common}><path d="M2.5 18.5h19M3 18.5l4-4 3 2 4-7 3 4 3-2 1.5 7" /><path d="m10 9 4-5 4 5m-4-5v8" /><path {...accent} d="M14 4h4m-2-2v2m3 5h2l-2 3" /></svg>;
+      return <svg {...common}>
+        <path d="M3 18h18M5 18v-3h6l2-4h4l2 4h2v3" />
+        <path d="m8 15 1-5 4-2 3 2 1 4M10 10l-2-3-3-1" />
+        <path d="m5 6-2-1-1 2 3 2 3-1" />
+        <path d="M7 18v2m10-2v2" />
+        <path {...accent} d="m3 5 2 1 2-1m6 3 2-2 2 1m-2 6 3 1" />
+      </svg>;
     case 'underfloor':
       return <svg {...common}><path d="M3 5h18M3 19h18M5 5v3a2.5 2.5 0 0 0 2.5 2.5h9a2.5 2.5 0 0 1 0 5h-9A2.5 2.5 0 0 0 5 18v1" /><path {...accent} d="M8 3v2m8-2v2m-8 13h8" /></svg>;
     case 'formwork':
