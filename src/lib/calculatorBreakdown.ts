@@ -25,6 +25,8 @@ import {
 } from './plasterCalculator';
 
 export type CablePricingMode = 'one_time_gauge' | 'per_meter_gauge' | 'custom_per_meter';
+export type PaintSurfaceMode = 'walls_and_ceiling' | 'walls_only';
+export type DrywallGeometryMode = 'area_estimate' | 'dimensions';
 
 export type CalculatorTabId =
   | 'concrete'
@@ -168,6 +170,9 @@ export interface BuildCalculatorReportInput {
     typeLabel: string;
     boardNames: string;
     area: string;
+    geometryMode?: DrywallGeometryMode;
+    lengthM?: string;
+    heightM?: string;
     boardCount: number;
     mainProfileFm: number;
     perimeterProfileFm: number;
@@ -218,6 +223,7 @@ export interface BuildCalculatorReportInput {
     roomWidth: string;
     roomHeight: string;
     openingArea: string;
+    surfaceMode?: PaintSurfaceMode;
     coats: number;
     coverage: string;
     glettThickness: string;
@@ -542,12 +548,18 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'drywall': {
       const d = input.drywall;
+      const geometryMode: DrywallGeometryMode = d.geometryMode ?? 'area_estimate';
+      const geometryModeLabel =
+        geometryMode === 'dimensions' && d.lengthM && d.heightM
+          ? `Pontos méretek (${d.lengthM} × ${d.heightM} m)`
+          : 'Terület alapú becslés';
       const boardSub = Math.round(d.boardCount * 2.4 * calcConfig.drywallBoardPricePerM2);
       return {
         title: 'Gipszkarton Kalkulátor',
         inputsSummary: [
           { label: 'Szerkezet', value: d.typeLabel },
           { label: 'Lap típusa', value: d.boardNames },
+          { label: 'Számítási mód', value: geometryModeLabel },
           { label: 'Felület', value: `${d.area} m²` },
         ],
         materialItems: [
@@ -568,7 +580,7 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
         explanation: {
           formula: 'Tábla = ceil((A × rétegszám × 1,05) / 2,4)',
           steps: [
-            `A 120×200 cm-es táblaméret (2,4 m²) és 5% vágási ráhagyás alapján: ${d.boardCount} tábla.`,
+            `A 120×200 cm-es táblaméret (2,4 m²) és 5% vágási ráhagyás alapján (${geometryModeLabel}): ${d.boardCount} tábla.`,
             `Tartóváz: ${d.mainProfileFm} fm főprofil + ${d.perimeterProfileFm} fm keretprofil.`,
           ],
         },
@@ -745,6 +757,8 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'paint': {
       const p = input.paint;
+      const surfaceMode: PaintSurfaceMode = p.surfaceMode ?? 'walls_and_ceiling';
+      const surfaceModeLabel = surfaceMode === 'walls_only' ? 'Csak oldalfalak' : 'Falak és mennyezet';
       const paintSub = Math.round(p.paintLiters * calcConfig.paintPricePerLiter);
       const puttySub = Math.round(p.glettBags * calcConfig.puttyBagPrice);
       const canText = [
@@ -757,11 +771,18 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
         inputsSummary: [
           { label: 'Helyiség (H × Sz × M)', value: `${p.roomLength} × ${p.roomWidth} × ${p.roomHeight} m` },
           { label: 'Nyílászáró levonás', value: `${p.openingArea} m²` },
+          { label: 'Felület típusa', value: surfaceModeLabel },
           { label: 'Rétegszám / Kiadósság', value: `${p.coats} réteg / ${p.coverage} m²/L` },
           { label: 'Glett vastagság', value: `${p.glettThickness} mm` },
         ],
         materialItems: [
-          { name: `Beltéri falfesték (${p.coats} réteg, +10%)`, quantity: String(p.paintLiters), unit: 'liter', unitPrice: calcConfig.paintPricePerLiter, subtotal: paintSub },
+          {
+            name: surfaceMode === 'walls_only' ? `Beltéri falfesték (csak oldalfalak, ${p.coats} réteg, +10%)` : `Beltéri falfesték (${p.coats} réteg, +10%)`,
+            quantity: String(p.paintLiters),
+            unit: 'liter',
+            unitPrice: calcConfig.paintPricePerLiter,
+            subtotal: paintSub,
+          },
           { name: `Glettelő anyag (${p.glettThickness} mm, +8%)`, quantity: String(p.glettBags), unit: 'zsák', unitPrice: calcConfig.puttyBagPrice, subtotal: puttySub, note: `${p.glettKg} kg (25 kg/zsák)` },
         ],
         procurementItems: [
@@ -772,7 +793,7 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
         explanation: {
           formula: 'Festék (L) = ((A_össz × réteg) / kiadósság) × 1,10',
           steps: [
-            `Összes festendő fal- és mennyezetfelület: ${p.totalArea} m².`,
+            `Összes festendő felület (${surfaceModeLabel.toLowerCase()}): ${p.totalArea} m².`,
             `Szükséges festékmennyiség (+10% ráhagyással): ${p.paintLiters} liter (${canText}).`,
             `Glettszükséglet (+8% ráhagyással): ${p.glettKg} kg (${p.glettBags} zsák).`,
           ],

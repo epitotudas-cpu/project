@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, type CablePricingMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -1870,37 +1870,66 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   // 5. GIPSZKARTON & SZÁRAZÉPÍTÉSZET STATE
   // --------------------------------------------------------------------------
   const [dwType, setDwType] = useState<'wall1' | 'wall2' | 'ceiling'>('wall1');
+  const [drywallGeometryMode, setDrywallGeometryMode] = useState<DrywallGeometryMode>('area_estimate');
   const [dwArea, setDwArea] = useState<number | ''>(''); // m2
+  const [dwLength, setDwLength] = useState<number | ''>(''); // m
+  const [dwHeight, setDwHeight] = useState<number | ''>(''); // m
   const [dwBoardType, setDwBoardType] = useState<'rb' | 'rbi' | 'rf'>('rb');
 
   const drywallCalc = useMemo(() => {
-    const numArea = parseNumberValue(dwArea);
-    const isReady = numArea !== null;
-
     const boardNames = {
       rb: 'Normál RB Gipszkarton (12.5mm)',
       rbi: 'Impregnált RBI Vízálló (12.5mm)',
       rf: 'Tűzgátló RF Rózsaszín (12.5mm)',
     }[dwBoardType];
 
-    if (!isReady || numArea <= 0) {
-      return { isReady: false, boardCount: 0, boardNames, mainProfileFm: 0, perimeterProfileFm: 0, jointFillerKg: 0, screwsPcs: 0, tapeM: 0, insulationM2: 0 };
+    const empty = {
+      isReady: false,
+      computedArea: 0,
+      boardCount: 0,
+      boardNames,
+      mainProfileFm: 0,
+      perimeterProfileFm: 0,
+      jointFillerKg: 0,
+      screwsPcs: 0,
+      tapeM: 0,
+      insulationM2: 0,
+    };
+
+    let effectiveArea = 0;
+    let perimeterProfileFm = 0;
+
+    if (drywallGeometryMode === 'dimensions') {
+      const numLen = parseNumberValue(dwLength);
+      const numHeight = parseNumberValue(dwHeight);
+      if (numLen === null || numLen <= 0 || numHeight === null || numHeight <= 0) {
+        return empty;
+      }
+      effectiveArea = numLen * numHeight;
+      perimeterProfileFm = Math.ceil(2 * (numLen + numHeight) * 1.2);
+    } else {
+      const numArea = parseNumberValue(dwArea);
+      if (numArea === null || numArea <= 0) {
+        return empty;
+      }
+      effectiveArea = numArea;
+      perimeterProfileFm = Math.ceil(Math.sqrt(effectiveArea) * 4 * 1.2);
     }
 
     const boardSizeM2 = 2.4;
     const layers = dwType === 'wall2' ? 2 : 1;
-    const boardCount = Math.ceil((numArea * layers * 1.05) / boardSizeM2);
+    const boardCount = Math.ceil((effectiveArea * layers * 1.05) / boardSizeM2);
 
-    const mainProfileFm = Math.ceil(numArea * 2.8);
-    const perimeterProfileFm = Math.ceil(Math.sqrt(numArea) * 4 * 1.2);
+    const mainProfileFm = Math.ceil(effectiveArea * 2.8);
 
-    const jointFillerKg = Math.ceil(numArea * layers * 0.5);
-    const screwsPcs = Math.ceil(numArea * layers * 18);
-    const tapeM = Math.ceil(numArea * 1.5);
-    const insulationM2 = Math.ceil(numArea * 1.05);
+    const jointFillerKg = Math.ceil(effectiveArea * layers * 0.5);
+    const screwsPcs = Math.ceil(effectiveArea * layers * 18);
+    const tapeM = Math.ceil(effectiveArea * 1.5);
+    const insulationM2 = Math.ceil(effectiveArea * 1.05);
 
     return {
       isReady: true,
+      computedArea: Math.round(effectiveArea * 100) / 100,
       boardCount,
       boardNames,
       mainProfileFm,
@@ -1910,7 +1939,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       tapeM,
       insulationM2,
     };
-  }, [dwType, dwArea, dwBoardType]);
+  }, [dwType, drywallGeometryMode, dwArea, dwLength, dwHeight, dwBoardType]);
 
   // --------------------------------------------------------------------------
   // 6. TETŐFEDÉS & CSERÉP STATE
@@ -2081,6 +2110,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [roomWidth, setRoomWidth] = useState<string>('4.0');
   const [roomHeight, setRoomHeight] = useState<string>('2.7');
   const [openingArea, setOpeningArea] = useState<string>('4.5');
+  const [paintSurfaceMode, setPaintSurfaceMode] = useState<PaintSurfaceMode>('walls_and_ceiling');
   const [paintCoats, setPaintCoats] = useState<number>(2);
   const [paintCoverage, setPaintCoverage] = useState<string>('8.0');
   const [glettThickness, setGlettThickness] = useState<string>('1.5');
@@ -2103,7 +2133,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     ) return { isReady: false, wallArea: 0, totalArea: 0, paintLiters: 0, cans14L: 0, cans5L: 0, cans25L: 0, glettKg: 0, glettBags: 0 };
 
     const wallArea = Math.max(0, 2 * (l + w) * h - op);
-    const ceilingArea = l * w;
+    const ceilingArea = paintSurfaceMode === 'walls_only' ? 0 : l * w;
     const totalArea = wallArea + ceilingArea;
 
     const paintLitersGross = ((totalArea * paintCoats) / cov) * 1.10;
@@ -2127,7 +2157,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       glettKg: Math.round(glettKgGross),
       glettBags,
     };
-  }, [roomLength, roomWidth, roomHeight, openingArea, paintCoats, paintCoverage, glettThickness]);
+  }, [roomLength, roomWidth, roomHeight, openingArea, paintSurfaceMode, paintCoats, paintCoverage, glettThickness]);
 
   // 10. TÉRKŐ & SZEGÉLYKŐ STATE & MEMO
   const [pavingArea, setPavingArea] = useState<string>('45');
@@ -2516,7 +2546,10 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       },
       drywall: {
         typeLabel: drywallTypeLabel,
-        area: String(dwArea || 0),
+        area: drywallGeometryMode === 'dimensions' ? String(drywallCalc.computedArea || 0) : String(dwArea || 0),
+        geometryMode: drywallGeometryMode,
+        lengthM: drywallGeometryMode === 'dimensions' ? String(dwLength || 0) : undefined,
+        heightM: drywallGeometryMode === 'dimensions' ? String(dwHeight || 0) : undefined,
         ...drywallCalc,
       },
       roofing: {
@@ -2549,6 +2582,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         roomWidth,
         roomHeight,
         openingArea,
+        surfaceMode: paintSurfaceMode,
         coats: paintCoats,
         coverage: paintCoverage,
         glettThickness: glettThickness,
@@ -2589,11 +2623,11 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     wLength, wHeight, wDeduction, wWaste, masonryCalc,
     insulationCm, insArea, insDeduction, insulationCalc,
     tilingType, tArea, tTileSize, tThicknessMm, tWaste, tilingCalc,
-    dwType, dwArea, drywallCalc,
+    dwType, drywallGeometryMode, dwArea, dwLength, dwHeight, drywallCalc,
     roofFootprint, roofAngle, tileType, roofingCalc,
     rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection, rafterCalc,
     cablePhase, cablePower, cableLength, cableMaterial, cableCosPhi, cableCalc, cablePricingMode, customCablePricePerM,
-    roomLength, roomWidth, roomHeight, openingArea, paintCoats, paintCoverage, glettThickness, paintCalc,
+    roomLength, roomWidth, roomHeight, openingArea, paintSurfaceMode, paintCoats, paintCoverage, glettThickness, paintCalc,
     pavingArea, pavingPerimeter, pavingThickness, pavingPattern, beddingThickness, pavingCalc,
     earthType, earthLength, earthWidth, earthDepth, soilType, gravelBedThickness, earthCalc,
     ufArea, ufInsulation, ufSpacing, ufMaxCircuit, underfloorCalc,
@@ -2651,6 +2685,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'drywall') {
       text += `Gipszkarton Kalkulátor\n`;
       text += `- Karton típus: ${drywallCalc.boardNames}\n`;
+      text += `- Számítási mód: ${drywallGeometryMode === 'dimensions' ? `Pontos méretek (${dwLength} × ${dwHeight} m = ${drywallCalc.computedArea} m²)` : `Terület alapú becslés (${dwArea} m²)`}\n`;
       text += `- Táblaszám (120x200cm): ${drywallCalc.boardCount} db\n`;
       text += `- Főprofilok (CW/CD): ${drywallCalc.mainProfileFm} fm\n`;
       text += `- Keretprofilok (UW/UD): ${drywallCalc.perimeterProfileFm} fm\n`;
@@ -2699,7 +2734,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'paint') {
       text += `Festék & Glettanyag Kalkulátor\n`;
       text += `- Szoba méretek: ${roomLength}m x ${roomWidth}m x ${roomHeight}m\n`;
-      text += `- Számított Nettó Falfelület: ${paintCalc.wallArea} m² | Teljes felület (plafonnal): ${paintCalc.totalArea} m²\n`;
+      text += `- Felület típusa: ${paintSurfaceMode === 'walls_only' ? 'Csak oldalfalak' : 'Falak és mennyezet'}\n`;
+      text += `- Számított Nettó Falfelület: ${paintCalc.wallArea} m² | Teljes felület (${paintSurfaceMode === 'walls_only' ? 'csak oldalfalak' : 'plafonnal'}): ${paintCalc.totalArea} m²\n`;
       text += `- Festékigény (${paintCoats} rétegben): ${paintCalc.paintLiters} liter (${paintCalc.cans14L}x 14L + ${paintCalc.cans5L}x 5L + ${paintCalc.cans25L}x 2.5L vödör)\n`;
       text += `- Glettanyag igénylés (${glettThickness} mm vastagságban): ${paintCalc.glettKg} kg (${paintCalc.glettBags} zsák 25kg)\n`;
     } else if (activeTab === 'paving') {
@@ -3715,13 +3751,67 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
                     </div>
 
-                    <CalculatorInput
-                      label="Szerkezet Felülete (m²)"
-                      step="1"
-                      value={dwArea}
-                      onChange={setDwArea}
-                      placeholder="pl. 45"
-                    />
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-gray-700">Geometriai számítási mód</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDrywallGeometryMode('area_estimate')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            drywallGeometryMode === 'area_estimate'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Terület alapú becslés
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDrywallGeometryMode('dimensions')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            drywallGeometryMode === 'dimensions'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          {dwType === 'ceiling' ? 'Pontos mennyezetméretek' : 'Pontos falméretek'}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500">
+                        {drywallGeometryMode === 'area_estimate'
+                          ? 'A keretprofilt négyzetes közelítéssel (√A × 4 × 1,2) becsüli a megadott m² alapján.'
+                          : dwType === 'ceiling'
+                            ? 'A keretprofilt a megadott pontos téglalap kerületből [2 × (hossz + szélesség) × 1,2] számolja.'
+                            : 'A keretprofilt a megadott pontos téglalap kerületből [2 × (hossz + magasság) × 1,2] számolja.'}
+                      </p>
+                    </div>
+
+                    {drywallGeometryMode === 'area_estimate' ? (
+                      <CalculatorInput
+                        label="Szerkezet Felülete (m²)"
+                        step="1"
+                        value={dwArea}
+                        onChange={setDwArea}
+                        placeholder="pl. 45"
+                      />
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <CalculatorInput
+                          label="Hossz (m)"
+                          step="0.1"
+                          value={dwLength}
+                          onChange={setDwLength}
+                          placeholder="pl. 6.0"
+                        />
+                        <CalculatorInput
+                          label={dwType === 'ceiling' ? 'Szélesség (m)' : 'Magasság (m)'}
+                          step="0.1"
+                          value={dwHeight}
+                          onChange={setDwHeight}
+                          placeholder="pl. 2.7"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -3974,6 +4064,39 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           <p className="text-xs text-gray-500">Falfelület, festékliter és glettszükséglet</p>
                         </div>
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-gray-700">Festendő felület típusa</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPaintSurfaceMode('walls_and_ceiling')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            paintSurfaceMode === 'walls_and_ceiling'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Falak és mennyezet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPaintSurfaceMode('walls_only')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            paintSurfaceMode === 'walls_only'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Csak oldalfalak
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500">
+                        {paintSurfaceMode === 'walls_and_ceiling'
+                          ? 'A festendő és glettelendő felület tartalmazza az oldalfalakat (nyílásokkal csökkentve) és a mennyezetet is.'
+                          : 'Csak az oldalfalak (nyílásokkal csökkentve) kerülnek be a számításba; a mennyezet felülete kimarad.'}
+                      </p>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

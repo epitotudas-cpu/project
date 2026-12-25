@@ -352,4 +352,56 @@ describe('calculatorBreakdown', () => {
       expect(zeroBasePerMeter.costBreakdown.hasPricing).toBe(false);
     });
   });
+
+  describe('paint surface modes', () => {
+    it('labels walls_only mode in inputsSummary, materialItems, and explanation while preserving defaults when omitted', () => {
+      const wallsOnly = buildCalculatorReport(
+        createBaseInput('paint', {
+          paint: {
+            ...createBaseInput('paint').paint,
+            surfaceMode: 'walls_only',
+          },
+        })
+      );
+      expect(wallsOnly.inputsSummary).toContainEqual({ label: 'Felület típusa', value: 'Csak oldalfalak' });
+      expect(wallsOnly.materialItems[0].name).toContain('csak oldalfalak');
+      expect(wallsOnly.materialItems[0].subtotal).toBe(wallsOnly.procurementItems[0].subtotal);
+      expect(wallsOnly.explanation.steps[0]).toContain('csak oldalfalak');
+
+      const defaultMode = buildCalculatorReport(createBaseInput('paint'));
+      expect(defaultMode.inputsSummary).toContainEqual({ label: 'Felület típusa', value: 'Falak és mennyezet' });
+      expect(defaultMode.materialItems[0].name).not.toContain('csak oldalfalak');
+    });
+  });
+
+  describe('drywall geometry modes', () => {
+    it('reports dimensions mode with lengthM × heightM and area while preserving area_estimate when omitted', () => {
+      const dimensionsReport = buildCalculatorReport(
+        createBaseInput('drywall', {
+          drywall: {
+            ...createBaseInput('drywall').drywall,
+            geometryMode: 'dimensions',
+            lengthM: '6',
+            heightM: '2.7',
+            area: '16.2',
+          },
+        })
+      );
+      expect(dimensionsReport.inputsSummary).toContainEqual({
+        label: 'Számítási mód',
+        value: 'Pontos méretek (6 × 2.7 m)',
+      });
+      expect(dimensionsReport.inputsSummary).toContainEqual({
+        label: 'Felület',
+        value: '16.2 m²',
+      });
+      expect(dimensionsReport.explanation.steps[0]).toContain('Pontos méretek (6 × 2.7 m)');
+
+      const defaultReport = buildCalculatorReport(createBaseInput('drywall'));
+      expect(defaultReport.inputsSummary).toContainEqual({
+        label: 'Számítási mód',
+        value: 'Terület alapú becslés',
+      });
+    });
+  });
 });
