@@ -1299,6 +1299,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [concreteProcurementMode, setConcreteProcurementMode] = useState<ConcreteProcurementMode>('ready_mix');
   const [cementPricePerBag, setCementPricePerBag] = useState<string>('');
   const [soderPricePerTonne, setSoderPricePerTonne] = useState<string>('');
+  const [brickType, setBrickType] = useState<'pth30' | 'pth44' | 'ytong30' | 'b30' | 'zsaluko30'>('pth30');
+  const [tilingType, setTilingType] = useState<'tile' | 'screed' | 'plaster'>('tile');
+  const [tScreedBagPrice, setTScreedBagPrice] = useState<string>('');
 
   const activePriceFields = useMemo<Array<{ key: string; label: string; unit: string; placeholder: string }>>(() => {
     if (activeTab === 'concrete' && concreteProcurementMode === 'site_mix') {
@@ -1748,7 +1751,6 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   // --------------------------------------------------------------------------
   // 2. FALAZÓANYAG & HABARCS STATE
   // --------------------------------------------------------------------------
-  const [brickType, setBrickType] = useState<'pth30' | 'pth44' | 'ytong30' | 'b30' | 'zsaluko30'>('pth30');
   const [wLength, setWLength] = useState<number | ''>('');
   const [wHeight, setWHeight] = useState<number | ''>('');
   const [wDeduction, setWDeduction] = useState<number | ''>(''); // m2 windows/doors
@@ -1869,12 +1871,10 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   // --------------------------------------------------------------------------
   // 4. VAKOLAT, ESZTRICH & BURKOLAT STATE
   // --------------------------------------------------------------------------
-  const [tilingType, setTilingType] = useState<'tile' | 'screed' | 'plaster'>('tile');
   const [tArea, setTArea] = useState<number | ''>(''); // m2
   const [tTileSize, setTTileSize] = useState<'30x30' | '60x60' | '30x60'>('60x60');
   const [tThicknessMm, setTThicknessMm] = useState<number | ''>(''); // for screed/plaster mm
   const [tWaste, setTWaste] = useState<number | ''>('');
-  const [tScreedBagPrice, setTScreedBagPrice] = useState<string>('');
 
   const tilingCalc = useMemo(() => {
     const numArea = parseNumberValue(tArea);
