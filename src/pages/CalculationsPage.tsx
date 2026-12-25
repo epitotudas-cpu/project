@@ -10,7 +10,6 @@ import {
   AlertCircle,
   Copy,
   Printer,
-  Sparkles,
   Info,
   Check,
   Building,
@@ -3347,7 +3346,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
               {/* 7. Gyakorlati példa */}
               <div className="space-y-3 border-b border-gray-100 pb-6">
                 <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <Sparkles size={18} className="text-primary" /> Gyakorlati példa
+                  Gyakorlati példa
                 </h2>
                 <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-5 space-y-3">
                   <h3 className="font-bold text-amber-900 text-sm">{activeCalculationObj.gyakorlatiPelda.title}</h3>
@@ -5867,7 +5866,6 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
               <div className="lg:col-span-5 bg-primary text-white rounded-3xl p-6 md:p-8 shadow-xl space-y-6">
                 <div className="flex items-center justify-between border-b border-white/10 pb-4">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="text-accent" size={18} />
                     <h3 className="text-base font-bold text-white">Eredmények &amp; Anyagkiírás</h3>
                   </div>
                   <span className="text-[10px] font-mono bg-white/10 px-2 py-1 rounded text-gray-300">
