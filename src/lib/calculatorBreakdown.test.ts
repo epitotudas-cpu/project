@@ -250,4 +250,106 @@ describe('calculatorBreakdown', () => {
     expect(report.materialItems.every((r) => r.unitPrice === undefined && r.subtotal === undefined)).toBe(true);
     expect(report.procurementItems.every((r) => r.unitPrice === undefined && r.subtotal === undefined)).toBe(true);
   });
+
+  describe('cable pricing modes', () => {
+    const cableConfig = {
+      ...DEFAULT_CALCULATOR_CONFIG,
+      cableBasePricePerM: 450,
+      cableGaugePricePerMm2: 300,
+    };
+
+    it('uses one_time_gauge by default (and when pricingMode is omitted): 25m, 450 Ft/m, 2.5 mm2, 300 Ft/mm2 -> 12 000 Ft', () => {
+      const reportOmitted = buildCalculatorReport(
+        createBaseInput('cable', {
+          calcConfig: cableConfig,
+          costEstimate: { materialNet: 12000, laborNet: 0, subtotalNet: 12000, vatAmount: 3240, totalGross: 15240 },
+        })
+      );
+      expect(reportOmitted.costBreakdown.hasPricing).toBe(true);
+      expect(reportOmitted.materialItems[0].subtotal).toBe(12000);
+      expect(reportOmitted.procurementItems[0].subtotal).toBe(12000);
+      expect(reportOmitted.materialItems[0].note).toContain('Ft/mm²');
+
+      const reportExplicit = buildCalculatorReport(
+        createBaseInput('cable', {
+          calcConfig: cableConfig,
+          costEstimate: { materialNet: 12000, laborNet: 0, subtotalNet: 12000, vatAmount: 3240, totalGross: 15240 },
+          cable: {
+            ...createBaseInput('cable').cable,
+            pricingMode: 'one_time_gauge',
+          },
+        })
+      );
+      expect(reportExplicit.materialItems[0].subtotal).toBe(12000);
+    });
+
+    it('computes per_meter_gauge accurately: 25m, 450 Ft/m, 2.5 mm2, 300 Ft/m/mm2 -> 30 000 Ft', () => {
+      const report = buildCalculatorReport(
+        createBaseInput('cable', {
+          calcConfig: cableConfig,
+          costEstimate: { materialNet: 30000, laborNet: 0, subtotalNet: 30000, vatAmount: 8100, totalGross: 38100 },
+          cable: {
+            ...createBaseInput('cable').cable,
+            pricingMode: 'per_meter_gauge',
+          },
+        })
+      );
+      expect(report.costBreakdown.hasPricing).toBe(true);
+      expect(report.materialItems[0].unitPrice).toBe(1200);
+      expect(report.materialItems[0].subtotal).toBe(30000);
+      expect(report.procurementItems[0].subtotal).toBe(30000);
+      expect(report.materialItems[0].note).toContain('Ft/m/mm²');
+    });
+
+    it('computes custom_per_meter independently of base/gauge prices: 25m, 1350 Ft/m -> 33 750 Ft', () => {
+      const report = buildCalculatorReport(
+        createBaseInput('cable', {
+          calcConfig: { ...DEFAULT_CALCULATOR_CONFIG, cableBasePricePerM: 0, cableGaugePricePerMm2: 0 },
+          costEstimate: { materialNet: 33750, laborNet: 0, subtotalNet: 33750, vatAmount: 9113, totalGross: 42863 },
+          cable: {
+            ...createBaseInput('cable').cable,
+            pricingMode: 'custom_per_meter',
+            customPricePerM: 1350,
+          },
+        })
+      );
+      expect(report.costBreakdown.hasPricing).toBe(true);
+      expect(report.materialItems[0].unitPrice).toBe(1350);
+      expect(report.materialItems[0].subtotal).toBe(33750);
+      expect(report.procurementItems[0].subtotal).toBe(33750);
+      expect(report.materialItems[0].note).toContain('1350 Ft/m');
+    });
+
+    it('marks hasPricing false when active mode price is missing, zero, or negative', () => {
+      const zeroCustom = buildCalculatorReport(
+        createBaseInput('cable', {
+          cable: { ...createBaseInput('cable').cable, pricingMode: 'custom_per_meter', customPricePerM: 0 },
+        })
+      );
+      expect(zeroCustom.costBreakdown.hasPricing).toBe(false);
+      expect(zeroCustom.materialItems[0].subtotal).toBeUndefined();
+
+      const negCustom = buildCalculatorReport(
+        createBaseInput('cable', {
+          cable: { ...createBaseInput('cable').cable, pricingMode: 'custom_per_meter', customPricePerM: -500 },
+        })
+      );
+      expect(negCustom.costBreakdown.hasPricing).toBe(false);
+
+      const missingCustom = buildCalculatorReport(
+        createBaseInput('cable', {
+          cable: { ...createBaseInput('cable').cable, pricingMode: 'custom_per_meter', customPricePerM: null },
+        })
+      );
+      expect(missingCustom.costBreakdown.hasPricing).toBe(false);
+
+      const zeroBasePerMeter = buildCalculatorReport(
+        createBaseInput('cable', {
+          calcConfig: { ...DEFAULT_CALCULATOR_CONFIG, cableBasePricePerM: 0 },
+          cable: { ...createBaseInput('cable').cable, pricingMode: 'per_meter_gauge' },
+        })
+      );
+      expect(zeroBasePerMeter.costBreakdown.hasPricing).toBe(false);
+    });
+  });
 });

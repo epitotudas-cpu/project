@@ -24,6 +24,8 @@ import {
   type PlasterResult,
 } from './plasterCalculator';
 
+export type CablePricingMode = 'one_time_gauge' | 'per_meter_gauge' | 'custom_per_meter';
+
 export type CalculatorTabId =
   | 'concrete'
   | 'masonry'
@@ -208,6 +210,8 @@ export interface BuildCalculatorReportInput {
     recommendedGauge: number;
     deltaV: number;
     deltaPercent: number;
+    pricingMode?: CablePricingMode;
+    customPricePerM?: number | null;
   };
   paint: {
     roomLength: string;
@@ -650,7 +654,50 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
     case 'cable': {
       const cb = input.cable;
       const len = Number(cb.lengthM) || 0;
-      const cableSub = Math.round(len * calcConfig.cableBasePricePerM + cb.recommendedGauge * calcConfig.cableGaugePricePerMm2);
+      const pricingMode: CablePricingMode = cb.pricingMode ?? 'one_time_gauge';
+      const customPerM = cb.customPricePerM ?? null;
+
+      let cableSub = 0;
+      let unitPrice: number | undefined;
+      let pricingModeLabel = 'Egyszeri keresztmetszeti felár (Ft/mm²)';
+      let note = '';
+      let modeHasValidPrices = false;
+
+      if (pricingMode === 'custom_per_meter') {
+        pricingModeLabel = 'Egyedi folyóméterár (Ft/m)';
+        modeHasValidPrices = customPerM !== null && Number.isFinite(customPerM) && customPerM > 0;
+        if (modeHasValidPrices && customPerM !== null) {
+          cableSub = Math.round(len * customPerM);
+          unitPrice = Math.round(customPerM);
+          note = `Egyedi folyóméterár: ${customPerM} Ft/m`;
+        } else {
+          note = 'Egyedi folyóméterár (Ft/m) nincs megadva';
+        }
+      } else if (pricingMode === 'per_meter_gauge') {
+        pricingModeLabel = 'Méterenkénti keresztmetszeti felár (Ft/m/mm²)';
+        modeHasValidPrices =
+          Number.isFinite(calcConfig.cableBasePricePerM) &&
+          calcConfig.cableBasePricePerM > 0 &&
+          Number.isFinite(calcConfig.cableGaugePricePerMm2) &&
+          calcConfig.cableGaugePricePerMm2 > 0;
+        const effectivePerM = calcConfig.cableBasePricePerM + cb.recommendedGauge * calcConfig.cableGaugePricePerMm2;
+        cableSub = modeHasValidPrices ? Math.round(len * effectivePerM) : 0;
+        unitPrice = modeHasValidPrices ? Math.round(effectivePerM) : undefined;
+        note = `Méterenkénti felár: ${calcConfig.cableBasePricePerM} Ft/m + ${cb.recommendedGauge} mm² × ${calcConfig.cableGaugePricePerMm2} Ft/m/mm²`;
+      } else {
+        modeHasValidPrices =
+          Number.isFinite(calcConfig.cableBasePricePerM) &&
+          calcConfig.cableBasePricePerM > 0 &&
+          Number.isFinite(calcConfig.cableGaugePricePerMm2) &&
+          calcConfig.cableGaugePricePerMm2 > 0;
+        cableSub = modeHasValidPrices
+          ? Math.round(len * calcConfig.cableBasePricePerM + cb.recommendedGauge * calcConfig.cableGaugePricePerMm2)
+          : 0;
+        note = `Egyszeri felár: ${calcConfig.cableBasePricePerM} Ft/m + ${cb.recommendedGauge} mm² × ${calcConfig.cableGaugePricePerMm2} Ft/mm²`;
+      }
+
+      const effectiveHasPricing = hasPricing && modeHasValidPrices;
+
       return {
         title: 'Kábelméretezés & Feszültségesés',
         inputsSummary: [
@@ -658,14 +705,16 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           { label: 'Vezető anyaga', value: cb.material === 'cu' ? 'Réz (Cu)' : 'Alumínium (Al)' },
           { label: 'Teljesítmény / Hossz', value: `${cb.powerKw} kW / ${cb.lengthM} m` },
           { label: 'cos φ', value: cb.cosPhi },
+          { label: 'Árazási mód', value: pricingModeLabel },
         ],
         materialItems: [
           {
             name: `${cb.material === 'cu' ? 'Réz (Cu)' : 'Alumínium (Al)'} kábel (${cb.recommendedGauge} mm²)`,
             quantity: String(len),
             unit: 'm',
-            subtotal: cableSub,
-            note: `Alapár ${calcConfig.cableBasePricePerM} Ft/m + ${cb.recommendedGauge} mm² × ${calcConfig.cableGaugePricePerMm2} Ft`,
+            ...(effectiveHasPricing && unitPrice !== undefined ? { unitPrice } : {}),
+            ...(effectiveHasPricing ? { subtotal: cableSub } : {}),
+            note,
           },
         ],
         procurementItems: [
@@ -674,10 +723,14 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
             neededText: `${len} m`,
             packSizeText: 'folyóméter',
             orderCountText: `${len} m`,
-            subtotal: cableSub,
+            ...(effectiveHasPricing && unitPrice !== undefined ? { unitPrice } : {}),
+            ...(effectiveHasPricing ? { subtotal: cableSub } : {}),
           },
         ],
-        costBreakdown,
+        costBreakdown: {
+          ...costBreakdown,
+          hasPricing: effectiveHasPricing,
+        },
         explanation: {
           formula: cb.phase === '1phase' ? 'ΔU = (2 × L × I) / (σ × A)' : 'ΔU = (√3 × L × I × cos φ) / (σ × A)',
           steps: [

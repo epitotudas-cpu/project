@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, type CablePricingMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -1289,18 +1289,42 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     };
   }, [userPrices]);
 
-  const activePriceFields = useMemo(() => {
+  const [cablePricingMode, setCablePricingMode] = useState<CablePricingMode>('one_time_gauge');
+
+  const customCablePricePerM = useMemo(() => {
+    const parsed = parseNumberValue(userPrices.customCablePricePerM ?? '');
+    return parsed !== null && parsed > 0 ? parsed : null;
+  }, [userPrices.customCablePricePerM]);
+
+  const activePriceFields = useMemo<Array<{ key: string; label: string; unit: string; placeholder: string }>>(() => {
     if (activeTab === 'masonry' && brickType === 'zsaluko30') {
       return [
-        { key: 'masonryBrickPricePerPiece' as keyof CalculatorConfig, label: 'Tégla / falazóelem ár', unit: 'Ft/db', placeholder: 'pl. 950' },
-        { key: 'concretePricePerM3' as keyof CalculatorConfig, label: 'Beton egységár', unit: 'Ft/m³', placeholder: 'pl. 32000' },
+        { key: 'masonryBrickPricePerPiece', label: 'Tégla / falazóelem ár', unit: 'Ft/db', placeholder: 'pl. 950' },
+        { key: 'concretePricePerM3', label: 'Beton egységár', unit: 'Ft/m³', placeholder: 'pl. 32000' },
+      ];
+    }
+    if (activeTab === 'cable') {
+      if (cablePricingMode === 'custom_per_meter') {
+        return [
+          { key: 'customCablePricePerM', label: 'Egyedi kábelár', unit: 'Ft/m', placeholder: 'pl. 1350' },
+        ];
+      }
+      if (cablePricingMode === 'per_meter_gauge') {
+        return [
+          { key: 'cableBasePricePerM', label: 'Kábel alapár', unit: 'Ft/m', placeholder: 'pl. 450' },
+          { key: 'cableGaugePricePerMm2', label: 'Keresztmetszet felár', unit: 'Ft/m/mm²', placeholder: 'pl. 300' },
+        ];
+      }
+      return [
+        { key: 'cableBasePricePerM', label: 'Kábel alapár', unit: 'Ft/m', placeholder: 'pl. 450' },
+        { key: 'cableGaugePricePerMm2', label: 'Keresztmetszet felár', unit: 'Ft/mm²', placeholder: 'pl. 300' },
       ];
     }
     if (activeTab === 'tiling' && tilingType !== 'tile') {
       return [];
     }
     return TAB_PRICE_FIELDS[activeTab] || [];
-  }, [activeTab, brickType, tilingType]);
+  }, [activeTab, brickType, tilingType, cablePricingMode]);
 
   const missingPriceLabels = useMemo(() => {
     if (activeTab === 'tiling' && tilingType !== 'tile') {
@@ -2386,9 +2410,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'rafter' && rafterCalc.isReady) {
       materialNet = rafterCalc.totalLumberVolumeM3 * calcConfig.rafterLumberPricePerM3;
     } else if (activeTab === 'cable' && cableCalc.isReady) {
-      materialNet =
-        safeNum(cableLength) * calcConfig.cableBasePricePerM +
-        cableCalc.recommendedGauge * calcConfig.cableGaugePricePerMm2;
+      const len = parseNumberValue(cableLength) ?? 0;
+      if (cablePricingMode === 'custom_per_meter') {
+        materialNet = customCablePricePerM !== null ? len * customCablePricePerM : 0;
+      } else if (cablePricingMode === 'per_meter_gauge') {
+        materialNet =
+          len * (calcConfig.cableBasePricePerM + cableCalc.recommendedGauge * calcConfig.cableGaugePricePerMm2);
+      } else {
+        materialNet =
+          len * calcConfig.cableBasePricePerM +
+          cableCalc.recommendedGauge * calcConfig.cableGaugePricePerMm2;
+      }
     } else if (activeTab === 'paint' && paintCalc.isReady) {
       materialNet =
         paintCalc.paintLiters * calcConfig.paintPricePerLiter +
@@ -2422,7 +2454,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       vatAmount: Math.round(vatAmount),
       totalGross: Math.round(totalGross),
     };
-  }, [activeTab, concreteCalc, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, calcConfig]);
+  }, [activeTab, concreteCalc, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, cablePricingMode, customCablePricePerM, calcConfig]);
 
   const activeReport = useMemo(() => {
     if (!isCurrentCalcReady) return null;
@@ -2509,6 +2541,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         material: cableMaterial,
         cosPhi: cableCosPhi,
         ...cableCalc,
+        pricingMode: cablePricingMode,
+        customPricePerM: customCablePricePerM,
       },
       paint: {
         roomLength,
@@ -2558,7 +2592,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     dwType, dwArea, drywallCalc,
     roofFootprint, roofAngle, tileType, roofingCalc,
     rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection, rafterCalc,
-    cablePhase, cablePower, cableLength, cableMaterial, cableCosPhi, cableCalc,
+    cablePhase, cablePower, cableLength, cableMaterial, cableCosPhi, cableCalc, cablePricingMode, customCablePricePerM,
     roomLength, roomWidth, roomHeight, openingArea, paintCoats, paintCoverage, glettThickness, paintCalc,
     pavingArea, pavingPerimeter, pavingThickness, pavingPattern, beddingThickness, pavingCalc,
     earthType, earthLength, earthWidth, earthDepth, soilType, gravelBedThickness, earthCalc,
@@ -2652,6 +2686,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Kiszámított Áramfelvétel: ${cableCalc.currentA} Amper\n`;
       text += `- Ajánlott Vezeték Keresztmetszet: ${cableCalc.recommendedGauge} mm² (${cableMaterial === 'cu' ? 'Réz Cu' : 'Alumínium Al'})\n`;
       text += `- Feszültségesés: ${cableCalc.deltaV} V (${cableCalc.deltaPercent}% - ${cableCalc.isOk ? 'MEGFELELT ≤ 2.5%' : 'FIGYELEM: Nagy feszültségesés!'})\n`;
+      const cableModeText =
+        cablePricingMode === 'per_meter_gauge'
+          ? 'Méterenkénti keresztmetszeti felár (Ft/m/mm²)'
+          : cablePricingMode === 'custom_per_meter'
+            ? 'Egyedi folyóméterár (Ft/m)'
+            : 'Egyszeri keresztmetszeti felár (Ft/mm²)';
+      text += `- Árazási mód: ${cableModeText}\n`;
+      if (hasRequiredPrices) {
+        text += `- Nettó anyagköltség: ${costEstimate.materialNet.toLocaleString('hu-HU')} Ft | Bruttó összesen (${calcConfig.vatRatePercent}% ÁFA): ${costEstimate.totalGross.toLocaleString('hu-HU')} Ft\n`;
+      }
     } else if (activeTab === 'paint') {
       text += `Festék & Glettanyag Kalkulátor\n`;
       text += `- Szoba méretek: ${roomLength}m x ${roomWidth}m x ${roomHeight}m\n`;
@@ -5120,6 +5164,54 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       Árak törlése
                     </button>
                   </div>
+
+                  {activeTab === 'cable' && (
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-gray-700">Kábel árazási mód</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCablePricingMode('one_time_gauge')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            cablePricingMode === 'one_time_gauge'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                          }`}
+                        >
+                          Egyszeri keresztmetszeti felár
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCablePricingMode('per_meter_gauge')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            cablePricingMode === 'per_meter_gauge'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                          }`}
+                        >
+                          Méterenkénti keresztmetszeti felár
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCablePricingMode('custom_per_meter')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            cablePricingMode === 'custom_per_meter'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                          }`}
+                        >
+                          Egyedi folyóméterár
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-gray-500">
+                        {cablePricingMode === 'one_time_gauge'
+                          ? 'Képlet: hossz (m) × alapár (Ft/m) + keresztmetszet (mm²) × egyszeri felár (Ft/mm²).'
+                          : cablePricingMode === 'per_meter_gauge'
+                            ? 'Képlet: hossz (m) × [alapár (Ft/m) + keresztmetszet (mm²) × felár (Ft/m/mm²)].'
+                            : 'Képlet: hossz (m) × közvetlen egyedi kábelár (Ft/m).'}
+                      </p>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {activePriceFields.map((pf) => (
