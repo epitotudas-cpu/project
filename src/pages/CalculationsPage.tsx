@@ -166,113 +166,107 @@ type CalculatorIconType =
 function CalculatorCategoryIcon({ type }: { type: CalculatorIconType }) {
   const common = {
     viewBox: '0 0 24 24',
-    width: 18,
-    height: 18,
+    width: 22,
+    height: 22,
     fill: 'none',
     stroke: 'currentColor',
-    strokeWidth: 1.4,
+    strokeWidth: 1.75,
     strokeLinecap: 'round' as const,
     strokeLinejoin: 'round' as const,
     'aria-hidden': true as const,
     focusable: false as const,
   };
-  const accent = { stroke: '#13BFC3', strokeWidth: 1.65 };
+  const accent = { stroke: '#13BFC3', strokeWidth: 2 };
 
   switch (type) {
     case 'concrete':
       return <svg {...common}>
-        <path d="M5 8.5 12 5l7 3.5v7L12 19l-7-3.5z" />
-        <path d="m5 8.5 7 3.5 7-3.5M12 12v7" />
-        <path d="M8 5.2 15 8.7" {...accent} />
-        <path d="M3 21h18M7 19.5v1.5m10-1.5v1.5" />
+        <path d="m6 7 9-3 5 3-9 4z" />
+        <path d="m6 7 1 9 9 4 4-10-5-3" />
+        <path d="m7 16 9-4m-5 8 1-8" />
+        <path d="M4 5 3 3m17 4 2-1M5 19l-2 2m17-1 1 2" {...accent} />
       </svg>;
     case 'masonry':
       return <svg {...common}>
-        <path d="M3 4h8v4H3zM13 4h8v4h-8zM3 10h5v4H3zM10 10h11v4H10zM3 16h8v4H3zM13 16h8v4h-8z" />
-        <path d="M7 4v4m10-4v4M5.5 10v4m10-4v4M7 16v4" {...accent} />
-        <path d="m16 15 4-5" />
+        <path d="M2.5 5h9v5h-9zM12.5 5h9v5h-9zM2.5 11h5v5h-5zM8.5 11h13v5h-13zM2.5 17h9v5h-9zM12.5 17h9v5h-9z" />
+        <path d="M7 5v5m10-5v5M5 11v5m10-5v5M7 17v5" {...accent} />
       </svg>;
     case 'insulation':
       return <svg {...common}>
-        <path d="M4 4h5v16H4zM10 4h5v16h-5zM16 4h4v16h-4z" />
-        <path d="M9 4v16m6-16v16" {...accent} />
-        <path d="m5 8 3-3m-3 8 3-3m-3 8 3-3m8-7 3-3m-3 8 3-3m-3 8 3-3" />
-        <path d="M3 21h18" />
+        <path d="M3 4h5v16H3zM10 4h5v16h-5zM17 4h4v16h-4z" />
+        <path d="M8 4v16m7-16v16" {...accent} />
+        <path d="m4 8 3-3m-3 8 3-3m-3 8 3-3m7-7 3-3m-3 8 3-3m-3 8 3-3" />
       </svg>;
     case 'tiling':
       return <svg {...common}>
-        <path d="M3 5h8v7H3zM13 5h8v7h-8zM3 14h8v6H3zM13 14h8v6h-8z" />
-        <path d="M7 5v7m10-7v7M7 14v6m10-6v6" {...accent} />
-        <path d="m15 3 6 2-2 2-6-2z" />
+        <path d="M3 12h10v9H3zM5 14h6m-6 3h6" />
+        <path d="m13 5 7-2 2 3-7 2zM13 5l-3 5 2 1 4-3" {...accent} />
+        <path d="m16 8-3 4" />
       </svg>;
     case 'drywall':
       return <svg {...common}>
-        <path d="M3.5 3.5h9v17h-9z" />
-        <path d="M12.5 5h3v14h-3M15.5 7h5v10h-5" />
-        <path d="M5.5 7h5m-5 4h5m-5 4h5" {...accent} />
-        <path d="M3 21h18" />
+        <path d="M3 3h10v18H3zM13 5h4v14h-4M17 7h4v10h-4" />
+        <path d="M5 7h6m-6 4h6m-6 4h6" {...accent} />
+        <path d="M13 5v14m4-12v10" />
       </svg>;
     case 'roofing':
       return <svg {...common}>
-        <path d="m2.5 11 9.5-7 9.5 7M4.5 10v10h15V10M8 20v-5h8v5" />
-        <path d="m5.5 9 2.5-2 2.5 2 2.5-2 2.5 2" {...accent} />
-        <path d="M7 11h3m4 0h3m-10 2h3m4 0h3" />
+        <path d="m2 11 10-8 10 8M4 10v11h16V10" />
+        <path d="m5 10 3-2 3 2 3-2 3 2 2-1M6 13h4m4 0h4m-12 3h4m4 0h4" {...accent} />
+        <path d="M9 21v-5h6v5" />
       </svg>;
     case 'rafter':
       return <svg {...common}>
-        <path d="M3 19 12 4l9 15M5 19h14M7 15h10M12 4v15" />
-        <path d="m8 16 4-7 4 7" {...accent} />
+        <path d="m2 19 10-15 10 15M4 19h16M7 14h10M12 4v15" />
+        <path d="m6 19 6-9 6 9" {...accent} />
         <path d="M4 21h16M8 19v2m8-2v2" />
       </svg>;
     case 'cable':
       return <svg {...common}>
-        <path d="M3 7c0-2 1.5-3 3-3s3 1 3 3v7a3 3 0 0 0 6 0V9a3 3 0 0 1 6 0v2" />
-        <path d="M18 11v4m-3 0h6m-4-4h2" />
-        <circle cx="6" cy="7" r="1.2" {...accent} />
-        <path d="M12 17v3m-2 0h4" {...accent} />
+        <path d="M3 5c0-1.1.9-2 2-2h3v7a4 4 0 0 0 8 0V7h5v3a6.5 6.5 0 0 1-13 0V5" />
+        <path d="M16 7h5v3h-5z" />
+        <path d="M18.5 10v5m-2.5 0h5" {...accent} />
+        <circle cx="18.5" cy="17.5" r="1.5" />
       </svg>;
     case 'paint':
       return <svg {...common}>
-        <path d="M4 4h13v5H4zM17 5h3v3h-3M10.5 9v4a3 3 0 0 0 3 3H15v4" />
-        <path d="M6 4V2m9 2V2" {...accent} />
-        <path d="M12 20h6" />
+        <path d="M3 4h14v6H3zM17 5h4v4h-4M10 10v4a3 3 0 0 0 3 3h2v4" />
+        <path d="M5 4V2m10 2V2" {...accent} />
+        <path d="M12 21h6" />
       </svg>;
     case 'paving':
       return <svg {...common}>
-        <path d="M3 5h8v5H3zM13 5h8v5h-8zM3 12h5v7H3zM10 12h11v7H10z" />
-        <path d="M7 5v5m10-5v5M5.5 12v7m10-7v7" {...accent} />
-        <path d="M3 21h18" />
+        <path d="M3 4h8v6H3zM13 4h8v6h-8zM3 12h5v8H3zM10 12h11v8H10z" />
+        <path d="M7 4v6m10-6v6M5.5 12v8m10-8v8" {...accent} />
       </svg>;
     case 'earthwork':
       return <svg {...common}>
-        <path d="M2 19h20M4 18v-3h6l2-4h4l2 4h2v3" />
-        <path d="m8 15 1-5 4-2 3 2 1 4M10 10 8 7 5 6" />
-        <path d="m5 6-2-1-1 2 3 2 3-1" />
-        <circle cx="7" cy="19" r="1.5" /><circle cx="17" cy="19" r="1.5" />
-        <path d="M13 8 15 5l3 1" {...accent} />
+        <path d="M2 19h20M4 18v-3h7l2-4h4l2 4h2v3" />
+        <path d="m9 15 1-5 4-2 3 2 1 4M10 10 7 7 5 6" />
+        <path d="m5 6-3-1-1 2 4 3 3-1M14 8l2-4 3 1" {...accent} />
+        <circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" />
       </svg>;
     case 'underfloor':
       return <svg {...common}>
-        <path d="M3 5h18M3 19h18" />
+        <path d="M3 5h18M3 20h18" />
         <path d="M5 5v2a2 2 0 0 0 2 2h10a2 2 0 0 1 0 4H7a2 2 0 0 0 0 4h10" />
-        <path d="M7 3v2m10-2v2m-5 7v2m-5 3v2m10-2v2" {...accent} />
+        <path d="M7 3v2m10-2v2m-5 8v2m-5 2v2m10-2v2" {...accent} />
       </svg>;
     case 'formwork':
       return <svg {...common}>
-        <path d="M4 3h12v18H4zM16 5h3v14h-3M7 3v18" />
-        <path d="M2 6h2m-2 6h2m-2 6h2m17-12h1m-1 6h1m-1 6h1" />
+        <path d="M4 2h12v20H4zM16 5h4v14h-4" />
+        <path d="M7 2v20M2 6h2m-2 6h2m-2 6h2m18-12h-2m2 6h-2m2 6h-2" />
         <path d="m7 7 9 3v4l-9 3" {...accent} />
       </svg>;
     case 'rebar':
       return <svg {...common}>
-        <path d="M4 3v18M9 3v18M15 3v18M20 3v18M3 7h18M3 12h18M3 17h18" />
-        <path d="M4 7 9 12l6-5 5 5M4 17l5-5 6 5 5-5" {...accent} />
+        <path d="M4 2v20M9 2v20M15 2v20M20 2v20M2 6h20M2 12h20M2 18h20" />
+        <path d="m4 6 5 6 6-6 5 6M4 18l5-6 6 6 5-6" {...accent} />
       </svg>;
     case 'plaster':
       return <svg {...common}>
-        <path d="m4 17 10-10 4 4L8 21H4z" />
-        <path d="m14 7 2-2 4 4-2 2" />
-        <path d="M7 18 4 21" {...accent} />
+        <path d="m3 16 11-11 5 5L8 21H3zM14 5l2-2 5 5-2 2" />
+        <path d="m7 18-3 3" {...accent} />
         <path d="M3 4h7M3 7h4" />
       </svg>;
   }
