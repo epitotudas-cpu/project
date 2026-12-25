@@ -1606,7 +1606,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numWaste = parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent;
 
     const isReady = numL !== null && numW !== null && numH !== null;
-    if (!isReady || numL <= 0 || numW <= 0 || numH <= 0) {
+    const isMultiElement = concreteShape === 'beam' || concreteShape === 'column';
+    if (!isReady || numL <= 0 || numW <= 0 || numH <= 0 || (isMultiElement && numCnt < 1) || numWaste < 0) {
       return { isReady: false, netVol: 0, grossVol: 0, formArea: 0, cementBags25kg: 0, totalCementKg: 0, soderTons: 0, soderM3: 0, waterLiters: 0, rebarKg: 0 };
     }
 
@@ -1679,7 +1680,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       zsaluko30: { name: 'Zsalukő 30 cm (50x30x23 cm)', pcsM2: 8.7, palletPcs: 40, mortarL: 0, isZsaluko: true, mortarName: 'Kiöntőbeton' },
     }[brickType];
 
-    if (!isReady || numL <= 0 || numH <= 0) {
+    if (!isReady || numL <= 0 || numH <= 0 || numDed < 0 || numWaste < 0) {
       return { isReady: false, netArea: 0, grossPcs: 0, pallets: 0, mortarBags: 0, zsalukoConcreteM3: 0, brickName: specs.name, isZsaluko: specs.isZsaluko, mortarName: specs.mortarName };
     }
 
@@ -1744,7 +1745,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     }[insulationMat];
 
     const isReady = numCm !== null && numArea !== null;
-    if (!isReady) {
+    if (!isReady || numCm <= 0 || numArea <= 0 || numDed < 0) {
       return { isReady: false, baseName: baseWallSpecs.name, matName: matSpecs.name, netArea: 0, uValue: 0, passesKNE: false, adhesiveBags: 0, meshM2: 0, boardPcs: 0, dowelPcs: 0, primerLiters: 0 };
     }
 
@@ -1791,7 +1792,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numThick = parseNumberValue(tThicknessMm) ?? 0;
 
     const isReady = numArea !== null && (tilingType === 'tile' || numThick > 0);
-    if (!isReady || numArea <= 0) {
+    if (!isReady || numArea <= 0 || numWaste < 0) {
       return { isReady: false, tilesM2: 0, adhesiveBags: 0, groutKg: 0, screedBags: 0, primerLiters: 0, waterproofingKg: 0 };
     }
 
@@ -1884,7 +1885,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numAngle = parseNumberValue(roofAngle);
 
     const isReady = numFootprint !== null && numAngle !== null;
-    if (!isReady || numFootprint <= 0) {
+    if (!isReady || numFootprint <= 0 || numAngle < 0 || numAngle >= 90) {
       return { isReady: false, actualRoofArea: 0, totalTiles: 0, battenFm: 0, counterBattenFm: 0, membraneM2: 0, ridgeTiles: 0 };
     }
 
@@ -1929,7 +1930,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     const numRoofLength = parseNumberValue(rRoofLength);
 
     const isReady = numSpan !== null && numAngle !== null;
-    if (!isReady || numSpan <= 0 || numAngle <= 0) {
+    if (
+      !isReady ||
+      numSpan <= 0 ||
+      numAngle < 0 ||
+      numAngle >= 90 ||
+      numOverhang < 0 ||
+      numSpacing <= 0 ||
+      (numRoofLength !== null && numRoofLength < 0)
+    ) {
       return { isReady: false, totalHoriz: 0, cosAlpha: 0, rafterLength: 0, stdStockLength: 0, raftersPerSide: 0, totalRaftersBothSides: 0, totalLumberMeters: 0, totalLumberVolumeM3: 0 };
     }
 
@@ -1984,10 +1993,14 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [cableCosPhi, setCableCosPhi] = useState<string>('0.95');
 
   const cableCalc = useMemo(() => {
-    const pKw = safeNum(cablePower);
-    const lenM = safeNum(cableLength);
-    const cosP = safeNum(cableCosPhi) || 0.95;
-    if (pKw <= 0 || lenM <= 0) return { isReady: false, currentA: 0, recommendedGauge: 1.5, deltaV: 0, deltaPercent: 0, isOk: false, gaugeList: [] };
+    const pKw = parseNumberValue(cablePower);
+    const lenM = parseNumberValue(cableLength);
+    const cosP = cableCosPhi.trim() === '' ? 0.95 : parseNumberValue(cableCosPhi);
+    if (
+      pKw === null || pKw <= 0 ||
+      lenM === null || lenM <= 0 ||
+      cosP === null || cosP <= 0 || cosP > 1
+    ) return { isReady: false, currentA: 0, recommendedGauge: 1.5, deltaV: 0, deltaPercent: 0, isOk: false, gaugeList: [] };
 
     const powerW = pKw * 1000;
     const sigma = cableMaterial === 'cu' ? 56 : 35;
@@ -2034,14 +2047,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [glettThickness, setGlettThickness] = useState<string>('1.5');
 
   const paintCalc = useMemo(() => {
-    const l = safeNum(roomLength);
-    const w = safeNum(roomWidth);
-    const h = safeNum(roomHeight);
-    const op = safeNum(openingArea);
-    const cov = safeNum(paintCoverage) || 8;
-    const gTh = safeNum(glettThickness) || 1.5;
+    const l = parseNumberValue(roomLength);
+    const w = parseNumberValue(roomWidth);
+    const h = parseNumberValue(roomHeight);
+    const op = openingArea.trim() === '' ? 0 : parseNumberValue(openingArea);
+    const cov = paintCoverage.trim() === '' ? 8 : parseNumberValue(paintCoverage);
+    const gTh = glettThickness.trim() === '' ? 1.5 : parseNumberValue(glettThickness);
 
-    if (l <= 0 || w <= 0 || h <= 0) return { isReady: false, wallArea: 0, totalArea: 0, paintLiters: 0, cans14L: 0, cans5L: 0, cans25L: 0, glettKg: 0, glettBags: 0 };
+    if (
+      l === null || l <= 0 ||
+      w === null || w <= 0 ||
+      h === null || h <= 0 ||
+      op === null || op < 0 ||
+      cov === null || cov <= 0 ||
+      gTh === null || gTh < 0
+    ) return { isReady: false, wallArea: 0, totalArea: 0, paintLiters: 0, cans14L: 0, cans5L: 0, cans25L: 0, glettKg: 0, glettBags: 0 };
 
     const wallArea = Math.max(0, 2 * (l + w) * h - op);
     const ceilingArea = l * w;
@@ -2078,11 +2098,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [beddingThickness, setBeddingThickness] = useState<string>('4');
 
   const pavingCalc = useMemo(() => {
-    const area = safeNum(pavingArea);
-    const peri = safeNum(pavingPerimeter);
-    const bedTh = safeNum(beddingThickness) || 4;
+    const area = parseNumberValue(pavingArea);
+    const peri = pavingPerimeter.trim() === '' ? 0 : parseNumberValue(pavingPerimeter);
+    const bedTh = beddingThickness.trim() === '' ? 4 : parseNumberValue(beddingThickness);
 
-    if (area <= 0) return { isReady: false, grossArea: 0, pallets: 0, borderStones: 0, borderConcreteM3: 0, beddingM3: 0, jointSandKg: 0 };
+    if (
+      area === null || area <= 0 ||
+      peri === null || peri < 0 ||
+      bedTh === null || bedTh < 0
+    ) return { isReady: false, grossArea: 0, pallets: 0, borderStones: 0, borderConcreteM3: 0, beddingM3: 0, jointSandKg: 0 };
 
     const wastePct = pavingPattern === 'diagonal'
       ? calcConfig.pavingDiagonalWastePercent
@@ -2114,12 +2138,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [gravelBedThickness, setGravelBedThickness] = useState<string>('20');
 
   const earthCalc = useMemo(() => {
-    const eL = safeNum(earthLength);
-    const eW = safeNum(earthWidth);
-    const eD = safeNum(earthDepth);
-    const gTh = safeNum(gravelBedThickness) || 20;
+    const eL = parseNumberValue(earthLength);
+    const eW = parseNumberValue(earthWidth);
+    const eD = parseNumberValue(earthDepth);
+    const gTh = gravelBedThickness.trim() === '' ? 20 : parseNumberValue(gravelBedThickness);
 
-    if (eL <= 0 || eW <= 0 || eD <= 0) return { isReady: false, bankM3: 0, looseM3: 0, truckLoads: 0, gravelM3: 0, gravelTonnes: 0 };
+    if (
+      eL === null || eL <= 0 ||
+      eW === null || eW <= 0 ||
+      eD === null || eD <= 0 ||
+      gTh === null || gTh < 0
+    ) return { isReady: false, bankM3: 0, looseM3: 0, truckLoads: 0, gravelM3: 0, gravelTonnes: 0 };
 
     const bankM3 = eL * eW * eD;
     const swell = soilType === 'clay' ? 1.30 : soilType === 'sand' ? 1.15 : 1.20;
@@ -2147,10 +2176,13 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [ufMaxCircuit, setUfMaxCircuit] = useState<string>('90');
 
   const underfloorCalc = useMemo(() => {
-    const area = safeNum(ufArea);
-    const maxCirc = safeNum(ufMaxCircuit) || 90;
+    const area = parseNumberValue(ufArea);
+    const maxCirc = ufMaxCircuit.trim() === '' ? 90 : parseNumberValue(ufMaxCircuit);
 
-    if (area <= 0) return { isReady: false, heatLossKw: 0, totalPipeM: 0, circuits: 0, avgCircuitM: 0, screedM3: 0 };
+    if (
+      area === null || area <= 0 ||
+      maxCirc === null || maxCirc <= 0
+    ) return { isReady: false, heatLossKw: 0, totalPipeM: 0, circuits: 0, avgCircuitM: 0, screedM3: 0 };
 
     const wPerM2 = ufInsulation === 'passive' ? 35 : ufInsulation === 'modern' ? 55 : ufInsulation === 'average' ? 85 : 120;
     const heatLossKw = Math.round(((area * wPerM2) / 1000) * 10) / 10;
