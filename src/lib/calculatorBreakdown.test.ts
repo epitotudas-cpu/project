@@ -8,13 +8,16 @@ import {
 import {
   buildCalculatorReport,
   buildFormworkReport,
+  buildPlasterReport,
   calculateConcreteSiteMixCosts,
   calculateFormworkAdvancedCosts,
   calculatePaving,
+  calculateTilingScreedCost,
   calculateUnderfloor,
   type BuildCalculatorReportInput,
   type FormworkAdvancedCostInput,
 } from './calculatorBreakdown';
+import { calculatePlaster, calculatePlasterCosts, type PlasterInput } from './plasterCalculator';
 
 function createBaseInput(
   activeTab: BuildCalculatorReportInput['activeTab'],
@@ -1148,6 +1151,167 @@ describe('calculatorBreakdown', () => {
       expect(report.costBreakdown.totalGross).toBe(completeCompare.active.totalGross);
       expect(report.explanation.steps.some((s) => s.includes('Összehasonlítás (bruttó):'))).toBe(true);
       expect(report.explanation.steps.some((s) => s.includes('120'))).toBe(true);
+    });
+  });
+
+  describe('tilingCalc screed pricing, tile partial-pricing notice, and plaster guidance (WP-K3.6)', () => {
+    it('1 & 8. screed mode with valid 25 kg bag price computes exact cost and reflects it in report', () => {
+      // 35 m2, 50 mm, 10% waste -> 35 * 5 * 19 * 1.1 = 3657.5 kg -> ceil(3657.5 / 25) = 147 bags
+      const bags = Math.ceil((35 * (50 / 10) * 19 * 1.1) / 25);
+      expect(bags).toBe(147);
+
+      const costRes = calculateTilingScreedCost(true, bags, '2200');
+      expect(costRes.hasValidPrice).toBe(true);
+      expect(costRes.bagPrice).toBe(2200);
+      expect(costRes.screedCostNet).toBe(147 * 2200);
+
+      const report = buildCalculatorReport(
+        createBaseInput('tiling', {
+          tiling: {
+            ...createBaseInput('tiling').tiling,
+            type: 'screed',
+            area: '35',
+            thicknessMm: '50',
+            wastePercent: 10,
+            screedBags: bags,
+            screedBagPrice: 2200,
+          },
+          costEstimate: {
+            materialNet: costRes.screedCostNet!,
+            machineryNet: 0,
+            laborNet: Math.round(costRes.screedCostNet! * 0.25),
+            subtotalNet: Math.round(costRes.screedCostNet! * 1.25),
+            vatAmount: Math.round(costRes.screedCostNet! * 1.25 * 0.27),
+            totalGross: Math.round(costRes.screedCostNet! * 1.25 * 1.27),
+          },
+        })
+      );
+
+      expect(report.costBreakdown.hasPricing).toBe(true);
+      expect(report.materialItems[0].unitPrice).toBe(2200);
+      expect(report.materialItems[0].subtotal).toBe(147 * 2200);
+      expect(report.procurementItems[0].orderCountText).toBe('147 zsák');
+      expect(report.inputsSummary).toContainEqual({ label: 'Anyagveszteség / ráhagyás', value: '10%' });
+    });
+
+    it('2-6. screed mode with empty, whitespace, zero, negative, non-numeric, NaN, or Infinity price yields no total', () => {
+      const badPrices: Array<string | number | null | undefined> = [
+        '',
+        '   ',
+        null,
+        undefined,
+        '0',
+        0,
+        '-1500',
+        -1,
+        'abc',
+        'NaN',
+        NaN,
+        'Infinity',
+        Infinity,
+        -Infinity,
+      ];
+      for (const bad of badPrices) {
+        const res = calculateTilingScreedCost(true, 147, bad);
+        expect(res.hasValidPrice).toBe(false);
+        expect(res.screedCostNet).toBeNull();
+      }
+
+      const reportWithoutPrice = buildCalculatorReport(
+        createBaseInput('tiling', {
+          tiling: {
+            ...createBaseInput('tiling').tiling,
+            type: 'screed',
+            area: '35',
+            thicknessMm: '50',
+            wastePercent: 10,
+            screedBags: 147,
+            screedBagPrice: null,
+          },
+        })
+      );
+      expect(reportWithoutPrice.costBreakdown.hasPricing).toBe(false);
+      expect(reportWithoutPrice.materialItems[0].quantity).toBe('147');
+      expect(reportWithoutPrice.materialItems[0].subtotal).toBeUndefined();
+    });
+
+    it('7. screed bag count scales with wastePercent per existing formula', () => {
+      const bags0 = Math.ceil((35 * (50 / 10) * 19 * 1.0) / 25); // 133
+      const bags10 = Math.ceil((35 * (50 / 10) * 19 * 1.1) / 25); // 147
+      expect(bags0).toBe(133);
+      expect(bags10).toBe(147);
+    });
+
+    it('9-12. tile mode keeps existing quantities, marks partial pricing clearly, and excludes unpriced materials from total', () => {
+      const baseTiling = createBaseInput('tiling').tiling;
+      const report = buildCalculatorReport(createBaseInput('tiling'));
+
+      expect(report.costBreakdown.hasPricing).toBe(true);
+      expect(report.materialItems[0].subtotal).toBe(Math.round(baseTiling.tilesM2 * DEFAULT_CALCULATOR_CONFIG.tilingTilePricePerM2));
+      expect(report.materialItems[1].subtotal).toBe(Math.round(baseTiling.adhesiveBags * 25 * DEFAULT_CALCULATOR_CONFIG.tilingAdhesivePricePerKg));
+      // Grout, waterproofing, primer must remain unpriced
+      expect(report.materialItems[2].subtotal).toBeUndefined();
+      expect(report.materialItems[3].subtotal).toBeUndefined();
+      expect(report.materialItems[4].subtotal).toBeUndefined();
+      expect(report.explanation.note).toContain('Részleges költségbecslés');
+      expect(report.explanation.note).toContain('fugázó');
+    });
+
+    it('13-15. tiling plaster mode remains functional with guidance to dedicated Vakolás calculator, while dedicated plaster report is unchanged', () => {
+      const tilingPlasterReport = buildCalculatorReport(
+        createBaseInput('tiling', {
+          tiling: {
+            ...createBaseInput('tiling').tiling,
+            type: 'plaster',
+            area: '35',
+            thicknessMm: '15',
+            wastePercent: 10,
+            screedBags: 44,
+          },
+        })
+      );
+      expect(tilingPlasterReport.costBreakdown.hasPricing).toBe(false);
+      expect(tilingPlasterReport.materialItems[0].quantity).toBe('44');
+      expect(tilingPlasterReport.explanation.note).toContain('dedikált Vakolás kalkulátorban');
+
+      // Dedicated plaster calculator remains completely unchanged
+      const plasterIn: PlasterInput = {
+        workType: 'lime_cement',
+        wallLengthM: 12,
+        wallHeightM: 3,
+        openingsCount: 2,
+        openingWidthM: 1.5,
+        openingHeightM: 2,
+        thicknessMm: 15,
+        layers: 1,
+        consumptionKgPerM2PerMm: 1.4,
+        packSizeKg: 25,
+        packUnit: 'zsák',
+        wastePercent: 5,
+        primerConsumptionLPerM2: 0.15,
+        bondingBridgeKgPerM2: 0,
+        useMesh: true,
+        meshOverlapPercent: 10,
+        cornerBeadFm: 14,
+        guideRailFm: 12,
+      };
+      const plasterRes = calculatePlaster(plasterIn);
+      const plasterPricing = {
+        plasterPackPrice: 2400,
+        primerPricePerUnit: 1200,
+        bondingBridgePricePerKg: null,
+        meshPricePerM2: 450,
+        cornerBeadPricePerFm: 300,
+        guideRailPricePerFm: 350,
+        laborNet: 90000,
+        shippingNet: 15000,
+        otherNet: 5000,
+        vatRatePercent: 27,
+      };
+      const plasterCosts = calculatePlasterCosts(plasterRes, plasterPricing);
+      const plasterReport = buildPlasterReport(plasterIn, plasterRes, plasterPricing, plasterCosts);
+      expect(plasterReport.costBreakdown.hasPricing).toBe(true);
+      expect(plasterReport.costBreakdown.totalGross).toBe(plasterCosts.totalGross);
     });
   });
 });

@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculateConcreteSiteMixCosts, calculateFormworkAdvancedCosts, calculatePaving, calculateUnderfloor, type CablePricingMode, type ConcreteProcurementMode, type DrywallGeometryMode, type FormworkAccessoryMode, type FormworkAdvancedCostInput, type FormworkCostMode, type FormworkPurchaseUnit, type FormworkRentalUnit, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculateConcreteSiteMixCosts, calculateFormworkAdvancedCosts, calculatePaving, calculateTilingScreedCost, calculateUnderfloor, type CablePricingMode, type ConcreteProcurementMode, type DrywallGeometryMode, type FormworkAccessoryMode, type FormworkAdvancedCostInput, type FormworkCostMode, type FormworkPurchaseUnit, type FormworkRentalUnit, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -1346,8 +1346,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       }
       return missing;
     }
-    if (activeTab === 'tiling' && tilingType !== 'tile') {
-      return ['Esztrich / vakolat zsákos egységár (jelenleg nem érhető el ebben a módban)'];
+    if (activeTab === 'tiling' && tilingType === 'screed') {
+      const screedParsed = parseNumberValue(tScreedBagPrice);
+      if (screedParsed === null || !Number.isFinite(screedParsed) || screedParsed <= 0) {
+        return ['Szárazesztrich zsákár (Ft / 25 kg-os zsák)'];
+      }
+      return [];
+    }
+    if (activeTab === 'tiling' && tilingType === 'plaster') {
+      return ['Vakolat zsákos egységár (részletes árkalkuláció a dedikált Vakolás kalkulátorban érhető el)'];
     }
     return activePriceFields
       .filter((f) => {
@@ -1355,7 +1362,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         return parsed === null || parsed <= 0;
       })
       .map((f) => `${f.label} (${f.unit})`);
-  }, [activeTab, concreteProcurementMode, cementPricePerBag, soderPricePerTonne, tilingType, activePriceFields, userPrices]);
+  }, [activeTab, concreteProcurementMode, cementPricePerBag, soderPricePerTonne, tilingType, tScreedBagPrice, activePriceFields, userPrices]);
 
   const hasRequiredPrices = missingPriceLabels.length === 0;
 
@@ -1867,6 +1874,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [tTileSize, setTTileSize] = useState<'30x30' | '60x60' | '30x60'>('60x60');
   const [tThicknessMm, setTThicknessMm] = useState<number | ''>(''); // for screed/plaster mm
   const [tWaste, setTWaste] = useState<number | ''>('');
+  const [tScreedBagPrice, setTScreedBagPrice] = useState<string>('');
 
   const tilingCalc = useMemo(() => {
     const numArea = parseNumberValue(tArea);
@@ -1908,6 +1916,11 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       waterproofingKg,
     };
   }, [tilingType, tArea, tTileSize, tThicknessMm, tWaste, calcConfig.tilingDefaultWastePercent]);
+
+  const tilingScreedCost = useMemo(
+    () => calculateTilingScreedCost(tilingCalc.isReady && tilingType === 'screed', tilingCalc.screedBags, tScreedBagPrice),
+    [tilingCalc.isReady, tilingType, tilingCalc.screedBags, tScreedBagPrice]
+  );
 
   // --------------------------------------------------------------------------
   // 5. GIPSZKARTON & SZÁRAZÉPÍTÉSZET STATE
@@ -2481,9 +2494,13 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'insulation' && insulationCalc.isReady) {
       materialNet = insulationCalc.meshM2 * calcConfig.insulationPricePerM2;
     } else if (activeTab === 'tiling' && tilingCalc.isReady) {
-      materialNet =
-        tilingCalc.tilesM2 * calcConfig.tilingTilePricePerM2 +
-        tilingCalc.adhesiveBags * 25 * calcConfig.tilingAdhesivePricePerKg;
+      if (tilingType === 'tile') {
+        materialNet =
+          tilingCalc.tilesM2 * calcConfig.tilingTilePricePerM2 +
+          tilingCalc.adhesiveBags * 25 * calcConfig.tilingAdhesivePricePerKg;
+      } else if (tilingType === 'screed' && tilingScreedCost.hasValidPrice && tilingScreedCost.screedCostNet !== null) {
+        materialNet = tilingScreedCost.screedCostNet;
+      }
     } else if (activeTab === 'drywall' && drywallCalc.isReady) {
       materialNet = (drywallCalc.boardCount * 2.4) * calcConfig.drywallBoardPricePerM2;
     } else if (activeTab === 'roofing' && roofingCalc.isReady) {
@@ -2535,7 +2552,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       vatAmount: Math.round(vatAmount),
       totalGross: Math.round(totalGross),
     };
-  }, [activeTab, concreteCalc, concreteProcurementMode, concreteSiteMixCosts, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, cablePricingMode, customCablePricePerM, calcConfig]);
+  }, [activeTab, concreteCalc, concreteProcurementMode, concreteSiteMixCosts, masonryCalc, insulationCalc, tilingCalc, tilingType, tilingScreedCost, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, cablePricingMode, customCablePricePerM, calcConfig]);
 
   const activeReport = useMemo(() => {
     if (!isCurrentCalcReady) return null;
@@ -2600,6 +2617,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         thicknessMm: String(tThicknessMm || 0),
         wastePercent: parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent,
         ...tilingCalc,
+        screedBagPrice: tilingScreedCost.bagPrice,
       },
       drywall: {
         typeLabel: drywallTypeLabel,
@@ -2683,7 +2701,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc, concreteProcurementMode, concreteSiteMixCosts,
     wLength, wHeight, wDeduction, wWaste, masonryCalc,
     insulationCm, insArea, insDeduction, insulationCalc,
-    tilingType, tArea, tTileSize, tThicknessMm, tWaste, tilingCalc,
+    tilingType, tArea, tTileSize, tThicknessMm, tWaste, tilingCalc, tilingScreedCost, tScreedBagPrice,
     dwType, drywallGeometryMode, dwArea, dwLength, dwHeight, drywallCalc,
     roofFootprint, roofAngle, tileType, roofingCalc,
     rSpan, rAngle, rOverhang, rSpacing, rRoofLength, rafterSection, rafterCalc,
@@ -2751,8 +2769,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         text += `- Csemperagasztó: ${tilingCalc.adhesiveBags} zsák (25 kg/zsák)\n`;
         text += `- Kenhető vízszigetelés / Folyékony fólia: ${tilingCalc.waterproofingKg} kg\n`;
         text += `- Fugázó anyag: ${tilingCalc.groutKg} kg\n`;
+        text += `- Megjegyzés: Részleges költségbecslés — a végösszeg csak a burkolólap és a csemperagasztó árát tartalmazza; a fugázó, a kenhető vízszigetelés és a mélyalapozó költsége nincs benne.\n`;
+      } else if (tilingType === 'screed') {
+        text += `- Szárazesztrich (anyagveszteség / ráhagyás: ${parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent}%): ${tilingCalc.screedBags} zsák (25 kg/zsák)\n`;
+        if (tilingScreedCost.hasValidPrice && tilingScreedCost.bagPrice !== null && tilingScreedCost.screedCostNet !== null) {
+          text += `- Zsák egységár: ${tilingScreedCost.bagPrice.toLocaleString('hu-HU')} Ft/zsák | Esztrich anyagköltség: ${tilingScreedCost.screedCostNet.toLocaleString('hu-HU')} Ft\n`;
+        } else {
+          text += `- Esztrich anyagköltség: árbevitel szükséges (opcionális Ft / 25 kg-os zsák)\n`;
+        }
       } else {
-        text += `- Szárazesztrich / Vakolat habarcs (${parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent}% veszteséggel): ${tilingCalc.screedBags} zsák (25 kg/zsák)\n`;
+        text += `- Vakolat habarcs (általános 19 kg/m²/cm becslés, anyagveszteség / ráhagyás: ${parseNumberValue(tWaste) ?? calcConfig.tilingDefaultWastePercent}%): ${tilingCalc.screedBags} zsák (25 kg/zsák)\n`;
+        text += `- Tájékoztatás: A részletes, gyártói anyagnormákon alapuló vakolási számítás a dedikált Vakolás kalkulátorban érhető el.\n`;
       }
       text += `- Mélyalapozó: ${tilingCalc.primerLiters} liter\n`;
     } else if (activeTab === 'drywall') {
@@ -3843,13 +3870,43 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         />
                       </div>
                     ) : (
-                      <CalculatorInput
-                        label="Rétegvastagság (mm)"
-                        step="1"
-                        value={tThicknessMm}
-                        onChange={setTThicknessMm}
-                        placeholder="pl. 50"
-                      />
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                          <CalculatorInput
+                            label="Rétegvastagság (mm)"
+                            step="1"
+                            value={tThicknessMm}
+                            onChange={setTThicknessMm}
+                            placeholder="pl. 50"
+                          />
+                          <CalculatorInput
+                            label="Anyagveszteség / Rátartás (%)"
+                            step="1"
+                            value={tWaste}
+                            onChange={setTWaste}
+                            placeholder={`Alapértelmezett: ${calcConfig.tilingDefaultWastePercent}%`}
+                            helpText="Az esztrich/habarcs anyagveszteségi és rátartási százaléka"
+                          />
+                        </div>
+
+                        {tilingType === 'screed' && (
+                          <CalculatorInput
+                            label="Szárazesztrich zsákár (Ft / 25 kg-os zsák, opcionális)"
+                            step="50"
+                            min="0"
+                            value={tScreedBagPrice}
+                            onChange={(v) => setTScreedBagPrice(v.toString())}
+                            placeholder="pl. 2200"
+                            helpText="Opcionális: megadása esetén kiszámolja az esztrich anyagköltségét."
+                          />
+                        )}
+
+                        {tilingType === 'plaster' && (
+                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 leading-relaxed">
+                            <strong>Tájékoztatás:</strong> Ez a nézet csak általános mennyiségi becslést ad (19 kg/m²/cm). A részletes, gyártói anyagnormákon (kg/m²/mm) alapuló vakolási számítás és teljes árkalkuláció a fenti kalkulátorválasztó sáv <strong>Vakolás</strong> fülében található dedikált Vakolás kalkulátorban érhető el.
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -6804,16 +6861,22 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 )}
 
                 {/* 💰 DYNAMIC COST ESTIMATION BOX */}
-                {isCurrentCalcReady && activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && (
+                {isCurrentCalcReady && activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && !(activeTab === 'tiling' && tilingType === 'plaster') && (
                   <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
                         💰 Becsült Anyag- és Munkadíj Összesítő
                       </span>
                       <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
-                        {hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
+                        {hasRequiredPrices ? (activeTab === 'tiling' && tilingType === 'tile' ? 'Részleges árkalkuláció' : 'Megadott árak alapján') : 'Árbevitel szükséges'}
                       </span>
                     </div>
+
+                    {activeTab === 'tiling' && tilingType === 'tile' && hasRequiredPrices && (
+                      <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+                        <strong>Részleges költségbecslés:</strong> A végösszeg csak a burkolólap és a csemperagasztó árát tartalmazza; a fugázó, a kenhető vízszigetelés és a mélyalapozó költsége nincs benne.
+                      </div>
+                    )}
 
                     {!hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">

@@ -466,6 +466,32 @@ export function calculateConcreteSiteMixCosts(
     siteMixMaterialCost,
   };
 }
+export interface TilingScreedCostResult {
+  bagPrice: number | null;
+  hasValidPrice: boolean;
+  screedCostNet: number | null;
+}
+
+/**
+ * Validates optional 25 kg screed bag price and computes net screed material cost.
+ */
+export function calculateTilingScreedCost(
+  isReady: boolean,
+  screedBags: number,
+  screedBagPrice: number | string | null | undefined
+): TilingScreedCostResult {
+  const parsed = parseNumberValue(screedBagPrice);
+  const bagPrice =
+    parsed !== null && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  const hasValidPrice = isReady && bagPrice !== null;
+  const screedCostNet = hasValidPrice ? Math.round(screedBags * bagPrice) : null;
+  return {
+    bagPrice,
+    hasValidPrice,
+    screedCostNet,
+  };
+}
+
 export type UnderfloorInsulationType = 'passive' | 'modern' | 'average' | 'old';
 export type UnderfloorSpacingType = '10cm' | '15cm' | '20cm';
 
@@ -765,6 +791,7 @@ export interface BuildCalculatorReportInput {
     screedBags: number;
     primerLiters: number;
     waterproofingKg: number;
+    screedBagPrice?: number | null;
   };
   drywall: {
     typeLabel: string;
@@ -892,6 +919,20 @@ export function buildCalculatorReport(input: BuildCalculatorReportInput): Calcul
     });
     if (!siteMix.hasValidPrices) {
       hasPricing = false;
+    }
+  }
+  if (input.activeTab === 'tiling') {
+    if (input.tiling.type === 'plaster') {
+      hasPricing = false;
+    } else if (input.tiling.type === 'screed') {
+      const screedCost = calculateTilingScreedCost(
+        input.tiling.screedBags > 0,
+        input.tiling.screedBags,
+        input.tiling.screedBagPrice
+      );
+      if (!screedCost.hasValidPrice) {
+        hasPricing = false;
+      }
     }
   }
   const report = buildCalculatorReportInner(input);
@@ -1194,59 +1235,127 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'tiling': {
       const t = input.tiling;
-      const tileSub = t.type === 'tile' ? Math.round(t.tilesM2 * calcConfig.tilingTilePricePerM2) : 0;
-      const adhSub = t.type === 'tile' ? Math.round(t.adhesiveBags * 25 * calcConfig.tilingAdhesivePricePerKg) : 0;
       const areaNum = Number(t.area) || 0;
+      if (t.type === 'tile') {
+        const tileSub = Math.round(t.tilesM2 * calcConfig.tilingTilePricePerM2);
+        const adhSub = Math.round(t.adhesiveBags * 25 * calcConfig.tilingAdhesivePricePerKg);
+        return {
+          title: 'Vakolat, Esztrich & Burkolat Kalkulátor',
+          inputsSummary: [
+            { label: 'Munkafolyamat', value: `Hidegburkolás (${t.tileSize} cm)` },
+            { label: 'Nettó felület', value: `${t.area} m²` },
+            { label: 'Ráhagyás', value: `${t.wastePercent}%` },
+          ],
+          wasteSummary: {
+            netQuantity: areaNum,
+            wastePercent: t.wastePercent,
+            grossQuantity: t.tilesM2,
+            unit: 'm²',
+          },
+          materialItems: [
+            { name: `Burkolólap (${t.tileSize} cm)`, quantity: String(t.tilesM2), unit: 'm²', unitPrice: calcConfig.tilingTilePricePerM2, subtotal: tileSub },
+            { name: 'Csemperagasztó (25 kg/zsák)', quantity: String(t.adhesiveBags * 25), unit: 'kg', unitPrice: calcConfig.tilingAdhesivePricePerKg, subtotal: adhSub, note: `${t.adhesiveBags} zsák` },
+            { name: 'Kenhető vízszigetelés', quantity: String(t.waterproofingKg), unit: 'kg' },
+            { name: 'Fugázó anyag', quantity: String(t.groutKg), unit: 'kg' },
+            { name: 'Mélyalapozó', quantity: String(t.primerLiters), unit: 'liter' },
+          ],
+          procurementItems: [
+            { name: `Burkolólap (${t.tileSize} cm)`, neededText: `${t.tilesM2} m²`, packSizeText: 'm²', orderCountText: `${t.tilesM2} m²`, unitPrice: calcConfig.tilingTilePricePerM2, subtotal: tileSub },
+            { name: 'Csemperagasztó', neededText: `${t.adhesiveBags * 25} kg`, packSizeText: '25 kg / zsák', orderCountText: `${t.adhesiveBags} zsák`, unitPrice: calcConfig.tilingAdhesivePricePerKg, subtotal: adhSub },
+            { name: 'Fugázó + Vízszigetelés', neededText: `${t.groutKg} kg + ${t.waterproofingKg} kg`, packSizeText: 'kg', orderCountText: `${t.groutKg + t.waterproofingKg} kg` },
+          ],
+          costBreakdown,
+          explanation: {
+            formula: 'A_bruttó = ceil(A_nettó × (1 + r / 100))',
+            steps: [
+              `Nettó burkolandó felület: ${areaNum} m², +${t.wastePercent}% vágási veszteséggel = ${t.tilesM2} m².`,
+              `Ragasztószükséglet (${t.tileSize}): ${t.adhesiveBags} zsák (${t.adhesiveBags * 25} kg).`,
+            ],
+            note: 'Részleges költségbecslés: a végösszeg csak a burkolólap és a csemperagasztó árát tartalmazza; a fugázó, a kenhető vízszigetelés és a mélyalapozó költsége nincs benne.',
+          },
+        };
+      }
+
+      if (t.type === 'screed') {
+        const screedCost = calculateTilingScreedCost(
+          t.screedBags > 0,
+          t.screedBags,
+          t.screedBagPrice
+        );
+        return {
+          title: 'Vakolat, Esztrich & Burkolat Kalkulátor',
+          inputsSummary: [
+            { label: 'Munkafolyamat', value: 'Aljzatbeton / Esztrich terítés' },
+            { label: 'Nettó felület', value: `${t.area} m²` },
+            { label: 'Rétegvastagság', value: `${t.thicknessMm} mm` },
+            { label: 'Anyagveszteség / ráhagyás', value: `${t.wastePercent}%` },
+          ],
+          materialItems: [
+            {
+              name: 'Szárazesztrich (25 kg/zsák)',
+              quantity: String(t.screedBags),
+              unit: 'zsák',
+              note: '25 kg / zsák',
+              ...(screedCost.hasValidPrice && screedCost.bagPrice !== null && screedCost.screedCostNet !== null
+                ? { unitPrice: screedCost.bagPrice, subtotal: screedCost.screedCostNet }
+                : {}),
+            },
+            { name: 'Mélyalapozó', quantity: String(t.primerLiters), unit: 'liter' },
+          ],
+          procurementItems: [
+            {
+              name: 'Szárazesztrich',
+              neededText: `${t.screedBags * 25} kg`,
+              packSizeText: '25 kg / zsák',
+              orderCountText: `${t.screedBags} zsák`,
+              ...(screedCost.hasValidPrice && screedCost.bagPrice !== null && screedCost.screedCostNet !== null
+                ? { unitPrice: screedCost.bagPrice, subtotal: screedCost.screedCostNet }
+                : {}),
+            },
+          ],
+          costBreakdown: {
+            ...costBreakdown,
+            hasPricing: screedCost.hasValidPrice && costBreakdown.hasPricing,
+          },
+          explanation: {
+            formula: 'Zsák = ceil((A × d_cm × 19 × (1 + r/100)) / 25)',
+            steps: [
+              `Felület: ${areaNum} m², rétegvastagság: ${t.thicknessMm} mm, anyagveszteség: ${t.wastePercent}%.`,
+              `Szárazanyag-szükséglet: ${t.screedBags} zsák (25 kg/zsák).`,
+              screedCost.hasValidPrice && screedCost.bagPrice !== null && screedCost.screedCostNet !== null
+                ? `Esztrich anyagköltség: ${t.screedBags} zsák × ${screedCost.bagPrice.toLocaleString('hu-HU')} Ft/zsák = ${screedCost.screedCostNet.toLocaleString('hu-HU')} Ft.`
+                : 'Árbevitel szükséges: opcionális 25 kg-os zsákár megadása esetén az esztrich anyagköltsége is kiszámítható.',
+            ],
+          },
+        };
+      }
+
       return {
         title: 'Vakolat, Esztrich & Burkolat Kalkulátor',
         inputsSummary: [
-          { label: 'Munkafolyamat', value: t.type === 'tile' ? `Hidegburkolás (${t.tileSize} cm)` : t.type === 'screed' ? 'Esztrich beton' : 'Gépi vakolás' },
+          { label: 'Munkafolyamat', value: 'Belső / Külső Vakolás (általános becslés)' },
           { label: 'Nettó felület', value: `${t.area} m²` },
-          ...(t.type !== 'tile' ? [{ label: 'Rétegvastagság', value: `${t.thicknessMm} mm` }] : []),
-          { label: 'Ráhagyás', value: `${t.wastePercent}%` },
+          { label: 'Rétegvastagság', value: `${t.thicknessMm} mm` },
+          { label: 'Anyagveszteség / ráhagyás', value: `${t.wastePercent}%` },
         ],
-        wasteSummary: t.type === 'tile' ? {
-          netQuantity: areaNum,
-          wastePercent: t.wastePercent,
-          grossQuantity: t.tilesM2,
-          unit: 'm²',
-        } : undefined,
-        materialItems: t.type === 'tile'
-          ? [
-              { name: `Burkolólap (${t.tileSize} cm)`, quantity: String(t.tilesM2), unit: 'm²', unitPrice: calcConfig.tilingTilePricePerM2, subtotal: tileSub },
-              { name: 'Csemperagasztó (25 kg/zsák)', quantity: String(t.adhesiveBags * 25), unit: 'kg', unitPrice: calcConfig.tilingAdhesivePricePerKg, subtotal: adhSub, note: `${t.adhesiveBags} zsák` },
-              { name: 'Kenhető vízszigetelés', quantity: String(t.waterproofingKg), unit: 'kg' },
-              { name: 'Fugázó anyag', quantity: String(t.groutKg), unit: 'kg' },
-              { name: 'Mélyalapozó', quantity: String(t.primerLiters), unit: 'liter' },
-            ]
-          : [
-              { name: 'Szárazhabarcs / Esztrich', quantity: String(t.screedBags), unit: 'zsák', note: '25 kg / zsák' },
-              { name: 'Mélyalapozó', quantity: String(t.primerLiters), unit: 'liter' },
-            ],
-        procurementItems: t.type === 'tile'
-          ? [
-              { name: `Burkolólap (${t.tileSize} cm)`, neededText: `${t.tilesM2} m²`, packSizeText: 'm²', orderCountText: `${t.tilesM2} m²`, unitPrice: calcConfig.tilingTilePricePerM2, subtotal: tileSub },
-              { name: 'Csemperagasztó', neededText: `${t.adhesiveBags * 25} kg`, packSizeText: '25 kg / zsák', orderCountText: `${t.adhesiveBags} zsák`, unitPrice: calcConfig.tilingAdhesivePricePerKg, subtotal: adhSub },
-              { name: 'Fugázó + Vízszigetelés', neededText: `${t.groutKg} kg + ${t.waterproofingKg} kg`, packSizeText: 'kg', orderCountText: `${t.groutKg + t.waterproofingKg} kg` },
-            ]
-          : [
-              { name: 'Szárazhabarcs / Esztrich', neededText: `${t.screedBags * 25} kg`, packSizeText: '25 kg / zsák', orderCountText: `${t.screedBags} zsák` },
-            ],
+        materialItems: [
+          { name: 'Szárazhabarcs / Vakolat (becslés)', quantity: String(t.screedBags), unit: 'zsák', note: '25 kg / zsák' },
+          { name: 'Mélyalapozó', quantity: String(t.primerLiters), unit: 'liter' },
+        ],
+        procurementItems: [
+          { name: 'Szárazhabarcs / Vakolat (becslés)', neededText: `${t.screedBags * 25} kg`, packSizeText: '25 kg / zsák', orderCountText: `${t.screedBags} zsák` },
+        ],
         costBreakdown: {
           ...costBreakdown,
-          hasPricing: t.type === 'tile' ? costBreakdown.hasPricing : false,
+          hasPricing: false,
         },
         explanation: {
-          formula: t.type === 'tile' ? 'A_bruttó = ceil(A_nettó × (1 + r / 100))' : 'Zsák = ceil((A × d_cm × 19 × (1 + r/100)) / 25)',
-          steps: t.type === 'tile'
-            ? [
-                `Nettó burkolandó felület: ${areaNum} m², +${t.wastePercent}% vágási veszteséggel = ${t.tilesM2} m².`,
-                `Ragasztószükséglet (${t.tileSize}): ${t.adhesiveBags} zsák (${t.adhesiveBags * 25} kg).`,
-              ]
-            : [
-                `Felület: ${areaNum} m², rétegvastagság: ${t.thicknessMm} mm, ráhagyás: ${t.wastePercent}%.`,
-                `Szárazanyag-szükséglet: ${t.screedBags} zsák (25 kg/zsák).`,
-              ],
+          formula: 'Zsák = ceil((A × d_cm × 19 × (1 + r/100)) / 25)',
+          steps: [
+            `Felület: ${areaNum} m², rétegvastagság: ${t.thicknessMm} mm, anyagveszteség: ${t.wastePercent}%.`,
+            `Szárazanyag-szükséglet: ${t.screedBags} zsák (25 kg/zsák).`,
+          ],
+          note: 'Általános mennyiségi becslés (19 kg/m²/cm). A részletes, gyártói adatlap szerinti anyagnormákra (kg/m²/mm) épülő vakolási számítás és teljes árkalkuláció a dedikált Vakolás kalkulátorban érhető el.',
         },
       };
     }
