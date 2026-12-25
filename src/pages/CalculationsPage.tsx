@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculatePaving, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculatePaving, calculateUnderfloor, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -2226,35 +2226,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   const [ufInsulation, setUfInsulation] = useState<'passive' | 'modern' | 'average' | 'old'>('modern');
   const [ufSpacing, setUfSpacing] = useState<'10cm' | '15cm' | '20cm'>('15cm');
   const [ufMaxCircuit, setUfMaxCircuit] = useState<string>('90');
+  const [ufScreedThicknessCm, setUfScreedThicknessCm] = useState<string>('6.5');
 
   const underfloorCalc = useMemo(() => {
-    const area = parseNumberValue(ufArea);
-    const maxCirc = ufMaxCircuit.trim() === '' ? 90 : parseNumberValue(ufMaxCircuit);
-
-    if (
-      area === null || area <= 0 ||
-      maxCirc === null || maxCirc <= 0
-    ) return { isReady: false, heatLossKw: 0, totalPipeM: 0, circuits: 0, avgCircuitM: 0, screedM3: 0 };
-
-    const wPerM2 = ufInsulation === 'passive' ? 35 : ufInsulation === 'modern' ? 55 : ufInsulation === 'average' ? 85 : 120;
-    const heatLossKw = Math.round(((area * wPerM2) / 1000) * 10) / 10;
-
-    const pipeMPerM2 = ufSpacing === '10cm' ? 10 : ufSpacing === '15cm' ? 6.7 : 5;
-    const totalPipeM = Math.round(area * pipeMPerM2 * 1.08);
-
-    const circuits = Math.ceil(totalPipeM / maxCirc);
-    const avgCircuitM = circuits > 0 ? Math.round(totalPipeM / circuits) : 0;
-    const screedM3 = Math.round(area * 0.065 * 10) / 10;
-
-    return {
-      isReady: true,
-      heatLossKw,
-      totalPipeM,
-      circuits,
-      avgCircuitM,
-      screedM3,
-    };
-  }, [ufArea, ufInsulation, ufSpacing, ufMaxCircuit]);
+    return calculateUnderfloor({
+      area: ufArea,
+      insulation: ufInsulation,
+      spacing: ufSpacing,
+      maxCircuit: ufMaxCircuit,
+      screedThicknessCm: ufScreedThicknessCm,
+    });
+  }, [ufArea, ufInsulation, ufSpacing, ufMaxCircuit, ufScreedThicknessCm]);
 
   const formworkInput = useMemo<FormworkInput>(() => ({
     workType: fwWorkType,
@@ -2743,6 +2725,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       text += `- Fűtött Alapterület: ${ufArea} m² | Becsült Hőveszteség: ${underfloorCalc.heatLossKw} kW\n`;
       text += `- Szükséges PE-RT csőhossz: ${underfloorCalc.totalPipeM} m (${ufSpacing} csőtávolsággal)\n`;
       text += `- Körök száma (max ${ufMaxCircuit}m/kör): ${underfloorCalc.circuits} kör (átlag ${underfloorCalc.avgCircuitM}m/kör)\n`;
+      text += `- Teljes esztrichréteg vastagsága: ${underfloorCalc.screedThicknessCm} cm\n`;
       text += `- Szükséges Esztrich Beton: ${underfloorCalc.screedM3} m³\n`;
     } else if (activeTab === 'formwork' && formworkCalc.isReady) {
       text += `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[fwWorkType]}\n`;
@@ -4418,6 +4401,17 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         helpText="Ajánlott maximum: 90 - 100 m/kör"
                       />
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <CalculatorInput
+                        label="Teljes esztrichréteg vastagsága (cm)"
+                        step="0.5"
+                        value={ufScreedThicknessCm}
+                        onChange={(v) => setUfScreedThicknessCm(v.toString())}
+                        placeholder="pl. 6.5"
+                        helpText="A teljes esztrichréteg vastagságát add meg, nem a fűtőcső feletti fedőrétegét. A szükséges műszaki vastagságot a fűtési rendszer, az esztrich típusa és a terhelési követelmények határozzák meg."
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -5954,7 +5948,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
                         <span className="text-gray-400">Esztrich Betonigény</span>
                         <div className="text-base font-bold text-accent">{underfloorCalc.screedM3} m³</div>
-                        <span className="text-[10px] text-gray-400">(6.5 cm vastagságban)</span>
+                        <span className="text-[10px] text-gray-400">({underfloorCalc.screedThicknessCm} cm vastagságban)</span>
                       </div>
                     </div>
                   </div>

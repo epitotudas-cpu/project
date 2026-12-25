@@ -29,6 +29,77 @@ export type CablePricingMode = 'one_time_gauge' | 'per_meter_gauge' | 'custom_pe
 export type PaintSurfaceMode = 'walls_and_ceiling' | 'walls_only';
 export type DrywallGeometryMode = 'area_estimate' | 'dimensions';
 export type PavingPalletMode = 'full_pallet' | 'individual';
+export type UnderfloorInsulationType = 'passive' | 'modern' | 'average' | 'old';
+export type UnderfloorSpacingType = '10cm' | '15cm' | '20cm';
+
+export interface UnderfloorCalculationInput {
+  area: number | string;
+  insulation: UnderfloorInsulationType;
+  spacing: UnderfloorSpacingType;
+  maxCircuit: number | string;
+  screedThicknessCm: number | string;
+}
+
+export interface UnderfloorCalculationResult {
+  isReady: boolean;
+  heatLossKw: number;
+  totalPipeM: number;
+  circuits: number;
+  avgCircuitM: number;
+  screedM3: number;
+  screedThicknessCm: number;
+}
+
+/**
+ * Pure underfloor heating calculator with strict screed thickness validation.
+ */
+export function calculateUnderfloor(input: UnderfloorCalculationInput): UnderfloorCalculationResult {
+  const area = parseNumberValue(input.area);
+  const maxCircStr = typeof input.maxCircuit === 'string' ? input.maxCircuit.trim() : String(input.maxCircuit);
+  const maxCirc = maxCircStr === '' ? 90 : parseNumberValue(input.maxCircuit);
+  const thicknessCm = parseNumberValue(input.screedThicknessCm);
+
+  if (
+    area === null || area <= 0 ||
+    maxCirc === null || maxCirc <= 0 ||
+    thicknessCm === null || !Number.isFinite(thicknessCm) || thicknessCm <= 0 || thicknessCm > 50
+  ) {
+    return {
+      isReady: false,
+      heatLossKw: 0,
+      totalPipeM: 0,
+      circuits: 0,
+      avgCircuitM: 0,
+      screedM3: 0,
+      screedThicknessCm: 0,
+    };
+  }
+
+  const wPerM2 =
+    input.insulation === 'passive' ? 35 :
+    input.insulation === 'modern' ? 55 :
+    input.insulation === 'average' ? 85 : 120;
+  const heatLossKw = Math.round(((area * wPerM2) / 1000) * 10) / 10;
+
+  const pipeMPerM2 =
+    input.spacing === '10cm' ? 10 :
+    input.spacing === '15cm' ? 6.7 : 5;
+  const totalPipeM = Math.round(area * pipeMPerM2 * 1.08);
+
+  const circuits = Math.ceil(totalPipeM / maxCirc);
+  const avgCircuitM = circuits > 0 ? Math.round(totalPipeM / circuits) : 0;
+  const screedM3 = Math.round(area * (thicknessCm / 100) * 10) / 10;
+
+  return {
+    isReady: true,
+    heatLossKw,
+    totalPipeM,
+    circuits,
+    avgCircuitM,
+    screedM3,
+    screedThicknessCm: thicknessCm,
+  };
+}
 
 export interface PavingCalculationInput {
   area: number | string;
@@ -365,6 +436,7 @@ export interface BuildCalculatorReportInput {
     circuits: number;
     avgCircuitM: number;
     screedM3: number;
+    screedThicknessCm?: number;
   };
 }
 
@@ -1011,6 +1083,13 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
 
     case 'underfloor': {
       const uf = input.underfloor;
+      const thicknessCm =
+        uf.screedThicknessCm !== undefined &&
+        Number.isFinite(uf.screedThicknessCm) &&
+        uf.screedThicknessCm > 0
+          ? uf.screedThicknessCm
+          : 6.5;
+      const thicknessText = String(thicknessCm).replace('.', ',');
       const pipeSub = Math.round(uf.totalPipeM * calcConfig.underfloorPipePricePerM);
       const screedSub = Math.round(uf.screedM3 * calcConfig.underfloorScreedPricePerM3);
       const circSub = Math.round(uf.circuits * calcConfig.underfloorCircuitPrice);
@@ -1020,10 +1099,11 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           { label: 'Fűtött alapterület', value: `${uf.area} m²` },
           { label: 'Épület szigeteltsége', value: uf.insulationLabel },
           { label: 'Csőosztás / Max. körhossz', value: `${uf.spacing} / ${uf.maxCircuit} m` },
+          { label: 'Teljes esztrich rétegvastagság', value: `${thicknessText} cm` },
         ],
         materialItems: [
           { name: 'PE-RT / Alu-PEX cső (+8% gerinc)', quantity: String(uf.totalPipeM), unit: 'm', unitPrice: calcConfig.underfloorPipePricePerM, subtotal: pipeSub },
-          { name: 'Esztrich beton (6,5 cm)', quantity: String(uf.screedM3), unit: 'm³', unitPrice: calcConfig.underfloorScreedPricePerM3, subtotal: screedSub },
+          { name: `Esztrich beton (${thicknessText} cm)`, quantity: String(uf.screedM3), unit: 'm³', unitPrice: calcConfig.underfloorScreedPricePerM3, subtotal: screedSub },
           { name: 'Osztó-gyűjtő fűtési kör', quantity: String(uf.circuits), unit: 'kör', unitPrice: calcConfig.underfloorCircuitPrice, subtotal: circSub, note: `átlag ${uf.avgCircuitM} m/kör` },
         ],
         procurementItems: [
@@ -1037,6 +1117,7 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
           steps: [
             `Becsült fűtési hőigény: ${uf.heatLossKw} kW.`,
             `Szükséges csőhossz ${uf.spacing} osztással (+8% bekötő szakasz): ${uf.totalPipeM} m → ${uf.circuits} db kör.`,
+            `Esztrich térfogat (${uf.area} m² × ${thicknessText} cm): ${uf.screedM3} m³.`,
           ],
           note: 'Figyelem: tájékoztató előméretezés! A tényleges hőtechnikai és hidraulikai méretezést épületgépész szakembernek kell jóváhagynia.',
         },

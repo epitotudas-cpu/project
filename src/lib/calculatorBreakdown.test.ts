@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR_CONFIG } from '../services/calculatorConfigService';
-import { buildCalculatorReport, calculatePaving, type BuildCalculatorReportInput } from './calculatorBreakdown';
+import { buildCalculatorReport, calculatePaving, calculateUnderfloor, type BuildCalculatorReportInput } from './calculatorBreakdown';
 
 function createBaseInput(
   activeTab: BuildCalculatorReportInput['activeTab'],
@@ -595,6 +595,133 @@ describe('calculatorBreakdown', () => {
       expect(legacyReport.materialItems[0].subtotal).toBe(expectedStoneCost);
       expect(legacyReport.procurementItems[0].orderCountText).toBe('5 raklap (50 m²)');
       expect(legacyReport.procurementItems[0].subtotal).toBe(expectedStoneCost);
+    });
+  });
+
+  describe('underfloor screed thickness and validation', () => {
+    it('1-6. calculates screed volume proportionally (6.5 cm -> 2.3 m3, 8 cm -> 2.8 m3, 10 cm -> 3.5 m3) without altering heat loss, pipe length, or circuits', () => {
+      const base = calculateUnderfloor({
+        area: '35',
+        insulation: 'modern',
+        spacing: '15cm',
+        maxCircuit: '90',
+        screedThicknessCm: '6.5',
+      });
+      expect(base.isReady).toBe(true);
+      expect(base.screedThicknessCm).toBe(6.5);
+      expect(base.screedM3).toBe(2.3);
+      expect(base.heatLossKw).toBe(1.9);
+      expect(base.totalPipeM).toBe(253);
+      expect(base.circuits).toBe(3);
+
+      const cm8 = calculateUnderfloor({
+        area: '35',
+        insulation: 'modern',
+        spacing: '15cm',
+        maxCircuit: '90',
+        screedThicknessCm: '8',
+      });
+      expect(cm8.isReady).toBe(true);
+      expect(cm8.screedThicknessCm).toBe(8);
+      expect(cm8.screedM3).toBe(2.8);
+      expect(cm8.heatLossKw).toBe(base.heatLossKw);
+      expect(cm8.totalPipeM).toBe(base.totalPipeM);
+      expect(cm8.circuits).toBe(base.circuits);
+
+      const cm10 = calculateUnderfloor({
+        area: '35',
+        insulation: 'modern',
+        spacing: '15cm',
+        maxCircuit: '90',
+        screedThicknessCm: '10',
+      });
+      expect(cm10.isReady).toBe(true);
+      expect(cm10.screedThicknessCm).toBe(10);
+      expect(cm10.screedM3).toBe(3.5);
+      expect(cm10.heatLossKw).toBe(base.heatLossKw);
+      expect(cm10.totalPipeM).toBe(base.totalPipeM);
+      expect(cm10.circuits).toBe(base.circuits);
+    });
+
+    it('7-12. rejects empty, whitespace, zero, negative, non-numeric, NaN, Infinity, and > 50 cm screed thickness', () => {
+      const invalidThicknesses: Array<number | string> = [
+        '',
+        '   ',
+        '0',
+        0,
+        '-2',
+        -6.5,
+        'abc',
+        'NaN',
+        NaN,
+        'Infinity',
+        Infinity,
+        -Infinity,
+        '50.1',
+        51,
+      ];
+      for (const bad of invalidThicknesses) {
+        const res = calculateUnderfloor({
+          area: '35',
+          insulation: 'modern',
+          spacing: '15cm',
+          maxCircuit: '90',
+          screedThicknessCm: bad,
+        });
+        expect(res.isReady).toBe(false);
+        expect(res.screedM3).toBe(0);
+        expect(res.screedThicknessCm).toBe(0);
+      }
+    });
+
+    it('13. accepts 50 cm upper boundary as valid', () => {
+      const maxValid = calculateUnderfloor({
+        area: '35',
+        insulation: 'modern',
+        spacing: '15cm',
+        maxCircuit: '90',
+        screedThicknessCm: '50',
+      });
+      expect(maxValid.isReady).toBe(true);
+      expect(maxValid.screedThicknessCm).toBe(50);
+      expect(maxValid.screedM3).toBe(17.5);
+    });
+
+    it('14 & 16. aligns report thickness, screed quantity, explanation, and cost with calculated values', () => {
+      const calc = calculateUnderfloor({
+        area: '35',
+        insulation: 'modern',
+        spacing: '15cm',
+        maxCircuit: '90',
+        screedThicknessCm: '8',
+      });
+      const expectedScreedCost = Math.round(calc.screedM3 * DEFAULT_CALCULATOR_CONFIG.underfloorScreedPricePerM3);
+      const report = buildCalculatorReport(
+        createBaseInput('underfloor', {
+          underfloor: {
+            ...createBaseInput('underfloor').underfloor,
+            area: '35',
+            ...calc,
+          },
+        })
+      );
+      expect(report.inputsSummary).toContainEqual({ label: 'Teljes esztrich rétegvastagság', value: '8 cm' });
+      expect(report.materialItems[1].name).toBe('Esztrich beton (8 cm)');
+      expect(report.materialItems[1].quantity).toBe('2.8');
+      expect(report.materialItems[1].subtotal).toBe(expectedScreedCost);
+      expect(report.procurementItems[1].neededText).toBe('2.8 m³');
+      expect(report.procurementItems[1].subtotal).toBe(expectedScreedCost);
+      expect(report.explanation?.steps[2]).toContain('35 m² × 8 cm');
+      expect(report.explanation?.steps[2]).toContain('2.8 m³');
+    });
+
+    it('15. remains backward-compatible when legacy report input omits screedThicknessCm (defaults to 6,5 cm)', () => {
+      const legacyReport = buildCalculatorReport(createBaseInput('underfloor'));
+      const expectedScreedCost = Math.round(2.3 * DEFAULT_CALCULATOR_CONFIG.underfloorScreedPricePerM3);
+      expect(legacyReport.inputsSummary).toContainEqual({ label: 'Teljes esztrich rétegvastagság', value: '6,5 cm' });
+      expect(legacyReport.materialItems[1].name).toBe('Esztrich beton (6,5 cm)');
+      expect(legacyReport.materialItems[1].quantity).toBe('2.3');
+      expect(legacyReport.materialItems[1].subtotal).toBe(expectedScreedCost);
     });
   });
 });
