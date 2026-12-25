@@ -29,6 +29,80 @@ export type CablePricingMode = 'one_time_gauge' | 'per_meter_gauge' | 'custom_pe
 export type PaintSurfaceMode = 'walls_and_ceiling' | 'walls_only';
 export type DrywallGeometryMode = 'area_estimate' | 'dimensions';
 export type PavingPalletMode = 'full_pallet' | 'individual';
+export type ConcreteProcurementMode = 'ready_mix' | 'site_mix';
+
+export interface ConcreteSiteMixCostInput {
+  isReady: boolean;
+  cementBags25kg: number;
+  soderTons: number;
+  cementPricePerBag: number | string | null | undefined;
+  soderPricePerTonne: number | string | null | undefined;
+}
+
+export interface ConcreteSiteMixCostResult {
+  cementPricePerBag: number | null;
+  soderPricePerTonne: number | null;
+  hasValidCementPrice: boolean;
+  hasValidSoderPrice: boolean;
+  hasValidPrices: boolean;
+  cementCost: number | null;
+  soderCost: number | null;
+  siteMixMaterialCost: number | null;
+}
+
+/**
+ * Validates and computes site-mixed concrete ingredient costs (cement + gravel).
+ */
+export function calculateConcreteSiteMixCosts(
+  input: ConcreteSiteMixCostInput
+): ConcreteSiteMixCostResult {
+  const parsedCement = parseNumberValue(input.cementPricePerBag);
+  const parsedSoder = parseNumberValue(input.soderPricePerTonne);
+
+  const cementPricePerBag =
+    parsedCement !== null && Number.isFinite(parsedCement) && parsedCement > 0
+      ? parsedCement
+      : null;
+  const soderPricePerTonne =
+    parsedSoder !== null && Number.isFinite(parsedSoder) && parsedSoder > 0
+      ? parsedSoder
+      : null;
+
+  const hasValidCementPrice = cementPricePerBag !== null;
+  const hasValidSoderPrice = soderPricePerTonne !== null;
+  const hasValidPrices = input.isReady && hasValidCementPrice && hasValidSoderPrice;
+
+  if (!input.isReady) {
+    return {
+      cementPricePerBag,
+      soderPricePerTonne,
+      hasValidCementPrice,
+      hasValidSoderPrice,
+      hasValidPrices: false,
+      cementCost: null,
+      soderCost: null,
+      siteMixMaterialCost: null,
+    };
+  }
+
+  const cementCost =
+    cementPricePerBag !== null ? Math.round(input.cementBags25kg * cementPricePerBag) : null;
+  const soderCost =
+    soderPricePerTonne !== null ? Math.round(input.soderTons * soderPricePerTonne) : null;
+  const siteMixMaterialCost =
+    cementCost !== null && soderCost !== null ? cementCost + soderCost : null;
+
+  return {
+    cementPricePerBag,
+    soderPricePerTonne,
+    hasValidCementPrice,
+    hasValidSoderPrice,
+    hasValidPrices,
+    cementCost,
+    soderCost,
+    siteMixMaterialCost,
+  };
+}
 export type UnderfloorInsulationType = 'passive' | 'modern' | 'average' | 'old';
 export type UnderfloorSpacingType = '10cm' | '15cm' | '20cm';
 
@@ -283,6 +357,9 @@ export interface BuildCalculatorReportInput {
     soderM3: number;
     waterLiters: number;
     rebarKg: number;
+    procurementMode?: ConcreteProcurementMode;
+    cementPricePerBag?: number | null;
+    soderPricePerTonne?: number | null;
   };
   masonry: {
     brickName: string;
@@ -441,7 +518,19 @@ export interface BuildCalculatorReportInput {
 }
 
 export function buildCalculatorReport(input: BuildCalculatorReportInput): CalculatorReportData {
-  const hasPricing = input.hasPricing ?? true;
+  let hasPricing = input.hasPricing ?? true;
+  if (input.activeTab === 'concrete' && input.concrete.procurementMode === 'site_mix') {
+    const siteMix = calculateConcreteSiteMixCosts({
+      isReady: input.concrete.grossVol > 0,
+      cementBags25kg: input.concrete.cementBags25kg,
+      soderTons: input.concrete.soderTons,
+      cementPricePerBag: input.concrete.cementPricePerBag,
+      soderPricePerTonne: input.concrete.soderPricePerTonne,
+    });
+    if (!siteMix.hasValidPrices) {
+      hasPricing = false;
+    }
+  }
   const report = buildCalculatorReportInner(input);
   if (hasPricing) {
     return report;
@@ -481,10 +570,103 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
   switch (activeTab) {
     case 'concrete': {
       const c = input.concrete;
+      const procurementMode: ConcreteProcurementMode = c.procurementMode ?? 'ready_mix';
+      if (procurementMode === 'site_mix') {
+        const siteMix = calculateConcreteSiteMixCosts({
+          isReady: c.grossVol > 0,
+          cementBags25kg: c.cementBags25kg,
+          soderTons: c.soderTons,
+          cementPricePerBag: c.cementPricePerBag,
+          soderPricePerTonne: c.soderPricePerTonne,
+        });
+        const missingPriceMsg =
+          'A teljes helyszíni anyagköltséghez add meg a cement (Ft / 25 kg zsák) és a mosott sóder (Ft / tonna) egységárát.';
+        return {
+          title: 'Beton & Zsaluzat Kalkulátor',
+          inputsSummary: [
+            { label: 'Beszerzési mód', value: 'Helyszíni betonkeverés' },
+            { label: 'Szerkezet típusa', value: c.shape },
+            { label: 'Méretek (H × Sz × M)', value: `${c.length} × ${c.width} × ${c.height} m` },
+            ...(c.count ? [{ label: 'Darabszám', value: `${c.count} db` }] : []),
+            { label: 'Irányadó kategória', value: `${c.grade} (nem garantált szilárdsági osztály)` },
+            { label: 'Veszteségi ráhagyás', value: `${c.wastePercent}%` },
+          ],
+          wasteSummary: {
+            netQuantity: c.netVol,
+            wastePercent: c.wastePercent,
+            grossQuantity: c.grossVol,
+            unit: 'm³',
+          },
+          materialItems: [
+            {
+              name: 'Cement (helyszíni keveréshez)',
+              quantity: String(c.cementBags25kg),
+              unit: 'zsák (25 kg)',
+              note: `${c.totalCementKg} kg`,
+              ...(siteMix.cementPricePerBag !== null && siteMix.cementCost !== null
+                ? { unitPrice: siteMix.cementPricePerBag, subtotal: siteMix.cementCost }
+                : {}),
+            },
+            {
+              name: 'Mosott sóder (0-24)',
+              quantity: String(c.soderTons),
+              unit: 'tonna',
+              note: `~${c.soderM3} m³`,
+              ...(siteMix.soderPricePerTonne !== null && siteMix.soderCost !== null
+                ? { unitPrice: siteMix.soderPricePerTonne, subtotal: siteMix.soderCost }
+                : {}),
+            },
+            { name: 'Keverővíz', quantity: String(c.waterLiters), unit: 'liter' },
+            { name: 'Becsült betonacél', quantity: String(c.rebarKg), unit: 'kg' },
+            { name: 'Zsaluzási felület', quantity: String(c.formArea), unit: 'm²' },
+          ],
+          procurementItems: [
+            {
+              name: 'Cement (helyszíni keveréshez)',
+              neededText: `${c.totalCementKg} kg`,
+              packSizeText: '25 kg / zsák',
+              orderCountText: `${c.cementBags25kg} zsák`,
+              ...(siteMix.cementPricePerBag !== null && siteMix.cementCost !== null
+                ? { unitPrice: siteMix.cementPricePerBag, subtotal: siteMix.cementCost }
+                : {}),
+            },
+            {
+              name: 'Mosott sóder (0-24)',
+              neededText: `${c.soderTons} t`,
+              packSizeText: 'tonna',
+              orderCountText: `${c.soderTons} t (~${c.soderM3} m³)`,
+              ...(siteMix.soderPricePerTonne !== null && siteMix.soderCost !== null
+                ? { unitPrice: siteMix.soderPricePerTonne, subtotal: siteMix.soderCost }
+                : {}),
+            },
+            {
+              name: 'Keverővíz',
+              neededText: `${c.waterLiters} liter`,
+              packSizeText: 'liter',
+              orderCountText: `${c.waterLiters} liter`,
+            },
+          ],
+          costBreakdown,
+          explanation: {
+            formula: 'V_bruttó = V_nettó × (1 + r / 100)',
+            steps: [
+              `Nettó geometriai térfogat: ${c.netVol} m³.`,
+              `Kivitelezési ráhagyás (+${c.wastePercent}%): bruttó betonigény = ${c.grossVol} m³.`,
+              `Helyszíni keverési becslés (${c.grade} kategória): ${c.cementBags25kg} zsák cement (${c.totalCementKg} kg), ${c.soderTons} t mosott sóder (~${c.soderM3} m³), ${c.waterLiters} liter keverővíz.`,
+              siteMix.siteMixMaterialCost !== null
+                ? `Helyszíni anyagköltség (cement + sóder): ${siteMix.siteMixMaterialCost.toLocaleString('hu-HU')} Ft.`
+                : missingPriceMsg,
+            ],
+            note: 'A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.',
+          },
+        };
+      }
+
       const concreteSubtotal = Math.round(c.grossVol * calcConfig.concretePricePerM3);
       return {
         title: 'Beton & Zsaluzat Kalkulátor',
         inputsSummary: [
+          { label: 'Beszerzési mód', value: 'Transzportbeton' },
           { label: 'Szerkezet típusa', value: c.shape },
           { label: 'Méretek (H × Sz × M)', value: `${c.length} × ${c.width} × ${c.height} m` },
           ...(c.count ? [{ label: 'Darabszám', value: `${c.count} db` }] : []),
@@ -505,9 +687,6 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
             unitPrice: calcConfig.concretePricePerM3,
             subtotal: concreteSubtotal,
           },
-          { name: 'Cement (helyszíni keveréshez)', quantity: String(c.totalCementKg), unit: 'kg', note: `${c.cementBags25kg} zsák` },
-          { name: 'Mosott sóder (0-24)', quantity: String(c.soderTons), unit: 'tonna', note: `~${c.soderM3} m³` },
-          { name: 'Keverővíz', quantity: String(c.waterLiters), unit: 'liter' },
           { name: 'Becsült betonacél', quantity: String(c.rebarKg), unit: 'kg' },
           { name: 'Zsaluzási felület', quantity: String(c.formArea), unit: 'm²' },
         ],
@@ -520,8 +699,6 @@ function buildCalculatorReportInner(input: BuildCalculatorReportInput): Calculat
             unitPrice: calcConfig.concretePricePerM3,
             subtotal: concreteSubtotal,
           },
-          { name: 'Cement (helyszíni alternatíva)', neededText: `${c.totalCementKg} kg`, packSizeText: '25 kg / zsák', orderCountText: `${c.cementBags25kg} zsák` },
-          { name: 'Sóder (helyszíni alternatíva)', neededText: `${c.soderTons} t`, packSizeText: 'ömlesztett', orderCountText: `${c.soderTons} t` },
         ],
         costBreakdown,
         explanation: {

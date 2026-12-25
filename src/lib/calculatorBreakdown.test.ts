@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALCULATOR_CONFIG } from '../services/calculatorConfigService';
-import { buildCalculatorReport, calculatePaving, calculateUnderfloor, type BuildCalculatorReportInput } from './calculatorBreakdown';
+import { buildCalculatorReport, calculateConcreteSiteMixCosts, calculatePaving, calculateUnderfloor, type BuildCalculatorReportInput } from './calculatorBreakdown';
 
 function createBaseInput(
   activeTab: BuildCalculatorReportInput['activeTab'],
@@ -722,6 +722,129 @@ describe('calculatorBreakdown', () => {
       expect(legacyReport.materialItems[1].name).toBe('Esztrich beton (6,5 cm)');
       expect(legacyReport.materialItems[1].quantity).toBe('2.3');
       expect(legacyReport.materialItems[1].subtotal).toBe(expectedScreedCost);
+    });
+  });
+
+  describe('concrete procurement modes (ready_mix vs site_mix)', () => {
+    it('1, 2, 14 & 15. ready_mix is default, computes grossVol * concretePricePerM3, omits site_mix items, and stays backward-compatible without mode fields', () => {
+      const legacyReport = buildCalculatorReport(createBaseInput('concrete'));
+      expect(legacyReport.inputsSummary).toContainEqual({ label: 'Beszerzési mód', value: 'Transzportbeton' });
+      expect(legacyReport.materialItems[0].name).toBe('Transzportbeton (C20)');
+      expect(legacyReport.materialItems[0].subtotal).toBe(336000);
+      expect(legacyReport.procurementItems).toHaveLength(1);
+      expect(legacyReport.procurementItems[0].name).toBe('Transzportbeton (C20)');
+      expect(legacyReport.materialItems.some((item) => item.name.includes('Cement'))).toBe(false);
+      expect(legacyReport.materialItems.some((item) => item.name.includes('sóder'))).toBe(false);
+      expect(legacyReport.materialItems.some((item) => item.name.includes('Keverővíz'))).toBe(false);
+
+      const explicitReady = buildCalculatorReport(
+        createBaseInput('concrete', {
+          concrete: {
+            ...createBaseInput('concrete').concrete,
+            procurementMode: 'ready_mix',
+          },
+        })
+      );
+      expect(explicitReady.materialItems[0].subtotal).toBe(336000);
+      expect(explicitReady.procurementItems).toHaveLength(1);
+    });
+
+    it('3, 4, 5, 12, 13 & 16. site_mix computes cement, soder, and total cost, omits ready_mix items, preserves concrete volume, and includes professional warning', () => {
+      const baseConcrete = createBaseInput('concrete').concrete;
+      const siteCosts = calculateConcreteSiteMixCosts({
+        isReady: true,
+        cementBags25kg: baseConcrete.cementBags25kg, // 135
+        soderTons: baseConcrete.soderTons, // 19.43
+        cementPricePerBag: '2400',
+        soderPricePerTonne: '8500',
+      });
+      expect(siteCosts.hasValidPrices).toBe(true);
+      expect(siteCosts.cementCost).toBe(Math.round(135 * 2400)); // 324000
+      expect(siteCosts.soderCost).toBe(Math.round(19.43 * 8500)); // 165155
+      expect(siteCosts.siteMixMaterialCost).toBe(324000 + 165155); // 489155
+
+      const siteReport = buildCalculatorReport(
+        createBaseInput('concrete', {
+          concrete: {
+            ...baseConcrete,
+            procurementMode: 'site_mix',
+            cementPricePerBag: siteCosts.cementPricePerBag,
+            soderPricePerTonne: siteCosts.soderPricePerTonne,
+          },
+        })
+      );
+      expect(siteReport.inputsSummary).toContainEqual({ label: 'Beszerzési mód', value: 'Helyszíni betonkeverés' });
+      expect(siteReport.wasteSummary).toEqual({
+        netQuantity: 10,
+        wastePercent: 5,
+        grossQuantity: 10.5,
+        unit: 'm³',
+      });
+      expect(siteReport.materialItems.some((item) => item.name.includes('Transzportbeton'))).toBe(false);
+      expect(siteReport.procurementItems.some((item) => item.name.includes('Transzportbeton'))).toBe(false);
+      expect(siteReport.materialItems[0].name).toBe('Cement (helyszíni keveréshez)');
+      expect(siteReport.materialItems[0].subtotal).toBe(324000);
+      expect(siteReport.materialItems[1].name).toBe('Mosott sóder (0-24)');
+      expect(siteReport.materialItems[1].subtotal).toBe(165155);
+      expect(siteReport.materialItems[2].name).toBe('Keverővíz');
+      expect(siteReport.materialItems[2].subtotal).toBeUndefined();
+      expect(siteReport.explanation.note).toContain('tájékoztató jellegű becslések');
+      expect(siteReport.explanation.note).toContain('szabványos betonreceptúrának');
+    });
+
+    it('6-11. missing, empty, zero, negative, or non-numeric site_mix prices yield no total cost while keeping quantities available', () => {
+      const invalidPrices: Array<string | number> = ['', '   ', '0', 0, '-500', -1, 'abc', 'NaN', 'Infinity'];
+      for (const badPrice of invalidPrices) {
+        const missingCement = calculateConcreteSiteMixCosts({
+          isReady: true,
+          cementBags25kg: 135,
+          soderTons: 19.43,
+          cementPricePerBag: badPrice,
+          soderPricePerTonne: '8500',
+        });
+        expect(missingCement.hasValidPrices).toBe(false);
+        expect(missingCement.siteMixMaterialCost).toBeNull();
+
+        const missingSoder = calculateConcreteSiteMixCosts({
+          isReady: true,
+          cementBags25kg: 135,
+          soderTons: 19.43,
+          cementPricePerBag: '2400',
+          soderPricePerTonne: badPrice,
+        });
+        expect(missingSoder.hasValidPrices).toBe(false);
+        expect(missingSoder.siteMixMaterialCost).toBeNull();
+      }
+
+      const reportWithoutSoderPrice = buildCalculatorReport(
+        createBaseInput('concrete', {
+          concrete: {
+            ...createBaseInput('concrete').concrete,
+            procurementMode: 'site_mix',
+            cementPricePerBag: 2400,
+            soderPricePerTonne: null,
+          },
+        })
+      );
+      expect(reportWithoutSoderPrice.materialItems[0].quantity).toBe('135');
+      expect(reportWithoutSoderPrice.materialItems[1].quantity).toBe('19.43');
+      expect(reportWithoutSoderPrice.materialItems[0].subtotal).toBeUndefined();
+      expect(reportWithoutSoderPrice.materialItems[1].subtotal).toBeUndefined();
+      expect(reportWithoutSoderPrice.costBreakdown.hasPricing).toBe(false);
+    });
+
+    it('17. invalid concrete volume (isReady: false) produces no valid site_mix cost estimate', () => {
+      const invalidVol = calculateConcreteSiteMixCosts({
+        isReady: false,
+        cementBags25kg: 0,
+        soderTons: 0,
+        cementPricePerBag: '2400',
+        soderPricePerTonne: '8500',
+      });
+      expect(invalidVol.hasValidPrices).toBe(false);
+      expect(invalidVol.cementCost).toBeNull();
+      expect(invalidVol.soderCost).toBeNull();
+      expect(invalidVol.siteMixMaterialCost).toBeNull();
     });
   });
 });

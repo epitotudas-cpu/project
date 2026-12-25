@@ -43,7 +43,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import { CalculatorInput } from '../components/CalculatorInput';
 import { safeNum, parseNumberValue } from '../lib/calculatorUtils';
-import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculatePaving, calculateUnderfloor, type CablePricingMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
+import { buildCalculatorReport, buildFormworkReport, buildPlasterReport, buildRebarReport, calculateConcreteSiteMixCosts, calculatePaving, calculateUnderfloor, type CablePricingMode, type ConcreteProcurementMode, type DrywallGeometryMode, type PaintSurfaceMode, type PavingPalletMode } from '../lib/calculatorBreakdown';
 import {
   calculatePlaster,
   calculatePlasterCosts,
@@ -1296,7 +1296,14 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     return parsed !== null && parsed > 0 ? parsed : null;
   }, [userPrices.customCablePricePerM]);
 
+  const [concreteProcurementMode, setConcreteProcurementMode] = useState<ConcreteProcurementMode>('ready_mix');
+  const [cementPricePerBag, setCementPricePerBag] = useState<string>('');
+  const [soderPricePerTonne, setSoderPricePerTonne] = useState<string>('');
+
   const activePriceFields = useMemo<Array<{ key: string; label: string; unit: string; placeholder: string }>>(() => {
+    if (activeTab === 'concrete' && concreteProcurementMode === 'site_mix') {
+      return [];
+    }
     if (activeTab === 'masonry' && brickType === 'zsaluko30') {
       return [
         { key: 'masonryBrickPricePerPiece', label: 'Tégla / falazóelem ár', unit: 'Ft/db', placeholder: 'pl. 950' },
@@ -1324,9 +1331,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       return [];
     }
     return TAB_PRICE_FIELDS[activeTab] || [];
-  }, [activeTab, brickType, tilingType, cablePricingMode]);
+  }, [activeTab, brickType, tilingType, cablePricingMode, concreteProcurementMode]);
 
   const missingPriceLabels = useMemo(() => {
+    if (activeTab === 'concrete' && concreteProcurementMode === 'site_mix') {
+      const missing: string[] = [];
+      const cementParsed = parseNumberValue(cementPricePerBag);
+      if (cementParsed === null || !Number.isFinite(cementParsed) || cementParsed <= 0) {
+        missing.push('Cement egységár (Ft / 25 kg zsák)');
+      }
+      const soderParsed = parseNumberValue(soderPricePerTonne);
+      if (soderParsed === null || !Number.isFinite(soderParsed) || soderParsed <= 0) {
+        missing.push('Mosott sóder egységár (Ft / tonna)');
+      }
+      return missing;
+    }
     if (activeTab === 'tiling' && tilingType !== 'tile') {
       return ['Esztrich / vakolat zsákos egységár (jelenleg nem érhető el ebben a módban)'];
     }
@@ -1336,7 +1355,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         return parsed === null || parsed <= 0;
       })
       .map((f) => `${f.label} (${f.unit})`);
-  }, [activeTab, tilingType, activePriceFields, userPrices]);
+  }, [activeTab, concreteProcurementMode, cementPricePerBag, soderPricePerTonne, tilingType, activePriceFields, userPrices]);
 
   const hasRequiredPrices = missingPriceLabels.length === 0;
 
@@ -1694,6 +1713,14 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       rebarKg,
     };
   }, [concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, calcConfig.concreteDefaultWastePercent]);
+
+  const concreteSiteMixCosts = useMemo(() => calculateConcreteSiteMixCosts({
+    isReady: concreteCalc.isReady,
+    cementBags25kg: concreteCalc.cementBags25kg,
+    soderTons: concreteCalc.soderTons,
+    cementPricePerBag,
+    soderPricePerTonne,
+  }), [concreteCalc.isReady, concreteCalc.cementBags25kg, concreteCalc.soderTons, cementPricePerBag, soderPricePerTonne]);
 
   // --------------------------------------------------------------------------
   // 2. FALAZÓANYAG & HABARCS STATE
@@ -2385,7 +2412,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     let materialNet = 0;
     let machineryNet = 0;
     if (activeTab === 'concrete' && concreteCalc.isReady) {
-      materialNet = concreteCalc.grossVol * calcConfig.concretePricePerM3;
+      materialNet =
+        concreteProcurementMode === 'site_mix'
+          ? (concreteSiteMixCosts.hasValidPrices && concreteSiteMixCosts.siteMixMaterialCost !== null
+            ? concreteSiteMixCosts.siteMixMaterialCost
+            : 0)
+          : concreteCalc.grossVol * calcConfig.concretePricePerM3;
     } else if (activeTab === 'masonry' && masonryCalc.isReady) {
       materialNet = masonryCalc.isZsaluko
         ? masonryCalc.zsalukoConcreteM3 * calcConfig.concretePricePerM3 +
@@ -2449,7 +2481,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       vatAmount: Math.round(vatAmount),
       totalGross: Math.round(totalGross),
     };
-  }, [activeTab, concreteCalc, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, cablePricingMode, customCablePricePerM, calcConfig]);
+  }, [activeTab, concreteCalc, concreteProcurementMode, concreteSiteMixCosts, masonryCalc, insulationCalc, tilingCalc, drywallCalc, roofingCalc, rafterCalc, cableCalc, paintCalc, pavingCalc, earthCalc, underfloorCalc, cableLength, cablePricingMode, customCablePricePerM, calcConfig]);
 
   const activeReport = useMemo(() => {
     if (!isCurrentCalcReady) return null;
@@ -2487,6 +2519,9 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
         grade: cGrade,
         wastePercent: parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent,
         ...concreteCalc,
+        procurementMode: concreteProcurementMode,
+        cementPricePerBag: concreteSiteMixCosts.cementPricePerBag,
+        soderPricePerTonne: concreteSiteMixCosts.soderPricePerTonne,
       },
       masonry: {
         length: String(wLength || 0),
@@ -2588,7 +2623,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
   formworkInput, formworkCalc, formworkPricing, formworkCosts,
   rebarInput, rebarCalc, rebarPricing, rebarCosts,
   plasterInput, plasterCalc, plasterPricing, plasterCosts,
-    concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc,
+    concreteShape, cLength, cWidth, cHeight, cCount, cGrade, cWaste, concreteCalc, concreteProcurementMode, concreteSiteMixCosts,
     wLength, wHeight, wDeduction, wWaste, masonryCalc,
     insulationCm, insArea, insDeduction, insulationCalc,
     tilingType, tArea, tTileSize, tThicknessMm, tWaste, tilingCalc,
@@ -2609,13 +2644,25 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     let text = `=== ÉPÍTŐTUDÁS SZÁMÍTÁSI ÖSSZEGZŐ ===\nModul: `;
     if (activeTab === 'concrete') {
       text += `Beton & Zsaluzat Kalkulátor\n`;
+      text += `- Beszerzési mód: ${concreteProcurementMode === 'site_mix' ? 'Helyszíni betonkeverés' : 'Transzportbeton'}\n`;
       text += `- Típus / Alak: ${concreteShape}\n`;
       text += `- Nettó térfogat: ${concreteCalc.netVol} m³\n`;
       text += `- Bruttó betonigény (${parseNumberValue(cWaste) ?? calcConfig.concreteDefaultWastePercent}% ráhagyással): ${concreteCalc.grossVol} m³\n`;
-      text += `- Beton minőség: ${cGrade}\n`;
-      text += `- Cement szükséglet: ${concreteCalc.cementBags25kg} zsák (25 kg/zsák - össz: ${concreteCalc.totalCementKg} kg)\n`;
-      text += `- Sóder szükséglet: ${concreteCalc.soderTons} tonna (~${concreteCalc.soderM3} m³)\n`;
-      text += `- Keverővíz szükséglet: ${concreteCalc.waterLiters} liter\n`;
+      if (concreteProcurementMode === 'site_mix') {
+        text += `- Irányadó kategória: ${cGrade} (nem garantált szilárdsági osztály)\n`;
+        text += `- Cement szükséglet: ${concreteCalc.cementBags25kg} zsák (25 kg/zsák - össz: ${concreteCalc.totalCementKg} kg)\n`;
+        text += `- Mosott sóder (0-24) szükséglet: ${concreteCalc.soderTons} tonna (~${concreteCalc.soderM3} m³)\n`;
+        text += `- Keverővíz szükséglet: ${concreteCalc.waterLiters} liter\n`;
+        if (concreteSiteMixCosts.hasValidPrices && concreteSiteMixCosts.siteMixMaterialCost !== null) {
+          text += `- Cementköltség: ${(concreteSiteMixCosts.cementCost ?? 0).toLocaleString('hu-HU')} Ft | Sóderköltség: ${(concreteSiteMixCosts.soderCost ?? 0).toLocaleString('hu-HU')} Ft | Helyszíni anyagköltség: ${concreteSiteMixCosts.siteMixMaterialCost.toLocaleString('hu-HU')} Ft\n`;
+        } else {
+          text += `- Helyszíni anyagköltség: ármegadás szükséges (cement Ft/zsák és sóder Ft/tonna)\n`;
+        }
+        text += `- Megjegyzés: A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.\n`;
+      } else {
+        text += `- Beton minőség: ${cGrade}\n`;
+        text += `- Transzportbeton egységár: ${calcConfig.concretePricePerM3.toLocaleString('hu-HU')} Ft/m³ | Betonanyagköltség: ${Math.round(concreteCalc.grossVol * calcConfig.concretePricePerM3).toLocaleString('hu-HU')} Ft\n`;
+      }
       text += `- Becsült betonacél: ${concreteCalc.rebarKg} kg\n`;
       text += `- Zsaluzási felület: ${concreteCalc.formArea} m²\n`;
     } else if (activeTab === 'masonry') {
@@ -3459,6 +3506,60 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         onChange={setCWaste}
                         placeholder={`Alapértelmezett: ${calcConfig.concreteDefaultWastePercent}%`}
                       />
+                    </div>
+
+                    <div className="space-y-3 pt-2 border-t border-gray-100">
+                      <label className="block text-xs font-bold text-gray-700">Betonbeszerzési mód</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConcreteProcurementMode('ready_mix')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            concreteProcurementMode === 'ready_mix'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Transzportbeton
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConcreteProcurementMode('site_mix')}
+                          className={`py-2 px-3 rounded-xl text-xs font-bold transition-all border text-left cursor-pointer ${
+                            concreteProcurementMode === 'site_mix'
+                              ? 'bg-primary text-white border-primary shadow-sm'
+                              : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                          }`}
+                        >
+                          Helyszíni betonkeverés
+                        </button>
+                      </div>
+
+                      {concreteProcurementMode === 'site_mix' && (
+                        <div className="space-y-3 bg-amber-50/70 border border-amber-200 rounded-xl p-3">
+                          <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
+                            A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <CalculatorInput
+                              label="Cement egységár (Ft / 25 kg zsák)"
+                              step="50"
+                              value={cementPricePerBag}
+                              onChange={(v) => setCementPricePerBag(v.toString())}
+                              placeholder="pl. 2400"
+                              helpText="25 kg-os zsákos cement ára"
+                            />
+                            <CalculatorInput
+                              label="Mosott sóder egységár (Ft / tonna)"
+                              step="100"
+                              value={soderPricePerTonne}
+                              onChange={(v) => setSoderPricePerTonne(v.toString())}
+                              placeholder="pl. 8500"
+                              helpText="0–24 mm mosott sóder tonnaára"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -5427,33 +5528,86 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 ) : (
                   <div className="space-y-4 text-xs">
                     <div className="bg-white/5 p-4 rounded-2xl border border-white/10 space-y-1">
-                      <span className="text-gray-400 font-medium">Bruttó Betonigény (Veszteséggel):</span>
+                      <span className="text-gray-400 font-medium">
+                        Bruttó Betonigény ({concreteProcurementMode === 'site_mix' ? 'Helyszíni keverés' : 'Transzportbeton'}):
+                      </span>
                       <div className="text-2xl font-black text-accent">{concreteCalc.grossVol} m³</div>
                       <p className="text-[11px] text-gray-400">Nettó térfogat: {concreteCalc.netVol} m³</p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
-                        <span className="text-gray-400">Cement (25kg zsák)</span>
-                        <div className="text-base font-bold text-white">{concreteCalc.cementBags25kg} zsák</div>
-                        <span className="text-[10px] text-gray-400">({concreteCalc.totalCementKg} kg)</span>
+                    {concreteProcurementMode === 'ready_mix' ? (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Transzportbeton egységár</span>
+                          <div className="text-base font-bold text-white">{calcConfig.concretePricePerM3.toLocaleString('hu-HU')} Ft/m³</div>
+                        </div>
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Betonanyagköltség</span>
+                          <div className="text-base font-bold text-accent">{Math.round(concreteCalc.grossVol * calcConfig.concretePricePerM3).toLocaleString('hu-HU')} Ft</div>
+                        </div>
                       </div>
-                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
-                        <span className="text-gray-400">Sóder / Kavics</span>
-                        <div className="text-base font-bold text-white">{concreteCalc.soderTons} tonna</div>
-                        <span className="text-[10px] text-gray-400">(~{concreteCalc.soderM3} m³)</span>
-                      </div>
-                    </div>
+                    ) : (
+                      <>
+                        <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl p-3 space-y-1">
+                          <p className="text-[11px] text-amber-200 leading-relaxed">
+                            A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.
+                          </p>
+                          <p className="text-[10px] text-amber-300/90">
+                            Kiválasztott kategória: {cGrade} (helyszíni keverésnél nem jelent garantált szilárdsági osztályt).
+                          </p>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                            <span className="text-gray-400">Cement (25 kg zsák)</span>
+                            <div className="text-base font-bold text-white">{concreteCalc.cementBags25kg} zsák</div>
+                            <span className="text-[10px] text-gray-400">({concreteCalc.totalCementKg} kg)</span>
+                            {concreteSiteMixCosts.cementCost !== null && (
+                              <div className="text-[11px] font-bold text-accent pt-1">
+                                {concreteSiteMixCosts.cementCost.toLocaleString('hu-HU')} Ft
+                              </div>
+                            )}
+                          </div>
+                          <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                            <span className="text-gray-400">Mosott sóder (0-24)</span>
+                            <div className="text-base font-bold text-white">{concreteCalc.soderTons} tonna</div>
+                            <span className="text-[10px] text-gray-400">(~{concreteCalc.soderM3} m³)</span>
+                            {concreteSiteMixCosts.soderCost !== null && (
+                              <div className="text-[11px] font-bold text-accent pt-1">
+                                {concreteSiteMixCosts.soderCost.toLocaleString('hu-HU')} Ft
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="bg-white/5 p-3 rounded-xl border border-white/10">
+                          {concreteSiteMixCosts.hasValidPrices && concreteSiteMixCosts.siteMixMaterialCost !== null ? (
+                            <div className="flex items-center justify-between">
+                              <span className="text-gray-300 font-medium">Teljes helyszíni anyagköltség (cement + sóder)</span>
+                              <span className="text-base font-black text-accent">
+                                {concreteSiteMixCosts.siteMixMaterialCost.toLocaleString('hu-HU')} Ft
+                              </span>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-amber-300">
+                              A teljes helyszíni anyagköltség megjelenítéséhez add meg mindkét helyszíni egységárat (cement Ft/zsák és sóder Ft/tonna).
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    )}
 
                     <div className="grid grid-cols-3 gap-3">
                       <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
                         <span className="text-gray-400">Zsaluzási Felület</span>
                         <div className="text-base font-bold text-accent">{concreteCalc.formArea} m²</div>
                       </div>
-                      <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
-                        <span className="text-gray-400">Keverővíz</span>
-                        <div className="text-base font-bold text-white">{concreteCalc.waterLiters} liter</div>
-                      </div>
+                      {concreteProcurementMode === 'site_mix' && (
+                        <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
+                          <span className="text-gray-400">Keverővíz</span>
+                          <div className="text-base font-bold text-white">{concreteCalc.waterLiters} liter</div>
+                        </div>
+                      )}
                       <div className="bg-white/5 p-3 rounded-xl space-y-0.5 border border-white/5">
                         <span className="text-gray-400">Betonacél</span>
                         <div className="text-base font-bold text-accent">{concreteCalc.rebarKg} kg</div>
