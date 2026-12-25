@@ -124,4 +124,29 @@ describe('formworkCalculator', () => {
     expect(completeCosts.subtotalNet).toBe(completeCosts.materialNet + 50000 + 20000);
     expect(completeCosts.totalGross).toBe(completeCosts.subtotalNet + completeCosts.vatAmount);
   });
+
+  it('sizes panelsToProcure per concurrent cycle while keeping panelsPerCycle as total project panel equivalent', () => {
+    const singleCycle = calculateFormwork(baseInput({ reuseCycles: 1 }));
+    expect(singleCycle.isReady).toBe(true);
+    expect(singleCycle.panelsPerCycle).toBe(39);
+    expect(singleCycle.panelsToProcure).toBe(39);
+
+    const threeCycles = calculateFormwork(baseInput({ reuseCycles: 3 }));
+    expect(threeCycles.isReady).toBe(true);
+    expect(threeCycles.reuseCycles).toBe(3);
+    expect(threeCycles.panelsPerCycle).toBe(39);
+    expect(threeCycles.panelsToProcure).toBe(13); // ceil(39 / 3)
+    expect(threeCycles.lumberVolumeM3).toBe(singleCycle.lumberVolumeM3);
+    expect(threeCycles.propCount).toBe(singleCycle.propCount);
+
+    const twoCycles = calculateFormwork(baseInput({ reuseCycles: 2 }));
+    expect(twoCycles.isReady).toBe(true);
+    expect(twoCycles.panelsPerCycle).toBe(39);
+    expect(twoCycles.panelsToProcure).toBe(20); // ceil(39 / 2) rounds up
+
+    expect(calculateFormwork(baseInput({ reuseCycles: 0 })).isReady).toBe(false);
+    expect(calculateFormwork(baseInput({ reuseCycles: -1 })).isReady).toBe(false);
+    expect(calculateFormwork(baseInput({ reuseCycles: Number.NaN })).isReady).toBe(false);
+    expect(calculateFormwork(baseInput({ reuseCycles: Number.POSITIVE_INFINITY })).isReady).toBe(false);
+  });
 });

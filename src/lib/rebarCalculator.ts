@@ -437,7 +437,7 @@ export function calculateRebar(input: RebarInput): RebarResult {
 
   const totalProcurementText =
     input.workType === 'mesh' && meshSheetsCount !== undefined
-      ? `${meshSheetsCount} db hálótábla (${round2(grossLengthFm)} fm)`
+      ? `${stockBarsToOrder} db hálótábla (${round2(grossLengthFm)} fm)`
       : `${stockBarsToOrder} db × ${input.stockBarLengthM} m szál (${round2(totalWeightKg)} kg)`;
 
   return {

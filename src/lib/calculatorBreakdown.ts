@@ -901,10 +901,10 @@ export function buildFormworkReport(
     ],
     procurementItems: [
       {
-        name: 'Zsalutábla / zsaluhéj (1 ütem)',
-        neededText: `${result.netAreaM2} m²`,
+        name: 'Beszerzendő zsalutáblák',
+        neededText: `${result.panelsToProcure} db tábla`,
         packSizeText: `${result.panelAreaM2} m²/tábla`,
-        orderCountText: `${result.panelsPerCycle} db tábla`,
+        orderCountText: `${result.panelsToProcure} db tábla`,
         unitPrice: hasPricing ? (pricing.sheathingPricePerM2 ?? undefined) : undefined,
         subtotal: hasPricing ? costs.sheathingCostNet : undefined,
       },
@@ -947,7 +947,7 @@ export function buildFormworkReport(
       formula: 'A_nettó × (1 + ráhagyás%), Tábla = ceil(A_nettó / A_tábla), Faanyag V = L_bruttó × A_keresztmetszet',
       steps: [
         `Nettó zsaluzandó felület: ${result.netAreaM2} m², vágási veszteség (+${result.wastePercent}%): ${result.wasteAreaM2} m² → ${result.grossSheathingAreaM2} m².`,
-        `Zsalutáblák száma (1 ütemre): ${result.panelsPerCycle} db (${input.panelLengthM} × ${input.panelWidthM} m); merevítők: ${result.bracingCount} db (${result.bracingLengthFm} fm).`,
+        `Teljes projekt táblaigénye: ${result.panelsPerCycle} db (${input.panelLengthM} × ${input.panelWidthM} m), beszerzendő zsalutáblák (${result.reuseCycles} ciklus alapján): ${result.panelsToProcure} db; merevítők: ${result.bracingCount} db (${result.bracingLengthFm} fm).`,
         `Összes faanyag: ${result.lumberGrossFm} fm (${result.lumberVolumeM3} m³); támaszok: ${result.propCount} db; kötőelemek: ${result.tieCount} db.`,
       ],
       note: 'Mennyiségi becslés a megadott geometriai és kiosztási adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet; a támasz- és merevítés-kiosztást gyártói rendszeradat vagy felelős tervező határozza meg.',

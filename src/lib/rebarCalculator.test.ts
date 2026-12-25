@@ -292,4 +292,34 @@ describe('rebarCalculator', () => {
       expect(relDiff).toBeLessThan(0.002);
     }
   });
+
+  it('aligns mesh stockBarsToOrder and totalProcurementText across 0%, 5%, and 10% waste for 12 geometric sheets', () => {
+    const cases = [
+      { wastePercent: 0, expectedOrder: 12 },
+      { wastePercent: 5, expectedOrder: 13 },
+      { wastePercent: 10, expectedOrder: 14 },
+    ];
+
+    for (const { wastePercent, expectedOrder } of cases) {
+      const res = calculateRebar(
+        baseInput({
+          workType: 'mesh',
+          lengthM: 10,
+          widthM: 5,
+          meshSheetLengthM: 5,
+          meshSheetWidthM: 2.15,
+          meshOverlapCm: 15,
+          layers: 2,
+          diameterMm: 6,
+          spacingCm: 15,
+          secondarySpacingCm: 15,
+          wastePercent,
+        })
+      );
+      expect(res.isReady).toBe(true);
+      expect(res.meshSheetsCount).toBe(12);
+      expect(res.stockBarsToOrder).toBe(expectedOrder);
+      expect(res.totalProcurementText).toContain(`${expectedOrder} db hálótábla`);
+    }
+  });
 });

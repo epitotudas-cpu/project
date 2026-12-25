@@ -2678,7 +2678,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
     } else if (activeTab === 'formwork' && formworkCalc.isReady) {
       text += `Zsaluzási Kalkulátor — ${FORMWORK_WORK_TYPE_LABELS[fwWorkType]}\n`;
       text += `- Nettó zsaluzandó felület: ${formworkCalc.netAreaM2} m² | Bruttó zsaluhéj (+${formworkCalc.wastePercent}%): ${formworkCalc.grossSheathingAreaM2} m²\n`;
-      text += `- Zsalutáblák száma (1 ütem): ${formworkCalc.panelsPerCycle} db (${fwPanelLength} × ${fwPanelWidth} m)\n`;
+      text += `- Teljes projekt táblaigénye: ${formworkCalc.panelsPerCycle} db | Beszerzendő zsalutáblák (${formworkCalc.reuseCycles} ciklus): ${formworkCalc.panelsToProcure} db (${fwPanelLength} × ${fwPanelWidth} m)\n`;
       text += `- Faanyag (${fwLumberSection} cm): ${formworkCalc.lumberGrossFm} fm (${formworkCalc.lumberVolumeM3} m³)\n`;
       text += `- Merevítők: ${formworkCalc.bracingCount} db (${formworkCalc.bracingLengthFm} fm) | Támaszok: ${formworkCalc.propCount} db | Kötőelemek: ${formworkCalc.tieCount} db\n`;
       if (formworkCosts.hasRequiredPrices) {
@@ -5724,7 +5724,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       <span className="text-xs text-gray-400 font-medium">Nettó Zsaluzandó Felület ({FORMWORK_WORK_TYPE_LABELS[fwWorkType]})</span>
                       <div className="text-3xl font-black text-accent">{formworkCalc.netAreaM2} m²</div>
                       <p className="text-[11px] text-gray-300">
-                        Zsaluhéj vágási veszteséggel (+{formworkCalc.wastePercent}%): {formworkCalc.grossSheathingAreaM2} m² | 1 ütem: {formworkCalc.panelsPerCycle} db tábla
+                        Zsaluhéj vágási veszteséggel (+{formworkCalc.wastePercent}%): {formworkCalc.grossSheathingAreaM2} m² | Teljes projekt táblaigénye: {formworkCalc.panelsPerCycle} db | Beszerzendő zsalutáblák: {formworkCalc.panelsToProcure} db
                       </p>
                     </div>
 

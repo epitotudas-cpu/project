@@ -246,9 +246,8 @@ export function calculateFormwork(input: FormworkInput): FormworkResult {
 
   const panelAreaM2 = round3(input.panelLengthM * input.panelWidthM);
   const panelsPerCycle = Math.ceil(netAreaM2 / panelAreaM2);
-  // Reusable elements are sized for 1 concurrent cycle (or ceil(gross/cycles) when multi-cycle)
-  const reuseCycles = Math.floor(input.reuseCycles);
-  const panelsToProcure = Math.ceil(panelsPerCycle / 1); // Concurrent cycle requires panelsPerCycle; reuse divides effective project need per m²
+  const reuseCycles = Math.max(1, Math.floor(input.reuseCycles));
+  const panelsToProcure = Math.ceil(panelsPerCycle / reuseCycles);
 
   // Bracing (merevítők) along linear span using user-supplied bracingSpacingM
   let bracingCount = 0;
