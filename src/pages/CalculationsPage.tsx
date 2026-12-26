@@ -3679,8 +3679,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-700 flex items-center justify-center font-bold">
-                          <Building size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/concrete.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Beton &amp; Zsaluzat Számítás</h2>
@@ -3835,8 +3835,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center font-bold">
-                          <Home size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/masonry.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Falazóanyag &amp; Habarcs Számítás</h2>
@@ -3903,8 +3903,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold">
-                          <Zap size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/insulation.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Hőszigetelés &amp; U-érték Energetikai Kalkulátor</h2>
@@ -3976,8 +3976,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-bold">
-                          <Layers size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/tiling.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Vakolat, Esztrich &amp; Burkolat Kalkulátor</h2>
@@ -4080,8 +4080,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center font-bold">
-                          <Maximize2 size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/drywall.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Gipszkarton Kalkulátor</h2>
@@ -4189,8 +4189,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center font-bold">
-                          <Home size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/roofing.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Tetőfedés &amp; Cserép Kalkulátor</h2>
@@ -4238,8 +4238,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
-                          <Compass size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/rafter.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Szarufahossz &amp; Tetőszerkezet Kalkulátor</h2>
@@ -4325,8 +4325,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
-                          <Zap size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/cable.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Kábel Keresztmetszet &amp; Feszültségesés</h2>
@@ -4423,8 +4423,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-sky-100 text-sky-800 flex items-center justify-center font-bold">
-                          <Paintbrush size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/paint.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Festék &amp; Glettanyag Számítás</h2>
@@ -4536,8 +4536,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-800 flex items-center justify-center font-bold">
-                          <Layers size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/paving.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Térkő, Szegélykő &amp; Besöprőhomok</h2>
@@ -4647,8 +4647,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-800 flex items-center justify-center font-bold">
-                          <Truck size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/earthwork.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Földkitermelés &amp; Tömörítés</h2>
@@ -4738,8 +4738,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-800 flex items-center justify-center font-bold">
-                          <Flame size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/underfloor.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Padlófűtés Csőigény &amp; Hőigény</h2>
@@ -4817,8 +4817,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
-                          <Building size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/formwork.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Zsaluzási Kalkulátor</h2>
@@ -5353,8 +5353,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
-                          <Layers size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/rebar.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Betonacél- és Vasaláskalkulátor</h2>
@@ -5676,8 +5676,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
-                          <Paintbrush size={20} />
+                        <div className="w-10 h-10 rounded-xl border border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)] flex items-center justify-center shrink-0">
+                          <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/plaster.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[28px] h-[28px] object-contain" />
                         </div>
                         <div>
                           <h2 className="text-lg font-bold text-gray-900">Vakolási Kalkulátor</h2>
