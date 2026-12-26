@@ -453,7 +453,7 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
       case 'checklist':
         if (block.checkItems && block.checkItems.length > 0) {
           block.checkItems.forEach((ci) => {
-            if (ci.text.trim()) md += `- [ ] ${ci.text.trim()}\n`;
+            if (typeof ci?.text === 'string' && ci.text.trim()) md += `- [ ] ${ci.text.trim()}\n`;
           });
           md += `\n`;
         }
@@ -3571,7 +3571,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                         {block.type === 'checklist' && (
                           <div className="space-y-2">
-                            {block.checkItems?.map((ci, ciIdx) => (
+                            {block.checkItems?.filter((ci) => ci && typeof ci.text === 'string').map((ci, ciIdx) => (
                               <div key={ci.id} className="flex items-center gap-2">
                                 <CheckCircle2 size={16} className="text-gray-500 shrink-0" />
                                 <input
