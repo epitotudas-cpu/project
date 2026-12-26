@@ -3638,21 +3638,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                     <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 ${
                       isActive
                         ? ({
-                            concrete: 'border-cyan-500 bg-gradient-to-br from-cyan-400 to-cyan-600 shadow-[0_3px_10px_rgba(34,211,238,0.30)]',
-                            masonry: 'border-orange-500 bg-gradient-to-br from-orange-300 to-red-400 shadow-[0_3px_10px_rgba(251,146,60,0.30)]',
-                            insulation: 'border-teal-500 bg-gradient-to-br from-teal-400 to-teal-600 shadow-[0_3px_10px_rgba(45,212,191,0.30)]',
-                            tiling: 'border-blue-500 bg-gradient-to-br from-blue-400 to-indigo-500 shadow-[0_3px_10px_rgba(96,165,250,0.30)]',
-                            drywall: 'border-emerald-500 bg-gradient-to-br from-emerald-400 to-green-600 shadow-[0_3px_10px_rgba(52,211,153,0.30)]',
-                            roofing: 'border-amber-500 bg-gradient-to-br from-amber-300 to-yellow-500 shadow-[0_3px_10px_rgba(251,191,36,0.30)]',
-                            rafter: 'border-violet-500 bg-gradient-to-br from-violet-400 to-purple-600 shadow-[0_3px_10px_rgba(167,139,250,0.30)]',
-                            cable: 'border-indigo-500 bg-gradient-to-br from-indigo-400 to-indigo-700 shadow-[0_3px_10px_rgba(129,140,248,0.30)]',
-                            paint: 'border-pink-500 bg-gradient-to-br from-pink-400 to-rose-600 shadow-[0_3px_10px_rgba(236,72,153,0.30)]',
-                            paving: 'border-slate-500 bg-gradient-to-br from-slate-400 to-slate-600 shadow-[0_3px_10px_rgba(100,116,139,0.30)]',
-                            earthwork: 'border-lime-500 bg-gradient-to-br from-lime-400 to-green-600 shadow-[0_3px_10px_rgba(132,204,22,0.30)]',
-                            underfloor: 'border-rose-500 bg-gradient-to-br from-rose-400 to-red-600 shadow-[0_3px_10px_rgba(251,113,133,0.30)]',
-                            formwork: 'border-fuchsia-500 bg-gradient-to-br from-fuchsia-400 to-purple-700 shadow-[0_3px_10px_rgba(217,70,239,0.30)]',
-                            rebar: 'border-sky-300 bg-gradient-to-br from-sky-200 to-blue-400 shadow-[0_3px_10px_rgba(125,211,252,0.38)]',
-                            plaster: 'border-red-500 bg-gradient-to-br from-red-400 to-red-700 shadow-[0_3px_10px_rgba(239,68,68,0.30)]'
+                            concrete: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            masonry: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            insulation: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            tiling: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            drywall: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            roofing: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            rafter: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            cable: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            paint: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            paving: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            earthwork: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            underfloor: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            formwork: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            rebar: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]',
+                            plaster: 'border-gray-200 bg-gray-100 shadow-[inset_3px_3px_7px_rgba(15,23,42,0.10),inset_-3px_-3px_7px_rgba(255,255,255,0.9)]'
                           }[tab.id] || 'border-teal-500 bg-gradient-to-br from-teal-400 to-cyan-600 shadow-[0_3px_10px_rgba(45,212,191,0.30)]')
                         : 'border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)]'
                     }`}>
