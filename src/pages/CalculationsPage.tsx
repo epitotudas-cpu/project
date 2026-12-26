@@ -3606,7 +3606,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 <ArrowLeft size={16} /> Vissza a Számítási Tudásbázishoz
               </button>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-6 gap-2 bg-white p-2 rounded-2xl border border-gray-200 shadow-sm">
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-6 gap-2.5 bg-slate-50/70 p-2.5 rounded-2xl border border-gray-200 shadow-sm">
               {[
                 { id: 'concrete', label: 'Beton & Zsaluzat', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/concrete.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
                 { id: 'masonry', label: 'Falazás & Tégla', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/masonry.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
@@ -3629,14 +3629,18 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <button
                     key={tab.id}
                     onClick={() => navigateToInteractive(tab.id as CalculatorTab)}
-                    className={`flex items-center justify-center gap-2 px-3 py-3 rounded-xl font-bold text-xs transition-all ${
+                    className={`group flex min-h-[72px] items-center gap-2.5 rounded-xl border px-2.5 py-3 text-xs font-bold transition-all duration-200 active:scale-[0.98] ${
                       isActive
-                        ? 'bg-primary text-white shadow-md'
-                        : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                        ? 'border-primary bg-primary text-white shadow-md shadow-primary/20'
+                        : 'border-gray-200 bg-gray-50/90 text-gray-700 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] hover:border-gray-300 hover:bg-white hover:shadow-sm'
                     }`}
                   >
-                    {tab.icon}
-                    <span>{tab.label}</span>
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1.5 shadow-sm ${
+                      isActive ? 'border-white/20 bg-white' : 'border-gray-100 bg-white'
+                    }`}>
+                      <span className="h-full w-full [&>img]:h-full [&>img]:w-full [&>img]:object-contain">{tab.icon}</span>
+                    </span>
+                    <span className="min-w-0 flex-1 text-center leading-tight">{tab.label}</span>
                   </button>
                 );
               })}
