@@ -309,7 +309,8 @@ export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React
   return nodes.length === 1 ? nodes[0] : <>{nodes}</>;
 }
 
-function ArticleContentRenderer({ content }: { content: string }) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function ArticleContentRenderer({ content }: { content: string }) {
   const { blocks } = parseBlocksFromContent(content);
   const [activeLightboxImg, setActiveLightboxImg] = useState<{ url: string; alt: string; caption?: string } | null>(null);
 
