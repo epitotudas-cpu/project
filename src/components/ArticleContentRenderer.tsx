@@ -372,8 +372,8 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
 
             const sourceLine = renderImageSourceLine(block.imageSource, block.imageSourceUrl);
 
-            return (
-              <figure key={block.id || index} className={`my-8 rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${widthClass} ${alignClass}`}>
+            const figure = (
+              <figure className={`rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${block.content?.trim() ? 'w-full' : `${widthClass} ${alignClass}`}`}>
                 <img src={block.imageUrl} alt={block.imageAlt || ''} className="w-full h-auto max-h-[550px] object-cover" loading="lazy" />
                 {(block.imageCaption || sourceLine) && (
                   <figcaption className="p-3.5 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
@@ -383,6 +383,19 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
                 )}
               </figure>
             );
+
+            if (block.content?.trim()) {
+              return (
+                <div key={block.id || index} className="my-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+                  {figure}
+                  <div className="min-w-0 text-sm md:text-base text-gray-800 leading-relaxed">
+                    {renderFormattedTextBlock(block.content, `image-text-${block.id || index}`)}
+                  </div>
+                </div>
+              );
+            }
+
+            return <div key={block.id || index} className="my-8">{figure}</div>;
           }
 
           case 'gallery': {
