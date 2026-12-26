@@ -26,7 +26,7 @@ import {
   Video,
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
-import { ArticleContentRenderer, renderFormattedInlineText, renderFormattedTextBlock } from '../components/ArticleContentRenderer';
+import { ArticleContentRenderer } from '../components/ArticleContentRenderer';
 export { renderFormattedInlineText, renderFormattedTextBlock } from '../components/ArticleContentRenderer';
 import { getArticleBySlug, getCategories } from '../lib/api';
 import { incrementArticleViews } from '../services/articleService';
