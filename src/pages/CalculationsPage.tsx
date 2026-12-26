@@ -316,9 +316,9 @@ const MAIN_CATEGORIES: MainCategory[] = [
     subtitle: 'ALAPOK',
     description: 'Mértékegységek, átváltások, százalékok, arányok, sűrűség.',
     icon: Ruler,
-    badgeColor: 'text-amber-700 bg-amber-100 border-amber-300',
-    bgColor: 'bg-amber-50/60 hover:bg-amber-50',
-    borderColor: 'border-amber-200 hover:border-amber-400',
+    badgeColor: 'text-gray-700 bg-gray-100 border-gray-300',
+    bgColor: 'bg-gray-50 hover:bg-gray-50',
+    borderColor: 'border-gray-200 hover:border-gray-300',
   },
   {
     id: 'geometria',
@@ -376,9 +376,9 @@ const MAIN_CATEGORIES: MainCategory[] = [
     subtitle: 'VILLANYSZERELÉS',
     description: 'Kábel keresztmetszet, feszültségesés, áramfelvétel és biztosítékok.',
     icon: Zap,
-    badgeColor: 'text-amber-800 bg-amber-100 border-amber-300',
-    bgColor: 'bg-amber-50/60 hover:bg-amber-50',
-    borderColor: 'border-amber-200 hover:border-amber-400',
+    badgeColor: 'text-gray-800 bg-gray-100 border-gray-300',
+    bgColor: 'bg-gray-50 hover:bg-gray-50',
+    borderColor: 'border-gray-200 hover:border-gray-300',
   },
   {
     id: 'festes',
@@ -3341,7 +3341,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                             {item.level}
                           </span>
                           {item.calculatorTab && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-gray-100 text-gray-800 border border-gray-300 flex items-center gap-1">
                               <Calculator size={11} /> Kalkulátor elérhető
                             </span>
                           )}
@@ -3489,15 +3489,15 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                 <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                   Gyakorlati példa
                 </h2>
-                <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-5 space-y-3">
-                  <h3 className="font-bold text-amber-900 text-sm">{activeCalculationObj.gyakorlatiPelda.title}</h3>
-                  <div className="space-y-1.5 font-mono text-xs text-amber-950">
+                <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 space-y-3">
+                  <h3 className="font-bold text-gray-900 text-sm">{activeCalculationObj.gyakorlatiPelda.title}</h3>
+                  <div className="space-y-1.5 font-mono text-xs text-gray-900">
                     {activeCalculationObj.gyakorlatiPelda.steps.map((st, idx) => (
                       <div key={idx}>• {st}</div>
                     ))}
                   </div>
-                  <div className="pt-2 border-t border-amber-200/60 font-bold text-xs text-amber-900 flex items-center gap-2">
-                    <CheckCircle2 size={16} className="text-amber-700 shrink-0" />
+                  <div className="pt-2 border-t border-gray-200 font-bold text-xs text-gray-900 flex items-center gap-2">
+                    <CheckCircle2 size={16} className="text-gray-700 shrink-0" />
                     <span>{activeCalculationObj.gyakorlatiPelda.result}</span>
                   </div>
                 </div>
@@ -3661,7 +3661,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-700 flex items-center justify-center font-bold">
                           <Building size={20} />
                         </div>
                         <div>
@@ -3782,8 +3782,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
 
                       {concreteProcurementMode === 'site_mix' && (
-                        <div className="space-y-3 bg-amber-50/70 border border-amber-200 rounded-xl p-3">
-                          <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
+                        <div className="space-y-3 bg-gray-50 border border-gray-200 rounded-xl p-3">
+                          <p className="text-[11px] text-gray-900 leading-relaxed font-medium">
                             A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4046,7 +4046,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         )}
 
                         {tilingType === 'plaster' && (
-                          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 leading-relaxed">
+                          <div className="bg-gray-50 border border-gray-200 rounded-xl p-3 text-xs text-gray-900 leading-relaxed">
                             <strong>Tájékoztatás:</strong> Ez a nézet csak általános mennyiségi becslést ad (19 kg/m²/cm). A részletes, gyártói anyagnormákon (kg/m²/mm) alapuló vakolási számítás és teljes árkalkuláció a fenti kalkulátorválasztó sáv <strong>Vakolás</strong> fülében található dedikált Vakolás kalkulátorban érhető el.
                           </div>
                         )}
@@ -4220,7 +4220,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
                           <Compass size={20} />
                         </div>
                         <div>
@@ -4307,7 +4307,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
                           <Zap size={20} />
                         </div>
                         <div>
@@ -4351,7 +4351,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                             onClick={() => setCableMaterial('cu')}
                             className={`py-2.5 px-3 rounded-xl text-xs font-bold transition-all border ${
                               cableMaterial === 'cu'
-                                ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                                ? 'bg-gray-700 text-white border-gray-700 shadow-sm'
                                 : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
                             }`}
                           >
@@ -4799,7 +4799,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
                           <Building size={20} />
                         </div>
                         <div>
@@ -5109,7 +5109,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       )}
 
                       {fwCostMode !== 'purchase' && (
-                        <div className="space-y-3 bg-amber-50/60 border border-amber-200 rounded-xl p-3">
+                        <div className="space-y-3 bg-gray-50 border border-gray-200 rounded-xl p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-bold text-gray-800">Zsalutábla bérlési beállítások</span>
                             <div className="flex flex-wrap gap-1.5">
@@ -5335,7 +5335,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
                           <Layers size={20} />
                         </div>
                         <div>
@@ -5658,7 +5658,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   <div className="space-y-6">
                     <div className="flex items-center justify-between border-b border-gray-100 pb-4">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center font-bold">
+                        <div className="w-10 h-10 rounded-xl bg-gray-100 text-gray-800 flex items-center justify-center font-bold">
                           <Paintbrush size={20} />
                         </div>
                         <div>
@@ -5896,7 +5896,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
                 )}
 
-                {/* 💰 USER IN-MEMORY PRICE INPUTS (CURRENT CALCULATION ONLY) */}
+                {/* USER IN-MEMORY PRICE INPUTS (CURRENT CALCULATION ONLY) */}
                 {activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && !(activeTab === 'tiling' && tilingType !== 'tile') && (
                 <div className="mt-6 pt-6 border-t border-gray-200 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -6050,11 +6050,11 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
                     ) : (
                       <>
-                        <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl p-3 space-y-1">
-                          <p className="text-[11px] text-amber-200 leading-relaxed">
+                        <div className="bg-white/5 border border-white/20 rounded-xl p-3 space-y-1">
+                          <p className="text-[11px] text-gray-200 leading-relaxed">
                             A feltüntetett anyagmennyiségek tájékoztató jellegű becslések. Nem minősülnek szabványos betonreceptúrának, és nem igazolják a megadott betonminőség vagy szerkezeti megfelelőség elérését.
                           </p>
-                          <p className="text-[10px] text-amber-300/90">
+                          <p className="text-[10px] text-gray-100/90">
                             Kiválasztott kategória: {cGrade} (helyszíni keverésnél nem jelent garantált szilárdsági osztályt).
                           </p>
                         </div>
@@ -6091,7 +6091,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                               </span>
                             </div>
                           ) : (
-                            <p className="text-[11px] text-amber-300">
+                            <p className="text-[11px] text-gray-100">
                               A teljes helyszíni anyagköltség megjelenítéséhez add meg mindkét helyszíni egységárat (cement Ft/zsák és sóder Ft/tonna).
                             </p>
                           )}
@@ -6652,20 +6652,20 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
                     </div>
 
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                    <div className="bg-white/5 border border-white/20 rounded-xl p-3 text-[11px] text-gray-200 leading-relaxed">
                       <strong>Szakmai megjegyzés:</strong> Mennyiségi becslés a megadott adatok alapján. Nem helyettesíti a statikai, betonnyomási vagy munkavédelmi méretezési tervet.
                     </div>
                   </div>
                 ))}
 
-                {/* 💰 DYNAMIC COST ESTIMATION BOX */}
+                {/* DYNAMIC COST ESTIMATION BOX */}
                 {isCurrentCalcReady && activeTab === 'formwork' && (
-                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                  <div className="bg-[#141414] border border-white/20 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                        💰 Becsült Zsaluzási Költségösszesítő ({fwCostMode === 'rental' ? 'Bérlés' : fwCostMode === 'compare' ? 'Összehasonlítás' : 'Vásárlás'})
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        Becsült Zsaluzási Költségösszesítő ({fwCostMode === 'rental' ? 'Bérlés' : fwCostMode === 'compare' ? 'Összehasonlítás' : 'Vásárlás'})
                       </span>
-                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                      <span className="text-[10px] bg-white/5 text-gray-100 border border-white/20 px-2 py-0.5 rounded-full font-mono">
                         {(fwCostMode === 'compare' ? formworkAdvancedCosts.isComparisonReady : formworkAdvancedCosts.active.hasRequiredPrices)
                           ? 'Megadott árak alapján'
                           : 'Árbevitel szükséges'}
@@ -6681,7 +6681,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                     {fwCostMode === 'compare' ? (
                       !formworkAdvancedCosts.isComparisonReady ? (
                         <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
-                          <div className="font-bold text-amber-300">
+                          <div className="font-bold text-gray-100">
                             Az összehasonlítás megjelenítéséhez add meg mindkét mód hiányzó adatait:
                           </div>
                           <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
@@ -6704,7 +6704,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                               <div className="text-base font-black text-accent">{formworkAdvancedCosts.rental.totalGross.toLocaleString('hu-HU')} Ft bruttó</div>
                             </div>
                           </div>
-                          <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between text-xs">
+                          <div className="bg-gradient-to-r from-white/10 to-white/5 border border-white/20 p-3 rounded-xl flex items-center justify-between text-xs">
                             <span className="text-gray-200 font-bold">
                               {formworkAdvancedCosts.lowerGrossOption === 'purchase'
                                 ? 'A megadott adatok alapján a vásárlás alacsonyabb'
@@ -6712,7 +6712,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                                   ? 'A megadott adatok alapján a bérlés alacsonyabb'
                                   : 'A két opció bruttó összege megegyezik'}
                             </span>
-                            <span className="text-base font-black text-amber-300">
+                            <span className="text-base font-black text-gray-100">
                               Δ {formworkAdvancedCosts.differenceGross.toLocaleString('hu-HU')} Ft
                             </span>
                           </div>
@@ -6726,7 +6726,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       )
                     ) : !formworkAdvancedCosts.active.hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
-                        <div className="font-bold text-amber-300">
+                        <div className="font-bold text-gray-100">
                           A végösszeg számításához add meg a szükséges adatokat:
                         </div>
                         <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
@@ -6748,16 +6748,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           </div>
                           <div className="bg-white/5 p-2.5 rounded-xl">
                             <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
-                            <div className="text-sm font-extrabold text-amber-300">{formworkAdvancedCosts.active.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-sm font-extrabold text-gray-100">{formworkAdvancedCosts.active.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                         </div>
 
-                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                        <div className="bg-gradient-to-r from-white/10 to-white/5 border border-white/20 p-3 rounded-xl flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
                             <div className="text-xs text-gray-400 font-mono">({formworkAdvancedCosts.active.vatRatePercent}% ÁFA-val)</div>
                           </div>
-                          <div className="text-xl font-black text-amber-300">
+                          <div className="text-xl font-black text-gray-100">
                             {formworkAdvancedCosts.active.totalGross.toLocaleString('hu-HU')} Ft
                           </div>
                         </div>
@@ -6827,27 +6827,27 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       </div>
                     )}
 
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                    <div className="bg-white/5 border border-white/20 rounded-xl p-3 text-[11px] text-gray-200 leading-relaxed">
                       <strong>Szakmai megjegyzés:</strong> A kalkuláció mennyiségi becslés. Nem helyettesíti a statikai tervet, a vasalási tervet vagy a felelős tervező által meghatározott szerkezeti kialakítást.
                     </div>
                   </div>
                 ))}
 
-                {/* 💰 DYNAMIC COST ESTIMATION BOX — REBAR */}
+                {/* DYNAMIC COST ESTIMATION BOX — REBAR */}
                 {isCurrentCalcReady && activeTab === 'rebar' && (
-                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                  <div className="bg-[#141414] border border-white/20 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                        💰 Becsült Vasalási Költségösszesítő
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        Becsült Vasalási Költségösszesítő
                       </span>
-                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                      <span className="text-[10px] bg-white/5 text-gray-100 border border-white/20 px-2 py-0.5 rounded-full font-mono">
                         {rebarCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
                       </span>
                     </div>
 
                     {!rebarCosts.hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
-                        <div className="font-bold text-amber-300">
+                        <div className="font-bold text-gray-100">
                           A végösszeg számításához add meg a szükséges egységárat:
                         </div>
                         <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
@@ -6869,16 +6869,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           </div>
                           <div className="bg-white/5 p-2.5 rounded-xl">
                             <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
-                            <div className="text-sm font-extrabold text-amber-300">{rebarCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-sm font-extrabold text-gray-100">{rebarCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                         </div>
 
-                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                        <div className="bg-gradient-to-r from-white/10 to-white/5 border border-white/20 p-3 rounded-xl flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
                             <div className="text-xs text-gray-400 font-mono">({rebarCosts.vatRatePercent}% ÁFA-val)</div>
                           </div>
-                          <div className="text-xl font-black text-amber-300">
+                          <div className="text-xl font-black text-gray-100">
                             {rebarCosts.totalGross.toLocaleString('hu-HU')} Ft
                           </div>
                         </div>
@@ -6943,27 +6943,27 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                       )}
                     </div>
 
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-[11px] text-amber-200 leading-relaxed">
+                    <div className="bg-white/5 border border-white/20 rounded-xl p-3 text-[11px] text-gray-200 leading-relaxed">
                       <strong>Szakmai megjegyzés:</strong> A kalkulátor mennyiségi és költségbecslést ad. Nem helyettesíti a gyártói technológiai előírásokat, a műszaki specifikációt vagy a szakember által meghatározott rétegrendet.
                     </div>
                   </div>
                 ))}
 
-                {/* 💰 DYNAMIC COST ESTIMATION BOX — PLASTER */}
+                {/* DYNAMIC COST ESTIMATION BOX — PLASTER */}
                 {isCurrentCalcReady && activeTab === 'plaster' && (
-                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                  <div className="bg-[#141414] border border-white/20 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                        💰 Becsült Vakolási Költségösszesítő
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        Becsült Vakolási Költségösszesítő
                       </span>
-                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                      <span className="text-[10px] bg-white/5 text-gray-100 border border-white/20 px-2 py-0.5 rounded-full font-mono">
                         {plasterCosts.hasRequiredPrices ? 'Megadott árak alapján' : 'Árbevitel szükséges'}
                       </span>
                     </div>
 
                     {!plasterCosts.hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
-                        <div className="font-bold text-amber-300">
+                        <div className="font-bold text-gray-100">
                           A végösszeg számításához add meg a szükséges egységárakat:
                         </div>
                         <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
@@ -6985,16 +6985,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           </div>
                           <div className="bg-white/5 p-2.5 rounded-xl">
                             <div className="text-gray-400">Szállítás &amp; Egyéb:</div>
-                            <div className="text-sm font-extrabold text-amber-300">{plasterCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
+                            <div className="text-sm font-extrabold text-gray-100">{plasterCosts.otherTotalNet.toLocaleString('hu-HU')} Ft</div>
                           </div>
                         </div>
 
-                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                        <div className="bg-gradient-to-r from-white/10 to-white/5 border border-white/20 p-3 rounded-xl flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
                             <div className="text-xs text-gray-400 font-mono">({plasterCosts.vatRatePercent}% ÁFA-val)</div>
                           </div>
-                          <div className="text-xl font-black text-amber-300">
+                          <div className="text-xl font-black text-gray-100">
                             {plasterCosts.totalGross.toLocaleString('hu-HU')} Ft
                           </div>
                         </div>
@@ -7003,27 +7003,27 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   </div>
                 )}
 
-                {/* 💰 DYNAMIC COST ESTIMATION BOX */}
+                {/* DYNAMIC COST ESTIMATION BOX */}
                 {isCurrentCalcReady && activeTab !== 'formwork' && activeTab !== 'rebar' && activeTab !== 'plaster' && !(activeTab === 'tiling' && tilingType === 'plaster') && (
-                  <div className="bg-[#141414] border border-amber-500/30 rounded-2xl p-4 space-y-3">
+                  <div className="bg-[#141414] border border-white/20 rounded-2xl p-4 space-y-3">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
-                      <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                        💰 Becsült Anyag- és Munkadíj Összesítő
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        Becsült Anyag- és Munkadíj Összesítő
                       </span>
-                      <span className="text-[10px] bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-mono">
+                      <span className="text-[10px] bg-white/5 text-gray-100 border border-white/20 px-2 py-0.5 rounded-full font-mono">
                         {hasRequiredPrices ? (activeTab === 'tiling' && tilingType === 'tile' ? 'Részleges árkalkuláció' : 'Megadott árak alapján') : 'Árbevitel szükséges'}
                       </span>
                     </div>
 
                     {activeTab === 'tiling' && tilingType === 'tile' && hasRequiredPrices && (
-                      <div className="bg-amber-500/10 border border-amber-400/30 rounded-xl px-3 py-2 text-[11px] text-amber-200 leading-relaxed">
+                      <div className="bg-white/5 border border-white/20 rounded-xl px-3 py-2 text-[11px] text-gray-200 leading-relaxed">
                         <strong>Részleges költségbecslés:</strong> A végösszeg csak a burkolólap és a csemperagasztó árát tartalmazza; a fugázó, a kenhető vízszigetelés és a mélyalapozó költsége nincs benne.
                       </div>
                     )}
 
                     {!hasRequiredPrices ? (
                       <div className="bg-white/5 border border-white/10 rounded-xl p-3 space-y-1.5 text-xs">
-                        <div className="font-bold text-amber-300">
+                        <div className="font-bold text-gray-100">
                           A végösszeg számításához add meg a szükséges egységárakat:
                         </div>
                         <ul className="list-disc list-inside text-gray-300 space-y-0.5 text-[11px]">
@@ -7045,7 +7045,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           {costEstimate.machineryNet > 0 && (
                             <div className="bg-white/5 p-2.5 rounded-xl">
                               <div className="text-gray-400">Gépi földmunka:</div>
-                              <div className="text-sm font-extrabold text-amber-300">{costEstimate.machineryNet.toLocaleString('hu-HU')} Ft</div>
+                              <div className="text-sm font-extrabold text-gray-100">{costEstimate.machineryNet.toLocaleString('hu-HU')} Ft</div>
                             </div>
                           )}
                           <div className="bg-white/5 p-2.5 rounded-xl">
@@ -7054,12 +7054,12 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                           </div>
                         </div>
 
-                        <div className="bg-gradient-to-r from-amber-500/20 to-amber-600/10 border border-amber-500/40 p-3 rounded-xl flex items-center justify-between">
+                        <div className="bg-gradient-to-r from-white/10 to-white/5 border border-white/20 p-3 rounded-xl flex items-center justify-between">
                           <div>
                             <div className="text-[10px] text-gray-300 uppercase tracking-wider font-bold">Várható Bruttó Összesen</div>
                             <div className="text-xs text-gray-400 font-mono">({calcConfig.vatRatePercent}% ÁFA-val)</div>
                           </div>
-                          <div className="text-xl font-black text-amber-300">
+                          <div className="text-xl font-black text-gray-100">
                             {costEstimate.totalGross.toLocaleString('hu-HU')} Ft
                           </div>
                         </div>
@@ -7102,7 +7102,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                               <span className="text-gray-300">
                                 Nettó: <strong className="text-white">{activeReport.wasteSummary.netQuantity} {activeReport.wasteSummary.unit}</strong>
                               </span>
-                              <span className="text-amber-300 font-bold">
+                              <span className="text-gray-100 font-bold">
                                 Ráhagyás: +{activeReport.wasteSummary.wastePercent}%
                               </span>
                               <span className="text-gray-300">
@@ -7191,7 +7191,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                             ))}
                           </ul>
                           {activeReport.explanation.note && (
-                            <p className="text-[10px] text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg p-2">
+                            <p className="text-[10px] text-gray-100 bg-white/5 border border-white/15 rounded-lg p-2">
                               {activeReport.explanation.note}
                             </p>
                           )}
