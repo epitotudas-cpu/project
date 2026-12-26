@@ -335,6 +335,7 @@ export function ArticleContentRenderer({ content }: { content: string }) {
         >
           <div className="relative max-w-5xl w-full max-h-[90vh] flex flex-col items-center justify-center" onClick={(e) => e.stopPropagation()}>
             <button
+              type="button"
               onClick={() => setActiveLightboxImg(null)}
               className="absolute -top-10 right-0 text-white hover:text-accent font-bold text-sm flex items-center gap-1 bg-black/50 px-3 py-1 rounded-full border border-white/20"
             >
