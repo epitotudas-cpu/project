@@ -25,6 +25,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
 import ConfirmDialog from './ConfirmDialog';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
+import { MAX_ARTICLE_IMAGE_BYTES, uploadArticleImage } from '../services/articleImageService';
 
 export interface EditArticleModalProps {
   article: Article | null; // null = create mode
@@ -1290,6 +1291,8 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const [linkPopoverOpen, setLinkPopoverOpen] = useState(false);
   const [linkUrlInput, setLinkUrlInput] = useState('https://');
   const [linkError, setLinkError] = useState<string | null>(null);
+  const [uploadingImageBlockId, setUploadingImageBlockId] = useState<string | null>(null);
+  const [imageUploadError, setImageUploadError] = useState<{ blockId: string; message: string } | null>(null);
   const [, setToolbarTick] = useState(0);
   const editorInstancesRef = useRef<Record<string, Editor | null>>({});
 
@@ -1389,6 +1392,32 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       setDirty(true);
       return next;
     });
+  }
+
+  async function handleArticleImageUpload(blockId: string, file: File, galleryIndex?: number) {
+    const uploadId = typeof galleryIndex === 'number' ? `${blockId}:${galleryIndex}` : blockId;
+    setImageUploadError(null);
+    setUploadingImageBlockId(uploadId);
+    try {
+      const uploaded = await uploadArticleImage(file);
+      updateBlocks((prev) => prev.map((block) => {
+        if (block.id !== blockId) return block;
+        if (typeof galleryIndex === 'number') {
+          const galleryImages = [...(block.galleryImages || [])];
+          if (!galleryImages[galleryIndex]) return block;
+          galleryImages[galleryIndex] = { ...galleryImages[galleryIndex], url: uploaded.url };
+          return { ...block, galleryImages };
+        }
+        return { ...block, imageUrl: uploaded.url };
+      }));
+    } catch (uploadError) {
+      setImageUploadError({
+        blockId: uploadId,
+        message: uploadError instanceof Error ? uploadError.message : 'A képfeltöltés nem sikerült.',
+      });
+    } finally {
+      setUploadingImageBlockId(null);
+    }
   }
 
   function handleTitleChange(value: string) {
@@ -2711,6 +2740,34 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                         {block.type === 'image' && (
                           <div className="space-y-3">
+                            <div
+                              className="rounded-lg border border-dashed p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              style={{ borderColor: cardBorder, backgroundColor: 'rgba(148,163,184,0.04)' }}
+                            >
+                              <div>
+                                <p style={labelStyle} className={labelClass}>Kép feltöltése</p>
+                                <p style={{ color: mutedTextColor }} className="text-[11px]">
+                                  JPEG, PNG vagy WebP · legfeljebb {Math.round(MAX_ARTICLE_IMAGE_BYTES / 1024 / 1024)} MB
+                                </p>
+                              </div>
+                              <label className={`inline-flex items-center justify-center rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer border ${uploadingImageBlockId === block.id ? 'opacity-60 cursor-wait' : ''}`} style={{ borderColor: cardBorder, color: textColor }}>
+                                {uploadingImageBlockId === block.id ? 'Feltöltés folyamatban…' : 'Fájl kiválasztása'}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  className="sr-only"
+                                  disabled={uploadingImageBlockId !== null}
+                                  onChange={(event) => {
+                                    const file = event.currentTarget.files?.[0];
+                                    if (file) void handleArticleImageUpload(block.id, file);
+                                    event.currentTarget.value = '';
+                                  }}
+                                />
+                              </label>
+                            </div>
+                            {imageUploadError?.blockId === block.id && (
+                              <p className="text-xs text-red-400" role="alert">{imageUploadError.message}</p>
+                            )}
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                               <div>
                                 <label style={labelStyle} className={labelClass}>Kép URL (Közvetlen link, https://...)</label>
@@ -2982,6 +3039,20 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                       });
                                     }}
                                   />
+                                  <label className="inline-flex items-center justify-center rounded-lg px-2 py-2 text-xs font-semibold cursor-pointer border" style={{ borderColor: cardBorder, color: textColor }}>
+                                    {uploadingImageBlockId === `${block.id}:${gIdx}` ? 'Feltöltés…' : 'Kép feltöltése'}
+                                    <input
+                                      type="file"
+                                      accept="image/jpeg,image/png,image/webp"
+                                      className="sr-only"
+                                      disabled={uploadingImageBlockId !== null}
+                                      onChange={(event) => {
+                                        const file = event.currentTarget.files?.[0];
+                                        if (file) void handleArticleImageUpload(block.id, file, gIdx);
+                                        event.currentTarget.value = '';
+                                      }}
+                                    />
+                                  </label>
                                   <input
                                     style={fieldStyle}
                                     className={fieldClass}
@@ -3015,6 +3086,14 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                     }}
                                   />
                                 </div>
+                                {imageUploadError?.blockId === `${block.id}:${gIdx}` && (
+                                  <p className="text-xs text-red-400" role="alert">{imageUploadError.message}</p>
+                                )}
+                                {gImg.url && (
+                                  <div className="h-24 w-full overflow-hidden rounded-lg border flex items-center justify-center bg-black/20" style={{ borderColor: cardBorder }}>
+                                    <img src={gImg.url} alt={gImg.alt || 'Galériakép előnézete'} className="h-full w-full object-contain" />
+                                  </div>
+                                )}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                   <input
                                     style={fieldStyle}
