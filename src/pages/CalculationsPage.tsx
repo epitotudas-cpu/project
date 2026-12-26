@@ -1804,9 +1804,16 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
       return;
     }
 
-    document.getElementById('interactive-calculator-panel')?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'start',
+    window.requestAnimationFrame(() => {
+      const panel = document.getElementById('interactive-calculator-panel');
+      if (!panel) return;
+
+      const panelTop = panel.getBoundingClientRect().top + window.scrollY;
+      const mobileHeaderOffset = 310;
+      window.scrollTo({
+        top: Math.max(0, panelTop - mobileHeaderOffset),
+        behavior: 'smooth',
+      });
     });
   }, [viewMode, activeTab]);
 
@@ -3679,7 +3686,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
           </div>
 
           {/* Main Interactive Calculation Panel */}
-          <div id="interactive-calculator-panel" className="max-w-7xl mx-auto scroll-mt-[300px] lg:scroll-mt-4 px-4 sm:px-6 lg:px-8 py-4">
+          <div id="interactive-calculator-panel" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
               
               {/* LEFT COLUMN: INPUT CONTROLS (7 Cols) */}
