@@ -4,7 +4,10 @@ import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { parseBlocksFromContent, parseAndSanitizeVideoInput, SOURCE_TYPE_MAP } from './EditArticleModal';
 
 function renderImageSourceLine(source?: string, sourceUrl?: string, compact = false) {
-  const label = source ? (/^(forrás|fotó)\s*:/i.test(source.trim()) ? source.trim() : `Forrás: ${source.trim()}`) : '';
+  const trimmedSource = source?.trim() || '';
+  const label = trimmedSource
+    ? (/^(forrás|fotó)\s*:/i.test(trimmedSource) ? trimmedSource : `Forrás: ${trimmedSource}`)
+    : '';
   const safeUrl = sourceUrl ? sanitizeExternalUrl(sourceUrl, { allowAutoHttps: true }) : null;
   if (!label && !safeUrl) return null;
   const displayText = label || 'Forrás';
