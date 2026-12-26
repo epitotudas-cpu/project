@@ -369,6 +369,9 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
           if (block.imageCaption?.trim()) {
             md += `*${block.imageCaption.trim()}*\n`;
           }
+          if (block.content?.trim()) {
+            md += `${block.content.trim()}\n`;
+          }
           md += `\n`;
         }
         break;
@@ -2844,6 +2847,28 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                                   }}
                                 />
                               </div>
+                            </div>
+
+                            <div>
+                              <label style={labelStyle} className={labelClass}>Kép melletti magyarázó szöveg (opcionális)</label>
+                              <textarea
+                                style={fieldStyle}
+                                className={`${fieldClass} min-h-[110px] resize-y`}
+                                rows={4}
+                                placeholder="Írd le, mit mutat a kép, vagy milyen szakmai részletre kell figyelni..."
+                                value={block.content || ''}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  updateBlocks((list) => {
+                                    const next = [...list];
+                                    next[idx].content = val;
+                                    return next;
+                                  });
+                                }}
+                              />
+                              <p style={{ color: mutedTextColor }} className="mt-1 text-[11px]">
+                                Ha megadsz magyarázatot, a publikus cikkoldalon a kép és a szöveg egymás mellett jelenik meg; mobilon egymás alá rendeződnek.
+                              </p>
                             </div>
 
                             {block.imageUrl && (
