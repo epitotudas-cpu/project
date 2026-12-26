@@ -3637,7 +3637,23 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                   >
                     <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border transition-all duration-200 ${
                       isActive
-                        ? 'border-[#18b8b0] bg-[#18b8b0] shadow-[0_3px_10px_rgba(24,184,176,0.28)]'
+                        ? ({
+                            concrete: 'border-cyan-500 bg-gradient-to-br from-cyan-400 to-teal-500 shadow-[0_3px_10px_rgba(34,211,238,0.32)]',
+                            masonry: 'border-orange-400 bg-gradient-to-br from-orange-300 to-orange-500 shadow-[0_3px_10px_rgba(251,146,60,0.30)]',
+                            insulation: 'border-teal-500 bg-gradient-to-br from-teal-400 to-cyan-600 shadow-[0_3px_10px_rgba(45,212,191,0.30)]',
+                            tiling: 'border-blue-500 bg-gradient-to-br from-blue-400 to-indigo-500 shadow-[0_3px_10px_rgba(96,165,250,0.30)]',
+                            drywall: 'border-emerald-500 bg-gradient-to-br from-emerald-400 to-teal-500 shadow-[0_3px_10px_rgba(52,211,153,0.30)]',
+                            roofing: 'border-amber-400 bg-gradient-to-br from-amber-300 to-orange-500 shadow-[0_3px_10px_rgba(251,191,36,0.30)]',
+                            rafter: 'border-cyan-500 bg-gradient-to-br from-cyan-400 to-sky-600 shadow-[0_3px_10px_rgba(34,211,238,0.30)]',
+                            cable: 'border-blue-500 bg-gradient-to-br from-blue-400 to-indigo-600 shadow-[0_3px_10px_rgba(96,165,250,0.30)]',
+                            paint: 'border-teal-500 bg-gradient-to-br from-teal-400 to-cyan-600 shadow-[0_3px_10px_rgba(45,212,191,0.30)]',
+                            paving: 'border-slate-500 bg-gradient-to-br from-slate-400 to-slate-600 shadow-[0_3px_10px_rgba(100,116,139,0.30)]',
+                            earthwork: 'border-orange-500 bg-gradient-to-br from-orange-400 to-amber-600 shadow-[0_3px_10px_rgba(251,146,60,0.30)]',
+                            underfloor: 'border-rose-500 bg-gradient-to-br from-rose-400 to-red-500 shadow-[0_3px_10px_rgba(251,113,133,0.30)]',
+                            formwork: 'border-sky-600 bg-gradient-to-br from-sky-500 to-blue-700 shadow-[0_3px_10px_rgba(56,189,248,0.30)]',
+                            rebar: 'border-indigo-700 bg-gradient-to-br from-slate-600 to-indigo-800 shadow-[0_3px_10px_rgba(99,102,241,0.28)]',
+                            plaster: 'border-violet-500 bg-gradient-to-br from-violet-400 to-purple-600 shadow-[0_3px_10px_rgba(167,139,250,0.30)]'
+                          }[tab.id] || 'border-teal-500 bg-gradient-to-br from-teal-400 to-cyan-600 shadow-[0_3px_10px_rgba(45,212,191,0.30)]')
                         : 'border-gray-200 bg-white shadow-[inset_3px_3px_7px_rgba(15,23,42,0.12),inset_-3px_-3px_7px_rgba(255,255,255,0.95),0_1px_2px_rgba(15,23,42,0.06)]'
                     }`}>
                       <span className="h-[26px] w-[26px] [&>img]:h-full [&>img]:w-full [&>img]:object-contain">{tab.icon}</span>
