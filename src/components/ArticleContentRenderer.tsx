@@ -373,7 +373,7 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
             const sourceLine = renderImageSourceLine(block.imageSource, block.imageSourceUrl);
 
             const figure = (
-              <figure className={`rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${block.content?.trim() ? 'w-full' : `${widthClass} ${alignClass}`}`}>
+              <figure className={`rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${widthClass} ${alignClass}`}>
                 <img src={block.imageUrl} alt={block.imageAlt || ''} className="w-full h-auto max-h-[550px] object-cover" loading="lazy" />
                 {(block.imageCaption || sourceLine) && (
                   <figcaption className="p-3.5 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
@@ -584,14 +584,18 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
               </div>
             );
 
-          case 'checklist':
+          case 'checklist': {
+            const checkItems = Array.isArray(block.checkItems)
+              ? block.checkItems.filter((item) => item && typeof item.text === 'string' && item.text.trim())
+              : [];
+            if (checkItems.length === 0) return null;
             return (
               <div key={block.id || index} className="my-8 bg-gray-50 p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
                 <div className="font-bold text-gray-900 text-base flex items-center gap-2">
                   <CheckSquare size={18} className="text-accent" /> Minőségellenőrző Ellenőrzőlista
                 </div>
                 <div className="space-y-2.5">
-                  {block.checkItems?.map((item) => (
+                  {checkItems.map((item) => (
                     <div key={item.id} className="flex items-center gap-3 text-sm md:text-base text-gray-800 font-medium">
                       <div className="w-5 h-5 rounded-md border border-accent/40 bg-accent/10 flex items-center justify-center text-accent shrink-0">
                         <Check size={14} strokeWidth={3} />
@@ -602,6 +606,7 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
                 </div>
               </div>
             );
+          }
 
           case 'list':
           case 'numbered_list':
