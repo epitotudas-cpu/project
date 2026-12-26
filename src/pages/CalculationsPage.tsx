@@ -3635,8 +3635,8 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                         : 'border-gray-200 bg-gray-50/90 text-gray-700 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] hover:border-gray-300 hover:bg-white hover:shadow-sm'
                     }`}
                   >
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1.5 shadow-sm ${
-                      isActive ? 'border-white/20 bg-white' : 'border-gray-100 bg-white'
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border p-1.5 shadow-[inset_2px_2px_5px_rgba(0,0,0,0.42),inset_-1px_-1px_3px_rgba(255,255,255,0.08),0_1px_2px_rgba(0,0,0,0.18)] ${
+                      isActive ? 'border-white/15 bg-slate-900' : 'border-slate-700/70 bg-slate-900'
                     }`}>
                       <span className="h-full w-full [&>img]:h-full [&>img]:w-full [&>img]:object-contain">{tab.icon}</span>
                     </span>
