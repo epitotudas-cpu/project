@@ -19,6 +19,7 @@ function renderImageSourceLine(source?: string, sourceUrl?: string, compact = fa
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): React.ReactNode {
   if (!text) return text;
   const tokenRegex = /(\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|<u>[^<\n]+<\/u>|\*[^\s*\n](?:[^*\n]*[^\s*\n])?\*)/g;
@@ -96,6 +97,7 @@ export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): R
   return parts.length > 0 ? parts : text;
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React.ReactNode {
   const lines = text.split('\n');
   const nodes: React.ReactNode[] = [];
