@@ -24,6 +24,7 @@ import { addArticleRedirect } from '../services/articleRedirectsService';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModuleActionPermission } from '../services/permissionService';
 import ConfirmDialog from './ConfirmDialog';
+import { ArticleContentRenderer } from '../pages/ArticlePage';
 
 export interface EditArticleModalProps {
   article: Article | null; // null = create mode
@@ -1911,9 +1912,9 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
 
                   <div
                     style={{ borderColor: resolvedBorder, color: resolvedText }}
-                    className="space-y-6 text-sm leading-relaxed font-sans whitespace-pre-line border-t pt-6"
+                    className="border-t pt-6"
                   >
-                    {serializeBlocksToContent(blocks, seo).replace(/\[EPITOTUDAS_BLOCKS_DATA:.*\]$/s, '')}
+                    <ArticleContentRenderer content={serializeBlocksToContent(blocks, seo, sources)} />
                   </div>
                 </div>
               </div>
