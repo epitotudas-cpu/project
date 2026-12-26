@@ -157,7 +157,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const publicUrl = (Deno.env.get('R2_PUBLIC_URL') || '').trim().replace(/\/+$/, '');
 
     if (!supabaseUrl || !anonKey || !accountId || !accessKeyId || !secretAccessKey ||
-        bucketName !== 'epitotudas-materials' || publicUrl !== 'https://media.epitotudas.hu') {
+        bucketName !== 'epitotudas-materials' || !['https://media.epitotudas.hu', 'https://cdn.epitotudas.hu'].includes(publicUrl)) {
       return respond(headers, 503, {
         success: false,
         error: 'A cikkek publikus R2-tárhelyének szerveroldali konfigurációja hiányos vagy eltérő.',
