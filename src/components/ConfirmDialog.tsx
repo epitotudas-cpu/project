@@ -52,7 +52,7 @@ export default function ConfirmDialog({
 
   const dialogMarkup = (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+      className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
       onClick={() => !busy && onCancel()}
     >
       <div
