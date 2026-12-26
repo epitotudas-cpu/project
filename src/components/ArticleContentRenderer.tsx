@@ -535,13 +535,44 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
               </div>
             );
 
-          case 'warning':
+          case 'warning': {
+            const warningPresentation = {
+              safety: {
+                label: 'BIZTONSÁG',
+                container: 'border-red-500 bg-red-50/90 text-red-950',
+                icon: 'text-red-600',
+              },
+              specialist: {
+                label: 'SZAKEMBER SZÜKSÉGES',
+                container: 'border-blue-500 bg-blue-50/90 text-blue-950',
+                icon: 'text-blue-600',
+              },
+              technical: {
+                label: 'MŰSZAKI FELTÉTEL',
+                container: 'border-indigo-500 bg-indigo-50/90 text-indigo-950',
+                icon: 'text-indigo-600',
+              },
+              warning: {
+                label: 'FIGYELEM',
+                container: 'border-amber-500 bg-amber-50/90 text-amber-950',
+                icon: 'text-amber-600',
+              },
+            }[block.warningType || 'warning'] || {
+              label: 'FIGYELEM',
+              container: 'border-amber-500 bg-amber-50/90 text-amber-950',
+              icon: 'text-amber-600',
+            };
+
             return (
-              <div key={block.id || index} className="my-8 p-5 rounded-2xl border-l-4 border-amber-500 bg-amber-50/90 text-amber-950 flex items-start gap-4 shadow-2xs">
-                <AlertTriangle size={24} className="text-amber-600 shrink-0 mt-0.5" />
-                <div className="text-sm md:text-base leading-relaxed font-medium">{block.content}</div>
+              <div key={block.id || index} className={`my-8 p-5 rounded-2xl border-l-4 flex items-start gap-4 shadow-2xs ${warningPresentation.container}`}>
+                <AlertTriangle size={24} className={`${warningPresentation.icon} shrink-0 mt-0.5`} />
+                <div className="text-sm md:text-base leading-relaxed font-medium">
+                  <div className="text-xs font-extrabold tracking-wider mb-1">{warningPresentation.label}</div>
+                  {block.content}
+                </div>
               </div>
             );
+          }
 
           case 'highlight':
             return (
