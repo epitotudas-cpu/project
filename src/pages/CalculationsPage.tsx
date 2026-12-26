@@ -3631,7 +3631,7 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
                     onClick={() => navigateToInteractive(tab.id as CalculatorTab)}
                     className={`group flex min-h-[72px] items-center gap-2.5 rounded-xl border px-2.5 py-3 text-xs font-bold transition-all duration-200 active:scale-[0.98] ${
                       isActive
-                        ? 'border-primary bg-primary text-white shadow-md shadow-primary/20'
+                        ? 'border-[#cbd8e8] bg-[#eaf0f7] text-primary shadow-sm'
                         : 'border-gray-200 bg-gray-50/90 text-gray-700 shadow-[inset_0_1px_2px_rgba(15,23,42,0.06),0_1px_2px_rgba(15,23,42,0.04)] hover:border-gray-300 hover:bg-white hover:shadow-sm'
                     }`}
                   >
