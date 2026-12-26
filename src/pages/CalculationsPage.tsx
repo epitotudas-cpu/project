@@ -3608,21 +3608,21 @@ export default function CalculationsPage({ onNavigate }: CalculationsPageProps) 
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 xl:grid-cols-6 gap-2 bg-white p-2 rounded-2xl border border-gray-200 shadow-sm">
               {[
-                { id: 'concrete', label: 'Beton & Zsaluzat', icon: <CalculatorCategoryIcon type="concrete" /> },
-                { id: 'masonry', label: 'Falazás & Tégla', icon: <CalculatorCategoryIcon type="masonry" /> },
-                { id: 'insulation', label: 'Hőszigetelés (U)', icon: <CalculatorCategoryIcon type="insulation" /> },
-                { id: 'tiling', label: 'Burkolat & Vakolat', icon: <CalculatorCategoryIcon type="tiling" /> },
-                { id: 'drywall', label: 'Gipszkarton', icon: <CalculatorCategoryIcon type="drywall" /> },
-                { id: 'roofing', label: 'Tető & Cserép', icon: <CalculatorCategoryIcon type="roofing" /> },
-                { id: 'rafter', label: 'Szarufahossz', icon: <CalculatorCategoryIcon type="rafter" /> },
-                { id: 'cable', label: 'Kábel & Keresztmetszet', icon: <CalculatorCategoryIcon type="cable" /> },
-                { id: 'paint', label: 'Festék & Glett', icon: <CalculatorCategoryIcon type="paint" /> },
-                { id: 'paving', label: 'Térkő & Szegély', icon: <CalculatorCategoryIcon type="paving" /> },
-                { id: 'earthwork', label: 'Földmunka & Kavics', icon: <CalculatorCategoryIcon type="earthwork" /> },
-                { id: 'underfloor', label: 'Padlófűtés & Hőigény', icon: <CalculatorCategoryIcon type="underfloor" /> },
-                { id: 'formwork', label: 'Zsaluzás (Részletes)', icon: <CalculatorCategoryIcon type="formwork" /> },
-                { id: 'rebar', label: 'Betonacél & Vasalás', icon: <CalculatorCategoryIcon type="rebar" /> },
-                { id: 'plaster', label: 'Vakolás (Részletes)', icon: <CalculatorCategoryIcon type="plaster" /> },
+                { id: 'concrete', label: 'Beton & Zsaluzat', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/concrete.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'masonry', label: 'Falazás & Tégla', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/masonry.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'insulation', label: 'Hőszigetelés (U)', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/insulation.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'tiling', label: 'Burkolat & Vakolat', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/tiling.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'drywall', label: 'Gipszkarton', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/drywall.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'roofing', label: 'Tető & Cserép', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/roofing.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'rafter', label: 'Szarufahossz', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/rafter.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'cable', label: 'Kábel & Keresztmetszet', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/cable.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'paint', label: 'Festék & Glett', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/paint.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'paving', label: 'Térkő & Szegély', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/paving.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'earthwork', label: 'Földmunka & Kavics', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/earthwork.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'underfloor', label: 'Padlófűtés & Hőigény', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/underfloor.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'formwork', label: 'Zsaluzás (Részletes)', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/formwork.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'rebar', label: 'Betonacél & Vasalás', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/rebar.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
+                { id: 'plaster', label: 'Vakolás (Részletes)', icon: <img src="https://pub-77180ecae5fa4824aa9ef44ab92aaf5a.r2.dev/calculators/plaster.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" className="w-[26px] h-[26px] shrink-0 object-contain" /> },
               ].map((tab) => {
                 const isActive = activeTab === tab.id;
                 return (
