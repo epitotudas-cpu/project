@@ -360,10 +360,10 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   // Filtered articles list for current active view
   let filteredArticles = articles.filter((a) => {
     if (currentTabType !== 'all') {
-      const artType = a.article_type || 'hirek';
+      const artType = a.article_type || 'utmutatok';
       if (artType !== currentTabType) return false;
     }
-    if (!hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'hirek'), 'view')) return false;
+    if (!hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'utmutatok'), 'view')) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       const matchTitle = a.title.toLowerCase().includes(q);
@@ -395,7 +395,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
   // Keep counts and filters within the content modules the current user can view.
   const accessibleArticles = articles.filter((a) =>
-    hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'hirek'), 'view')
+    hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'utmutatok'), 'view')
   );
   const authorsList = Array.from(new Set(accessibleArticles.map((a) => a.author).filter(Boolean)));
 
