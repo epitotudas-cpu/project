@@ -1251,11 +1251,11 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
   const defaultArticleType: FormState['article_type'] =
     profile?.role !== 'editor'
       ? 'utmutatok'
-      : hasModuleActionPermission(profile?.role, 'news', 'create')
+      : hasModuleActionPermission(profile?.role, 'news', 'view') && hasModuleActionPermission(profile?.role, 'news', 'create')
       ? 'hirek'
-      : hasModuleActionPermission(profile?.role, 'articles', 'create')
+      : hasModuleActionPermission(profile?.role, 'articles', 'view') && hasModuleActionPermission(profile?.role, 'articles', 'create')
       ? 'ujdonsagok'
-      : hasModuleActionPermission(profile?.role, 'guides', 'create')
+      : hasModuleActionPermission(profile?.role, 'guides', 'view') && hasModuleActionPermission(profile?.role, 'guides', 'create')
       ? 'utmutatok'
       : 'hirek';
   const [form, setForm] = useState<FormState>(() => {
@@ -3812,13 +3812,13 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           disabled={Boolean(lockedArticleType)}
                           onChange={(e) => updateForm('article_type', e.target.value as FormState['article_type'])}
                         >
-                          {hasModuleActionPermission(profile?.role, 'news', isCreate ? 'create' : 'edit') && (
+                          {hasModuleActionPermission(profile?.role, 'news', 'view') && hasModuleActionPermission(profile?.role, 'news', isCreate ? 'create' : 'edit') && (
                             <option value="hirek">Hír</option>
                           )}
-                          {hasModuleActionPermission(profile?.role, 'articles', isCreate ? 'create' : 'edit') && (
+                          {hasModuleActionPermission(profile?.role, 'articles', 'view') && hasModuleActionPermission(profile?.role, 'articles', isCreate ? 'create' : 'edit') && (
                             <option value="ujdonsagok">Szakmai cikk / újdonság</option>
                           )}
-                          {hasModuleActionPermission(profile?.role, 'guides', isCreate ? 'create' : 'edit') && (
+                          {hasModuleActionPermission(profile?.role, 'guides', 'view') && hasModuleActionPermission(profile?.role, 'guides', isCreate ? 'create' : 'edit') && (
                             <option value="utmutatok">Kivitelezési útmutató</option>
                           )}
                         </select>
