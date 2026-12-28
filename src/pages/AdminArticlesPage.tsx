@@ -423,7 +423,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* HUB TOP BANNER */}
       <AdminPageHeader
         title="Cikkek Kezelése Központ"
-        description="Áttekinthető, elkülönített kezelőközpont a Hírek és Újdonságok független szerkesztéséhez."
+        description="Egységes kezelőközpont a hírek és szakmai cikkek elkülönített szerkesztéséhez."
         icon={<FileText size={22} />}
         badge="Szakmai Adminisztráció"
         cardBorder={cardBorder}
