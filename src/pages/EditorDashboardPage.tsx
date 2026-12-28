@@ -44,12 +44,14 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
         ? q.eq('created_by', profile.id).is('partner_id', null)
         : q;
     };
+    const contentQuery = () => baseQuery().or('article_type.eq.hirek,article_type.eq.ujdonsagok');
+    const guidesQuery = () => baseQuery().or('article_type.eq.utmutatok,article_type.is.null');
 
     Promise.all([
-      baseQuery(),
-      baseQuery().eq('article_type', 'utmutatok'),
-      baseQuery().eq('status', 'pending'),
-      baseQuery().eq('status', 'published'),
+      contentQuery(),
+      guidesQuery(),
+      contentQuery().eq('status', 'pending'),
+      contentQuery().eq('status', 'published'),
     ])
       .then(([totalRes, guidesRes, pendingRes, publishedRes]) => {
         if (cancelled) return;
