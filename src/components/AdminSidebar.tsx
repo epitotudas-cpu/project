@@ -63,7 +63,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: 'TARTALOM',
     items: [
-      { id: 'articles', label: 'Hírek & Újdonságok', icon: FileText },
+      { id: 'articles', label: 'Hírek & Szakmai Cikkek', icon: FileText },
       { id: 'utmutatok', label: 'Kivitelezési útmutatók', icon: Construction },
       { id: 'learning', label: 'Tanulási Rendszer & Kvízek', icon: GraduationCap },
       { id: 'categories', label: 'Kategóriák', icon: FolderTree },

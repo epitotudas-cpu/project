@@ -71,6 +71,12 @@ export type ArticleHubSubTab =
   | 'recommendations'
   | 'seo';
 
+function getArticleModule(articleType: Article['article_type'] | string | null | undefined): 'news' | 'articles' | 'guides' {
+  if (articleType === 'hirek') return 'news';
+  if (articleType === 'utmutatok') return 'guides';
+  return 'articles';
+}
+
 const STATUS_BADGES: Record<Article['status'], { label: string; class: string }> = {
   draft: { label: 'Piszkozat', class: 'bg-gray-500/10 text-gray-400 border-gray-500/20' },
   pending: { label: 'Jóváhagyásra vár', class: 'bg-amber-500/10 text-amber-400 border-amber-500/20' },
@@ -108,10 +114,11 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
     borderColor: cardBorder,
     color: inputTextColor,
   };
-  const canCreateArticle = hasModuleActionPermission(profile?.role, 'articles', 'create');
-  const canEditArticle = hasModuleActionPermission(profile?.role, 'articles', 'edit');
-  const canPublishArticle = hasModuleActionPermission(profile?.role, 'articles', 'publish');
-  const canDeleteArticle = hasModuleActionPermission(profile?.role, 'articles', 'delete');
+  const canViewNews = hasModuleActionPermission(profile?.role, 'news', 'view');
+  const canViewArticles = hasModuleActionPermission(profile?.role, 'articles', 'view');
+  const canCreateNews = canViewNews && hasModuleActionPermission(profile?.role, 'news', 'create');
+  const canCreateArticles = canViewArticles && hasModuleActionPermission(profile?.role, 'articles', 'create');
+  const canCreateArticle = canCreateNews || canCreateArticles;
   const canViewGuides = hasModuleActionPermission(profile?.role, 'guides', 'view');
   const canViewCategories = hasModuleActionPermission(profile?.role, 'categories', 'view');
   const canCreateCategory = hasModuleActionPermission(profile?.role, 'categories', 'create');
@@ -237,12 +244,12 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
 
   const handleDuplicateArticle = async (articleId: string) => {
-    if (!canCreateArticle) {
-      toast.error('Nincs jogosultsága új cikk létrehozásához.');
+    const target = articles.find((a) => a.id === articleId);
+    if (!target || !hasModuleActionPermission(profile?.role, getArticleModule(target.article_type), 'create')) {
+      toast.error('Nincs jogosultsága ilyen típusú tartalom duplikálásához.');
       return;
     }
-    const target = articles.find((a) => a.id === articleId);
-    if (target && !canManageArticle(target)) {
+    if (!canManageArticle(target)) {
       toast.error('Csak saját, nem partneri cikk duplikálható.');
       return;
     }
@@ -258,7 +265,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
 
   const handleTogglePublishStatus = async (art: Article) => {
-    if (!canPublishArticle || !canManageArticle(art)) {
+    if (!hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'publish') || !canManageArticle(art)) {
       toast.error('Nincs jogosultsága a cikk közzétételéhez vagy visszavonásához.');
       return;
     }
@@ -277,7 +284,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
 
   const handleToggleArchiveArticle = async (art: Article) => {
-    if (!canEditArticle || !canManageArticle(art)) {
+    if (!hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'edit') || !canManageArticle(art)) {
       toast.error('Nincs jogosultsága a cikk archiválásához.');
       return;
     }
@@ -293,7 +300,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
   const handleDeleteArticleConfirmed = async () => {
     if (!deletingArticle) return;
-    if (!canDeleteArticle || !canManageArticle(deletingArticle)) {
+    if (!hasModuleActionPermission(profile?.role, getArticleModule(deletingArticle.article_type), 'delete') || !canManageArticle(deletingArticle)) {
       toast.error('Nincs jogosultsága a cikk törléséhez.');
       setDeletingArticle(null);
       return;
@@ -342,6 +349,13 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
   // Determine current active sub-page category filter
   const currentTabType = subTab === 'list-hirek' ? 'hirek' : subTab === 'list-ujdonsagok' ? 'ujdonsagok' : 'all';
+  const canCreateCurrentType =
+    subTab === 'list-hirek' ? canCreateNews : subTab === 'list-ujdonsagok' ? canCreateArticles : canCreateArticle;
+  const canEditCurrentType = hasModuleActionPermission(
+    profile?.role,
+    subTab === 'list-hirek' ? 'news' : 'articles',
+    'edit'
+  );
 
   // Filtered articles list for current active view
   let filteredArticles = articles.filter((a) => {
@@ -349,6 +363,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       const artType = a.article_type || 'hirek';
       if (artType !== currentTabType) return false;
     }
+    if (!hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'hirek'), 'view')) return false;
     if (search.trim()) {
       const q = search.toLowerCase();
       const matchTitle = a.title.toLowerCase().includes(q);
@@ -378,25 +393,28 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
     filteredArticles = [...filteredArticles].sort((a, b) => a.title.localeCompare(b.title, 'hu'));
   }
 
-  // Unique Authors list
-  const authorsList = Array.from(new Set(articles.map((a) => a.author).filter(Boolean)));
+  // Keep counts and filters within the content modules the current user can view.
+  const accessibleArticles = articles.filter((a) =>
+    hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'hirek'), 'view')
+  );
+  const authorsList = Array.from(new Set(accessibleArticles.map((a) => a.author).filter(Boolean)));
 
   // Published articles only (strictly enforced for recommendations)
-  const publishedArticles = articles.filter((a) => a.status === 'published');
+  const publishedArticles = accessibleArticles.filter((a) => a.status === 'published');
 
   // Per-Type Counts for the main cards
-  const hirekArticles = articles.filter((a) => a.article_type === 'hirek');
+  const hirekArticles = accessibleArticles.filter((a) => a.article_type === 'hirek');
   const hirekTotal = hirekArticles.length;
   const hirekPublished = hirekArticles.filter((a) => a.status === 'published').length;
   const hirekDraft = hirekArticles.filter((a) => a.status === 'draft' || a.status === 'pending' || a.status === 'review').length;
 
-  const ujdonsagArticles = articles.filter((a) => a.article_type === 'ujdonsagok');
+  const ujdonsagArticles = accessibleArticles.filter((a) => a.article_type === 'ujdonsagok');
   const ujdonsagTotal = ujdonsagArticles.length;
   const ujdonsagPublished = ujdonsagArticles.filter((a) => a.status === 'published').length;
   const ujdonsagDraft = ujdonsagArticles.filter((a) => a.status === 'draft' || a.status === 'pending' || a.status === 'review').length;
 
   // KPI Calculations
-  const totalCount = articles.length;
+  const totalCount = accessibleArticles.length;
 
   const isListTab = subTab.startsWith('list-');
 
@@ -405,7 +423,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
       {/* HUB TOP BANNER */}
       <AdminPageHeader
         title="Cikkek Kezelése Központ"
-        description="Áttekinthető, elkülönített kezelőközpont a Hírek és Újdonságok független szerkesztéséhez."
+        description="Egységes kezelőközpont a hírek és szakmai cikkek elkülönített szerkesztéséhez."
         icon={<FileText size={22} />}
         badge="Szakmai Adminisztráció"
         cardBorder={cardBorder}
@@ -445,6 +463,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
           {/* 2 LARGE MAIN TYPE TILES */}
           <div className="grid grid-cols-1 md:grid-cols-2 et-admin-grid">
             {/* TILE 1: HÍREK KEZELÉSE */}
+            {canViewNews && (
             <div
               style={{ borderColor: cardBorder }}
               className="et-admin-glass et-admin-kpi-card et-dashboard-enter group border flex flex-col justify-between space-y-5"
@@ -487,6 +506,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
               {/* CARD ACTIONS */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
+                {canCreateNews && (
                 <button
                   type="button"
                   onClick={() => {
@@ -499,6 +519,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 >
                   <Plus size={14} /> Új Hír
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubTab('list-hirek')}
@@ -510,7 +531,9 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
             </div>
 
-            {/* TILE 2: ÚJDONSÁGOK KEZELÉSE */}
+            )}
+            {/* TILE 2: SZAKMAI CIKKEK KEZELÉSE */}
+            {canViewArticles && (
             <div
               style={{ borderColor: cardBorder }}
               className="et-admin-glass et-admin-kpi-card et-dashboard-enter group border flex flex-col justify-between space-y-5"
@@ -527,7 +550,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
                 <div>
                   <h3 className="text-xl font-black transition-colors" style={{ color: textColor }}>
-                    Újdonságok Kezelése
+                    Szakmai Cikkek Kezelése
                   </h3>
                   <p className="et-admin-muted mt-1 leading-relaxed" style={{ color: mutedTextColor }}>
                     Új technológiák, innovatív építőanyagok, modern szerszámok és prémium termékek bemutatói.
@@ -553,6 +576,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
               {/* CARD ACTIONS */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
+                {canCreateArticles && (
                 <button
                   type="button"
                   onClick={() => {
@@ -563,8 +587,9 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
                   className="et-admin-btn-secondary et-focus-ring flex-1 px-3 py-2 border"
                 >
-                  <Plus size={14} /> Új Újdonság
+                  <Plus size={14} /> Új Szakmai Cikk / Újdonság
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubTab('list-ujdonsagok')}
@@ -575,6 +600,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </button>
               </div>
             </div>
+            )}
           </div>
 
           {/* SECONDARY TILES: ÖSSZES CIKK, ÚTMUTATÓK ÖNÁLLÓ MENU & EGYÉB MODULOK */}
@@ -604,6 +630,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               </div>
             )}
             {/* ÖSSZES CIKK SECONDARY CARD */}
+            {(canViewNews || canViewArticles) && (
             <div
               onClick={() => setSubTab('list-all')}
               style={{ borderColor: cardBorder }}
@@ -628,6 +655,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <ChevronRight size={20} style={{ color: mutedTextColor }} className="group-hover:translate-x-1 transition-all shrink-0" />
             </div>
 
+            )}
             {/* CIKK KATEGÓRIÁK CARD */}
             {canViewCategories && (
             <div
@@ -665,6 +693,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
         <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter p-3.5 sm:p-5 md:p-6 border space-y-5 sm:space-y-6">
           {/* TOP ARTICLE SUB-HUB NAV TABS */}
           <div style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 p-1.5 border rounded-xl">
+            {canViewNews && (
             <button
               type="button"
               onClick={() => setSubTab('list-hirek')}
@@ -680,6 +709,8 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               <Newspaper size={16} /> 1. Hírek Kezelése ({hirekTotal} db)
             </button>
 
+            )}
+            {canViewArticles && (
             <button
               type="button"
               onClick={() => setSubTab('list-ujdonsagok')}
@@ -692,9 +723,11 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 subTab === 'list-ujdonsagok' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
-              <Sparkles size={16} /> 2. Újdonságok Kezelése ({ujdonsagTotal} db)
+              <Sparkles size={16} /> 2. Szakmai cikkek / újdonságok ({ujdonsagTotal} db)
             </button>
 
+            )}
+            {(canViewNews || canViewArticles) && (
             <button
               type="button"
               onClick={() => setSubTab('list-all')}
@@ -709,6 +742,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             >
               <Layers size={16} /> Összes Cikk ({totalCount} db)
             </button>
+            )}
           </div>
 
           {/* SUB-PAGE HEADER BAR */}
@@ -716,18 +750,18 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             <div className="min-w-0">
               <h2 className="text-base font-bold flex items-center gap-2" style={{ color: textColor }}>
                 {subTab === 'list-hirek' && <>📰 Hírek Kezelése</>}
-                {subTab === 'list-ujdonsagok' && <>✨ Újdonságok Kezelése</>}
+                {subTab === 'list-ujdonsagok' && <>Szakmai cikkek / újdonságok kezelése</>}
                 {subTab === 'list-all' && <>📂 Összes Cikk Kezelése</>}
               </h2>
               <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                 {subTab === 'list-hirek' && 'Kizárólag a Hírek típusú cikkek listája, kategórián belüli sorrendezése és egyedi oldalbeállításai.'}
-                {subTab === 'list-ujdonsagok' && 'Kizárólag az Újdonságok típusú cikkek listája, kategórián belüli sorrendezése és egyedi oldalbeállításai.'}
+                {subTab === 'list-ujdonsagok' && 'Szakmai cikkek és újdonságok kezelése. A meglévő adatbázisban ez a tartalomtípus „Újdonságok” azonosítóval szerepel.'}
                 {subTab === 'list-all' && 'Az ÉpítőTudás teljes cikkbázisának áttekintése keresővel és szűrőkkel.'}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:flex items-center gap-2.5 sm:gap-3 flex-wrap w-full md:w-auto">
-              {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && (
+              {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && canEditCurrentType && (
                 <button
                   type="button"
                   onClick={() =>
@@ -742,6 +776,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 </button>
               )}
 
+              {canCreateCurrentType && (
               <button
                 type="button"
                 onClick={() => {
@@ -757,9 +792,10 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
               >
                 <Plus size={16} />
                 {subTab === 'list-hirek' && 'Új Hír Létrehozása'}
-                {subTab === 'list-ujdonsagok' && 'Új Újdonság Létrehozása'}
+                {subTab === 'list-ujdonsagok' && 'Új Szakmai Cikk Létrehozása'}
                 {subTab === 'list-all' && 'Új Cikk Létrehozása'}
               </button>
+              )}
             </div>
           </div>
 
@@ -972,7 +1008,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                             </button>
                             {canManageArticle(art) && (
                               <>
-                                {canPublishArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'publish') && (
                                   <button
                                     type="button"
                                     onClick={() => handleTogglePublishStatus(art)}
@@ -984,14 +1020,12 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                     {isPub ? <CheckCircle2 size={15} /> : <XCircle size={15} />}
                                   </button>
                                 )}
-                                {canEditArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'edit') && (
                                   <button
                                     type="button"
                                     onClick={() => {
                                       setLockedArticleTypeForModal(
-                                        profile?.role === 'editor' && art.article_type === 'utmutatok'
-                                          ? undefined
-                                          : ((art.article_type as typeof lockedArticleTypeForModal) || undefined)
+                                        (art.article_type as typeof lockedArticleTypeForModal) || undefined
                                       );
                                       setEditingArticle(art);
                                       setEditorOpen(true);
@@ -1002,7 +1036,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                     <Pencil size={15} />
                                   </button>
                                 )}
-                                {canCreateArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'create') && (
                                   <button
                                     type="button"
                                     onClick={() => handleDuplicateArticle(art.id)}
@@ -1012,7 +1046,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                     <Copy size={15} />
                                   </button>
                                 )}
-                                {canEditArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'edit') && (
                                   <button
                                     type="button"
                                     onClick={() => handleToggleArchiveArticle(art)}
@@ -1022,7 +1056,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                     <Archive size={15} />
                                   </button>
                                 )}
-                                {canDeleteArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'delete') && (
                                   <button
                                     type="button"
                                     onClick={() => setDeletingArticle(art)}
@@ -1169,7 +1203,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                             {canManageArticle(art) && (
                               <>
                                 {/* PUBLISH TOGGLE */}
-                                {canPublishArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'publish') && (
                                   <button
                                     onClick={() => handleTogglePublishStatus(art)}
                                     title={isPub ? 'Visszavonás piszkozatba' : 'Közzététel'}
@@ -1182,13 +1216,11 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                 )}
 
                                 {/* EDIT */}
-                                {canEditArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'edit') && (
                                   <button
                                     onClick={() => {
                                       setLockedArticleTypeForModal(
-                                        profile?.role === 'editor' && art.article_type === 'utmutatok'
-                                          ? undefined
-                                          : ((art.article_type as typeof lockedArticleTypeForModal) || undefined)
+                                        (art.article_type as typeof lockedArticleTypeForModal) || undefined
                                       );
                                       setEditingArticle(art);
                                       setEditorOpen(true);
@@ -1201,7 +1233,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                 )}
 
                                 {/* DUPLICATE */}
-                                {canCreateArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'create') && (
                                   <button
                                     onClick={() => handleDuplicateArticle(art.id)}
                                     title="Duplikálás"
@@ -1212,7 +1244,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                 )}
 
                                 {/* ARCHIVE */}
-                                {canEditArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'edit') && (
                                   <button
                                     onClick={() => handleToggleArchiveArticle(art)}
                                     title={art.status === 'archived' ? 'Visszaállítás' : 'Archiválás'}
@@ -1223,7 +1255,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                 )}
 
                                 {/* DELETE */}
-                                {canDeleteArticle && (
+                                {hasModuleActionPermission(profile?.role, getArticleModule(art.article_type), 'delete') && (
                                   <button
                                     onClick={() => setDeletingArticle(art)}
                                     title="Törlés"

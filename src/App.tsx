@@ -422,7 +422,7 @@ function EditorPanelContent({ onNavigate }: { onNavigate: (page: string) => void
       checkingSafetyExpert={checkingSafetyExpert}
     >
       {hasEditorRole && effectiveView === 'dashboard' && <EditorDashboardPage onNavigateView={setEditorView} />}
-      {effectiveView === 'articles' && (canView('articles') ? <AdminArticlesPage onNavigateView={(view) => setEditorView(view as EditorView)} /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
+      {effectiveView === 'articles' && (canView('articles') || canView('news') ? <AdminArticlesPage onNavigateView={(view) => setEditorView(view as EditorView)} /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
       {effectiveView === 'utmutatok' && (canView('guides') ? <AdminGuidesPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
       {effectiveView === 'learning' && (isAdmin && canView('learning') ? <AdminLearningPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}
       {effectiveView === 'categories' && (canView('categories') ? <AdminCategoriesPage /> : hasEditorRole ? <EditorDashboardPage onNavigateView={setEditorView} /> : null)}

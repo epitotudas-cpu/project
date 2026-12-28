@@ -159,6 +159,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
     color: inputTextColor,
   };
   const canCreateGuide = hasModuleActionPermission(profile?.role, 'guides', 'create');
+  const canEditGuide = hasModuleActionPermission(profile?.role, 'guides', 'edit');
   const canPublishGuide = hasModuleActionPermission(profile?.role, 'guides', 'publish');
   const canDeleteGuide = hasModuleActionPermission(profile?.role, 'guides', 'delete');
 
@@ -185,6 +186,10 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
     getArticleSettingsForType('utmutatok')
   );
 
+  const canManageGuide = (art: Article): boolean =>
+    profile?.role === 'admin' ||
+    (profile?.role === 'editor' && art.created_by === profile.id && !art.partner_id);
+
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
@@ -192,9 +197,16 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       setCategories(cats);
 
       // List all articles filtered by article_type === 'utmutatok' (or empty/undefined defaulting to utmutatok)
-      const artsRes = await articleService.listArticles({ pageSize: 300 });
+      const artsRes = await articleService.listArticles({
+        pageSize: 300,
+        ...(profile?.role === 'editor' && profile?.id ? { createdBy: profile.id } : {}),
+      });
       const allArts = (artsRes.rows as unknown as Article[]) || [];
-      const guidesOnly = allArts.filter((a) => (a.article_type || 'utmutatok') === 'utmutatok');
+      const guidesOnly = allArts.filter(
+        (a) =>
+          (a.article_type || 'utmutatok') === 'utmutatok' &&
+          (profile?.role !== 'editor' || (a.created_by === profile.id && !a.partner_id))
+      );
       setArticles(guidesOnly);
 
       setPageSettings(getArticleSettingsForType('utmutatok'));
@@ -203,7 +215,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [toast, profile?.role, profile?.id]);
 
   useEffect(() => {
     loadData();
@@ -276,7 +288,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   };
 
   const handleDuplicate = async (artId: string) => {
-    if (!canCreateGuide) {
+    const target = articles.find((a) => a.id === artId);
+    if (!canCreateGuide || !target || !canManageGuide(target)) {
       toast.error('Nincs jogosultsága útmutató duplikálásához.');
       return;
     }
@@ -292,7 +305,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   };
 
   const handleTogglePublish = async (art: Article) => {
-    if (!canPublishGuide) {
+    if (!canPublishGuide || !canManageGuide(art)) {
       toast.error('Nincs jogosultsága útmutató közzétételéhez.');
       return;
     }
@@ -312,7 +325,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
 
   const handleDeleteConfirmed = async () => {
     if (!deletingArticle) return;
-    if (!canDeleteGuide) {
+    if (!canDeleteGuide || !canManageGuide(deletingArticle)) {
       toast.error('Nincs jogosultsága útmutató törléséhez.');
       setDeletingArticle(null);
       return;
@@ -328,6 +341,10 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   };
 
   const handleSavePageSettings = () => {
+    if (!canEditGuide) {
+      toast.error('Nincs jogosultsága az útmutató oldal beállításainak módosításához.');
+      return;
+    }
     saveArticleSettingsForType('utmutatok', pageSettings);
     toast.success('Kivitelezési útmutatók oldal beállításai sikeresen elmentve!');
   };
@@ -344,7 +361,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
         cardHighlight={cardHighlight}
         textColor={textColor}
         mutedTextColor={mutedTextColor}
-        actions={
+        actions={canCreateGuide ? (
           <button
             type="button"
             onClick={() => handleOpenCreateModal()}
@@ -354,7 +371,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
             <Plus size={16} strokeWidth={2.5} />
             <span>Új Kivitelezési Útmutató</span>
           </button>
-        }
+        ) : null}
       />
 
       {/* 2. Top Statistics Grid */}
@@ -394,8 +411,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
           [
             { id: 'list' as const, label: `Útmutatók Listája (${filteredArticles.length})`, icon: FileText },
             { id: 'by-trade' as const, label: 'Szakmák & Munkafolyamatok', icon: HardHat },
-            { id: 'templates' as const, label: 'Útmutató Sablonok & Segéd', icon: Sparkles },
-            { id: 'settings' as const, label: 'Oldal Beállítások', icon: Settings },
+            ...(canCreateGuide ? [{ id: 'templates' as const, label: 'Útmutató Sablonok & Segéd', icon: Sparkles }] : []),
+            ...(canEditGuide ? [{ id: 'settings' as const, label: 'Oldal Beállítások', icon: Settings }] : []),
           ] as const
         ).map(({ id, label, icon: TabIcon }) => {
           const isActive = activeSubTab === id;
@@ -596,6 +613,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               >
                                 <Eye size={15} />
                               </button>
+                              {canEditGuide && canManageGuide(art) && (
                               <button
                                 type="button"
                                 onClick={() => {
@@ -608,6 +626,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               >
                                 <Pencil size={15} />
                               </button>
+                              )}
+                              {canPublishGuide && canManageGuide(art) && (
                               <button
                                 type="button"
                                 onClick={() => handleTogglePublish(art)}
@@ -621,6 +641,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               >
                                 {art.status === 'published' ? <XCircle size={15} /> : <CheckCircle2 size={15} />}
                               </button>
+                              )}
+                              {canCreateGuide && canManageGuide(art) && (
                               <button
                                 type="button"
                                 onClick={() => handleDuplicate(art.id)}
@@ -630,6 +652,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               >
                                 <Copy size={15} />
                               </button>
+                              )}
+                              {canDeleteGuide && canManageGuide(art) && (
                               <button
                                 type="button"
                                 onClick={() => setDeletingArticle(art)}
@@ -639,6 +663,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
                               >
                                 <Trash2 size={15} />
                               </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -743,7 +768,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       )}
 
       {/* 6. TAB 3: GUIDES TEMPLATES & ASSISTANT */}
-      {activeSubTab === 'templates' && (
+      {activeSubTab === 'templates' && canCreateGuide && (
         <div className="space-y-6">
           <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero et-dashboard-enter p-6 border space-y-2">
             <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
@@ -787,7 +812,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       )}
 
       {/* 7. TAB 4: PAGE SETTINGS (utmutatok category page) */}
-      {activeSubTab === 'settings' && (
+      {activeSubTab === 'settings' && canEditGuide && (
         <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border p-6 md:p-8 space-y-6 max-w-4xl">
           <div style={{ borderColor: cardBorder }} className="space-y-1 border-b pb-4">
             <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>

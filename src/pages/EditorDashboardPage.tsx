@@ -24,6 +24,8 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
   const [stats, setStats] = useState({ total: 0, guides: 0, pending: 0, published: 0 });
   const role = profile?.role;
   const canArticles = canRoleAccessModule(role, 'articles');
+  const canNews = canRoleAccessModule(role, 'news');
+  const canContent = canArticles || canNews;
   const canGuides = canRoleAccessModule(role, 'guides');
   const canModeration = canRoleAccessModule(role, 'moderation');
 
@@ -78,7 +80,7 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
             </p>
           </div>
 
-          {canArticles && (
+          {canContent && (
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={() => onNavigateView('articles')}
@@ -137,14 +139,14 @@ export function EditorDashboardPage({ onNavigateView }: EditorDashboardPageProps
 
       {/* Quick Action Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-6">
-        {canArticles && (
+        {canContent && (
           <div className={`bg-slate-900/70 border border-slate-800 hover:${theme.borderStrong} rounded-2xl p-4 sm:p-6 transition-all group`}>
             <div className={`p-2.5 sm:p-3 ${theme.bgSubtle} ${theme.textAccent} w-fit rounded-xl mb-3 sm:mb-4`}>
               <FileText className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <h3 className="text-base sm:text-lg font-bold text-white mb-1.5">Cikkek és Hírek Szerkesztése</h3>
+            <h3 className="text-base sm:text-lg font-bold text-white mb-1.5">Hírek és Szakmai Cikkek Szerkesztése</h3>
             <p className="text-xs text-slate-400 mb-4 sm:mb-6 leading-relaxed">
-              Hozz létre új szakmai cikkeket vagy szerkeszd meglévő piszkozataidat.
+              Kezeld a jogosultságodhoz tartozó híreket és szakmai cikkeket, valamint a saját piszkozataidat.
             </p>
             <button
               onClick={() => onNavigateView('articles')}

@@ -1246,16 +1246,18 @@ function TextBlockWysiwygEditor({
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
   const { user, profile } = useAuth();
   const isCreate = article === null;
-  const moduleKey =
-    profile?.role === 'editor'
-      ? 'articles'
-      : lockedArticleType === 'utmutatok'
-      ? 'guides'
-      : 'articles';
-  const canPublish = hasModuleActionPermission(profile?.role, moduleKey, 'publish');
-  const allowedStatusOptions = canPublish
-    ? STATUS_OPTIONS
-    : STATUS_OPTIONS.filter((s) => s.value !== 'published');
+  const getModuleKeyForType = (type: FormState['article_type']): 'news' | 'articles' | 'guides' =>
+    type === 'hirek' ? 'news' : type === 'utmutatok' ? 'guides' : 'articles';
+  const defaultArticleType: FormState['article_type'] =
+    profile?.role !== 'editor'
+      ? 'utmutatok'
+      : hasModuleActionPermission(profile?.role, 'news', 'view') && hasModuleActionPermission(profile?.role, 'news', 'create')
+      ? 'hirek'
+      : hasModuleActionPermission(profile?.role, 'articles', 'view') && hasModuleActionPermission(profile?.role, 'articles', 'create')
+      ? 'ujdonsagok'
+      : hasModuleActionPermission(profile?.role, 'guides', 'view') && hasModuleActionPermission(profile?.role, 'guides', 'create')
+      ? 'utmutatok'
+      : 'hirek';
   const [form, setForm] = useState<FormState>(() => {
     if (article) {
       const f = formFromArticle(article);
@@ -1269,10 +1271,15 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     return {
       ...EMPTY_FORM,
       author: defaultAuthor,
-      article_type: lockedArticleType || (profile?.role === 'editor' ? 'hirek' : 'utmutatok'),
+      article_type: lockedArticleType || defaultArticleType,
     };
   });
-  
+  const moduleKey = getModuleKeyForType(lockedArticleType || form.article_type);
+  const canPublish = hasModuleActionPermission(profile?.role, moduleKey, 'publish');
+  const allowedStatusOptions = canPublish
+    ? STATUS_OPTIONS
+    : STATUS_OPTIONS.filter((s) => s.value !== 'published');
+
   const parsedData = article ? parseBlocksFromContent(article.content || '') : { blocks: [], seo: { ...DEFAULT_SEO }, sources: [] };
   const [blocks, setBlocks] = useState<ContentBlock[]>(parsedData.blocks);
   const [pendingTemplateKey, setPendingTemplateKey] = useState<string | null>(null);
@@ -1321,7 +1328,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     } else {
       setForm({
         ...EMPTY_FORM,
-        article_type: lockedArticleType || (profile?.role === 'editor' ? 'hirek' : 'utmutatok'),
+        article_type: lockedArticleType || defaultArticleType,
       });
       setBlocks(STARTER_TEMPLATES.blank.getBlocks());
       setSeo({ ...DEFAULT_SEO });
@@ -1330,7 +1337,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     }
     setError(null);
     setDirty(false);
-  }, [article, lockedArticleType, profile?.role]);
+  }, [article, lockedArticleType, profile?.role, defaultArticleType]);
 
 
   const handleRequestClose = useCallback(() => {
@@ -1569,12 +1576,14 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     if (savingRef.current) return;
 
     const requiredAction = isCreate ? 'create' : 'edit';
-    if (!hasModuleActionPermission(profile?.role, moduleKey, requiredAction)) {
+    const targetType = lockedArticleType || form.article_type;
+    const targetModuleKey = getModuleKeyForType(targetType);
+    if (!hasModuleActionPermission(profile?.role, targetModuleKey, requiredAction)) {
       setError('Nincs jogosultsága ehhez a művelethez.');
       setSaveStatus('error');
       return;
     }
-    if (form.status === 'published' && !canPublish) {
+    if (form.status === 'published' && !hasModuleActionPermission(profile?.role, targetModuleKey, 'publish')) {
       setError('Nincs jogosultsága a cikk közvetlen publikálásához.');
       setSaveStatus('error');
       return;
@@ -1590,7 +1599,6 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
       setSaveStatus('error');
       return;
     }
-    const targetType = lockedArticleType || form.article_type;
     if (!targetType || !['hirek', 'ujdonsagok', 'utmutatok'].includes(targetType)) {
       setError('A cikk típusa érvénytelen vagy hiányzik. Kérjük válasszon érvényes cikktípust!');
       setSaveStatus('error');
@@ -1713,7 +1721,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     lockedArticleType === 'hirek' || form.article_type === 'hirek'
       ? 'Hír'
       : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
-      ? 'Újdonság'
+      ? 'Szakmai cikk / újdonság'
       : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
       ? 'Útmutató'
       : 'Szakmai Cikk';
@@ -3804,10 +3812,14 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                           disabled={Boolean(lockedArticleType)}
                           onChange={(e) => updateForm('article_type', e.target.value as FormState['article_type'])}
                         >
-                          <option value="hirek">Hír</option>
-                          <option value="ujdonsagok">Újdonság</option>
-                          {profile?.role !== 'editor' && (
-                            <option value="utmutatok">Útmutató</option>
+                          {hasModuleActionPermission(profile?.role, 'news', 'view') && hasModuleActionPermission(profile?.role, 'news', isCreate ? 'create' : 'edit') && (
+                            <option value="hirek">Hír</option>
+                          )}
+                          {hasModuleActionPermission(profile?.role, 'articles', 'view') && hasModuleActionPermission(profile?.role, 'articles', isCreate ? 'create' : 'edit') && (
+                            <option value="ujdonsagok">Szakmai cikk / újdonság</option>
+                          )}
+                          {hasModuleActionPermission(profile?.role, 'guides', 'view') && hasModuleActionPermission(profile?.role, 'guides', isCreate ? 'create' : 'edit') && (
+                            <option value="utmutatok">Kivitelezési útmutató</option>
                           )}
                         </select>
                         {lockedArticleType && (
