@@ -341,6 +341,10 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
   };
 
   const handleSavePageSettings = () => {
+    if (!canEditGuide) {
+      toast.error('Nincs jogosultsága az útmutató oldal beállításainak módosításához.');
+      return;
+    }
     saveArticleSettingsForType('utmutatok', pageSettings);
     toast.success('Kivitelezési útmutatók oldal beállításai sikeresen elmentve!');
   };
@@ -407,8 +411,8 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
           [
             { id: 'list' as const, label: `Útmutatók Listája (${filteredArticles.length})`, icon: FileText },
             { id: 'by-trade' as const, label: 'Szakmák & Munkafolyamatok', icon: HardHat },
-            { id: 'templates' as const, label: 'Útmutató Sablonok & Segéd', icon: Sparkles },
-            { id: 'settings' as const, label: 'Oldal Beállítások', icon: Settings },
+            ...(canCreateGuide ? [{ id: 'templates' as const, label: 'Útmutató Sablonok & Segéd', icon: Sparkles }] : []),
+            ...(canEditGuide ? [{ id: 'settings' as const, label: 'Oldal Beállítások', icon: Settings }] : []),
           ] as const
         ).map(({ id, label, icon: TabIcon }) => {
           const isActive = activeSubTab === id;
@@ -764,7 +768,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       )}
 
       {/* 6. TAB 3: GUIDES TEMPLATES & ASSISTANT */}
-      {activeSubTab === 'templates' && (
+      {activeSubTab === 'templates' && canCreateGuide && (
         <div className="space-y-6">
           <div style={{ borderColor: cardBorder }} className="et-admin-glass-hero et-dashboard-enter p-6 border space-y-2">
             <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
@@ -808,7 +812,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
       )}
 
       {/* 7. TAB 4: PAGE SETTINGS (utmutatok category page) */}
-      {activeSubTab === 'settings' && (
+      {activeSubTab === 'settings' && canEditGuide && (
         <div style={{ borderColor: cardBorder }} className="et-admin-glass et-dashboard-enter border p-6 md:p-8 space-y-6 max-w-4xl">
           <div style={{ borderColor: cardBorder }} className="space-y-1 border-b pb-4">
             <h2 className="et-admin-heading flex items-center gap-2" style={{ color: textColor }}>
