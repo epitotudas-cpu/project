@@ -715,7 +715,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 subTab === 'list-ujdonsagok' ? 'shadow-md' : 'hover:bg-white/5'
               }`}
             >
-              <Sparkles size={16} /> 2. Újdonságok Kezelése ({ujdonsagTotal} db)
+              <Sparkles size={16} /> 2. Szakmai cikkek / újdonságok ({ujdonsagTotal} db)
             </button>
 
             )}
@@ -742,12 +742,12 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             <div className="min-w-0">
               <h2 className="text-base font-bold flex items-center gap-2" style={{ color: textColor }}>
                 {subTab === 'list-hirek' && <>📰 Hírek Kezelése</>}
-                {subTab === 'list-ujdonsagok' && <>Szakmai Cikkek Kezelése</>}
+                {subTab === 'list-ujdonsagok' && <>Szakmai cikkek / újdonságok kezelése</>}
                 {subTab === 'list-all' && <>📂 Összes Cikk Kezelése</>}
               </h2>
               <p className="et-admin-muted mt-0.5" style={{ color: mutedTextColor }}>
                 {subTab === 'list-hirek' && 'Kizárólag a Hírek típusú cikkek listája, kategórián belüli sorrendezése és egyedi oldalbeállításai.'}
-                {subTab === 'list-ujdonsagok' && 'A szakmai cikkek kezelése. A meglévő adatbázisban ez a tartalomtípus továbbra is „Újdonságok” azonosítóval szerepel.'}
+                {subTab === 'list-ujdonsagok' && 'Szakmai cikkek és újdonságok kezelése. A meglévő adatbázisban ez a tartalomtípus „Újdonságok” azonosítóval szerepel.'}
                 {subTab === 'list-all' && 'Az ÉpítőTudás teljes cikkbázisának áttekintése keresővel és szűrőkkel.'}
               </p>
             </div>
@@ -1212,9 +1212,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                                   <button
                                     onClick={() => {
                                       setLockedArticleTypeForModal(
-                                        profile?.role === 'editor' && art.article_type === 'utmutatok'
-                                          ? undefined
-                                          : ((art.article_type as typeof lockedArticleTypeForModal) || undefined)
+                                        (art.article_type as typeof lockedArticleTypeForModal) || undefined
                                       );
                                       setEditingArticle(art);
                                       setEditorOpen(true);
