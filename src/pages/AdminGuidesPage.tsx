@@ -361,7 +361,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
         cardHighlight={cardHighlight}
         textColor={textColor}
         mutedTextColor={mutedTextColor}
-        actions={
+        actions={canCreateGuide ? (
           <button
             type="button"
             onClick={() => handleOpenCreateModal()}
@@ -371,7 +371,7 @@ export default function AdminGuidesPage({ initialSearchQuery }: AdminGuidesPageP
             <Plus size={16} strokeWidth={2.5} />
             <span>Új Kivitelezési Útmutató</span>
           </button>
-        }
+        ) : null}
       />
 
       {/* 2. Top Statistics Grid */}
