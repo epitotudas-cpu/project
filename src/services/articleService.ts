@@ -929,14 +929,17 @@ export async function countArticles(): Promise<number> {
   try {
     const { count, error } = await supabase
       .from('articles')
-      .select('id', { count: 'exact', head: true });
+      .select('id', { count: 'exact', head: true })
+      .in('article_type', ['hirek', 'ujdonsagok']);
     if (!error && typeof count === 'number') {
       return count;
     }
   } catch (err) {
     console.warn('Supabase countArticles fallback:', err);
   }
-  return getArticlesLocal().length;
+  return getArticlesLocal().filter((article) =>
+    article.article_type === 'hirek' || article.article_type === 'ujdonsagok'
+  ).length;
 }
 
 export async function reorderArticles(orderedArticleIds: string[]): Promise<void> {
