@@ -116,9 +116,9 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   };
   const canViewNews = hasModuleActionPermission(profile?.role, 'news', 'view');
   const canViewArticles = hasModuleActionPermission(profile?.role, 'articles', 'view');
-  const canCreateArticle =
-    hasModuleActionPermission(profile?.role, 'news', 'create') ||
-    hasModuleActionPermission(profile?.role, 'articles', 'create');
+  const canCreateNews = canViewNews && hasModuleActionPermission(profile?.role, 'news', 'create');
+  const canCreateArticles = canViewArticles && hasModuleActionPermission(profile?.role, 'articles', 'create');
+  const canCreateArticle = canCreateNews || canCreateArticles;
   const canViewGuides = hasModuleActionPermission(profile?.role, 'guides', 'view');
   const canViewCategories = hasModuleActionPermission(profile?.role, 'categories', 'view');
   const canCreateCategory = hasModuleActionPermission(profile?.role, 'categories', 'create');
@@ -350,11 +350,12 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
   // Determine current active sub-page category filter
   const currentTabType = subTab === 'list-hirek' ? 'hirek' : subTab === 'list-ujdonsagok' ? 'ujdonsagok' : 'all';
   const canCreateCurrentType =
-    subTab === 'list-hirek'
-      ? hasModuleActionPermission(profile?.role, 'news', 'create')
-      : subTab === 'list-ujdonsagok'
-      ? hasModuleActionPermission(profile?.role, 'articles', 'create')
-      : canCreateArticle;
+    subTab === 'list-hirek' ? canCreateNews : subTab === 'list-ujdonsagok' ? canCreateArticles : canCreateArticle;
+  const canEditCurrentType = hasModuleActionPermission(
+    profile?.role,
+    subTab === 'list-hirek' ? 'news' : 'articles',
+    'edit'
+  );
 
   // Filtered articles list for current active view
   let filteredArticles = articles.filter((a) => {
@@ -392,25 +393,28 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
     filteredArticles = [...filteredArticles].sort((a, b) => a.title.localeCompare(b.title, 'hu'));
   }
 
-  // Unique Authors list
-  const authorsList = Array.from(new Set(articles.map((a) => a.author).filter(Boolean)));
+  // Keep counts and filters within the content modules the current user can view.
+  const accessibleArticles = articles.filter((a) =>
+    hasModuleActionPermission(profile?.role, getArticleModule(a.article_type || 'hirek'), 'view')
+  );
+  const authorsList = Array.from(new Set(accessibleArticles.map((a) => a.author).filter(Boolean)));
 
   // Published articles only (strictly enforced for recommendations)
-  const publishedArticles = articles.filter((a) => a.status === 'published');
+  const publishedArticles = accessibleArticles.filter((a) => a.status === 'published');
 
   // Per-Type Counts for the main cards
-  const hirekArticles = articles.filter((a) => a.article_type === 'hirek');
+  const hirekArticles = accessibleArticles.filter((a) => a.article_type === 'hirek');
   const hirekTotal = hirekArticles.length;
   const hirekPublished = hirekArticles.filter((a) => a.status === 'published').length;
   const hirekDraft = hirekArticles.filter((a) => a.status === 'draft' || a.status === 'pending' || a.status === 'review').length;
 
-  const ujdonsagArticles = articles.filter((a) => a.article_type === 'ujdonsagok');
+  const ujdonsagArticles = accessibleArticles.filter((a) => a.article_type === 'ujdonsagok');
   const ujdonsagTotal = ujdonsagArticles.length;
   const ujdonsagPublished = ujdonsagArticles.filter((a) => a.status === 'published').length;
   const ujdonsagDraft = ujdonsagArticles.filter((a) => a.status === 'draft' || a.status === 'pending' || a.status === 'review').length;
 
   // KPI Calculations
-  const totalCount = articles.length;
+  const totalCount = accessibleArticles.length;
 
   const isListTab = subTab.startsWith('list-');
 
@@ -502,6 +506,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
               {/* CARD ACTIONS */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
+                {canCreateNews && (
                 <button
                   type="button"
                   onClick={() => {
@@ -514,6 +519,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                 >
                   <Plus size={14} /> Új Hír
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubTab('list-hirek')}
@@ -570,6 +576,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
 
               {/* CARD ACTIONS */}
               <div style={{ borderColor: cardBorder }} className="pt-4 border-t flex flex-wrap items-center gap-2">
+                {canCreateArticles && (
                 <button
                   type="button"
                   onClick={() => {
@@ -580,8 +587,9 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
                   style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
                   className="et-admin-btn-secondary et-focus-ring flex-1 px-3 py-2 border"
                 >
-                  <Plus size={14} /> Új Szakmai Cikk
+                  <Plus size={14} /> Új Szakmai Cikk / Újdonság
                 </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubTab('list-ujdonsagok')}
@@ -753,7 +761,7 @@ export default function AdminArticlesPage({ initialSearchQuery, onNavigateView }
             </div>
 
             <div className="grid grid-cols-1 sm:flex items-center gap-2.5 sm:gap-3 flex-wrap w-full md:w-auto">
-              {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && (
+              {(subTab === 'list-hirek' || subTab === 'list-ujdonsagok') && canEditCurrentType && (
                 <button
                   type="button"
                   onClick={() =>
