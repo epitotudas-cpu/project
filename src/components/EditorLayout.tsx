@@ -56,7 +56,7 @@ interface EditorLayoutProps {
 
 const EDITOR_NAV_ITEMS: Array<{ id: EditorView; moduleId: string; label: string; icon: LucideIcon }> = [
   { id: 'dashboard', moduleId: 'articles', label: 'Szerkesztői Áttekintés', icon: LayoutDashboard },
-  { id: 'articles', moduleId: 'articles', label: 'Cikkek & Tudásanyagok', icon: FileText },
+  { id: 'articles', moduleId: 'articles', label: 'Hírek & Szakmai Cikkek', icon: FileText },
   { id: 'utmutatok', moduleId: 'guides', label: 'Kivitelezési Útmutatók', icon: Construction },
   { id: 'learning', moduleId: 'learning', label: 'Tananyagok & Kvízek', icon: GraduationCap },
   { id: 'categories', moduleId: 'categories', label: 'Kategóriák', icon: FolderTree },
