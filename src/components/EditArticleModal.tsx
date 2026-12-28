@@ -1328,7 +1328,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     } else {
       setForm({
         ...EMPTY_FORM,
-        article_type: lockedArticleType || (profile?.role === 'editor' ? 'hirek' : 'utmutatok'),
+        article_type: lockedArticleType || defaultArticleType,
       });
       setBlocks(STARTER_TEMPLATES.blank.getBlocks());
       setSeo({ ...DEFAULT_SEO });
@@ -1337,7 +1337,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     }
     setError(null);
     setDirty(false);
-  }, [article, lockedArticleType, profile?.role]);
+  }, [article, lockedArticleType, profile?.role, defaultArticleType]);
 
 
   const handleRequestClose = useCallback(() => {
@@ -1721,7 +1721,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
     lockedArticleType === 'hirek' || form.article_type === 'hirek'
       ? 'Hír'
       : lockedArticleType === 'ujdonsagok' || form.article_type === 'ujdonsagok'
-      ? 'Újdonság'
+      ? 'Szakmai cikk / újdonság'
       : lockedArticleType === 'utmutatok' || form.article_type === 'utmutatok'
       ? 'Útmutató'
       : 'Szakmai Cikk';
@@ -3816,7 +3816,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                             <option value="hirek">Hír</option>
                           )}
                           {hasModuleActionPermission(profile?.role, 'articles', isCreate ? 'create' : 'edit') && (
-                            <option value="ujdonsagok">Szakmai cikk</option>
+                            <option value="ujdonsagok">Szakmai cikk / újdonság</option>
                           )}
                           {hasModuleActionPermission(profile?.role, 'guides', isCreate ? 'create' : 'edit') && (
                             <option value="utmutatok">Kivitelezési útmutató</option>
