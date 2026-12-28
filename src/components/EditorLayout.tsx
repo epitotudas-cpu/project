@@ -94,6 +94,9 @@ export default function EditorLayout({
         if (item.id === 'safety-studio') return Boolean(isActiveSafetyExpert);
         if (!hasEditorRole) return false;
         if (item.id === 'dashboard' || item.id === 'settings') return true;
+        if (item.id === 'articles') {
+          return canRoleAccessModule(role, 'news') || canRoleAccessModule(role, 'articles');
+        }
         return canRoleAccessModule(role, item.moduleId);
       }),
     [hasEditorRole, isActiveSafetyExpert, role]
