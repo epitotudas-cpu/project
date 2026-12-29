@@ -591,11 +591,49 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
 
   // Available Trades List
   const availableTrades = useMemo(() => {
+    const additionalProfileTrades = [
+      'Asztalos',
+      'Állványozó',
+      'Betonozó',
+      'Vasszerelő',
+      'Épületszigetelő',
+      'Nyílászáró-szerelő',
+      'Parkettázó',
+      'Kőfaragó',
+      'Épületlakatos',
+      'Üveges',
+      'Térburkoló',
+      'Mélyépítő',
+      'Útépítő',
+      'Földmunkagép-kezelő',
+      'Építőipari gépkezelő',
+      'Bontó szakmunkás',
+      'Klíma- és légtechnikai szerelő',
+      'Víz-, gáz- és fűtésszerelő',
+      'Kéményépítő és -karbantartó',
+      'Kert- és parképítő',
+      'Felvonószerelő',
+      'Bádogos',
+      'Tetőfedő',
+    ];
+
     try {
-      const items = getTradeItems();
-      return items.map((t) => t.name);
+      const configuredTrades = getTradeItems().map((trade) => trade.name);
+      return Array.from(new Set([...configuredTrades, ...additionalProfileTrades]));
     } catch {
-      return ['Ács', 'Asztalos', 'Burkoló', 'Festő-mázoló', 'Kőműves', 'Villanyszerelő', 'Víz- és fűtésszerelő', 'Épületgépész', 'Tetőfedő', 'Egyéb'];
+      return Array.from(new Set([
+        'Ács és Zsaluzó ács',
+        'Asztalos',
+        'Burkoló',
+        'Festő, Mázoló és Tapétázó',
+        'Kőműves',
+        'Villanyszerelő',
+        'Víz-, gáz- és fűtésszerelő',
+        'Épületgépész',
+        'Tetőfedő és Bádogos',
+        ...additionalProfileTrades,
+        'Egyéb',
+      ]));
     }
   }, []);
 
