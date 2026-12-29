@@ -460,8 +460,8 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
         ? 'articles'
         : 'guides';
     if (contentPersonalization[personalizationKey] && contentSignals.length > 0) {
-      const normalize = (value: string) => value.toLocaleLowerCase('hu-HU').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
-      const signals = contentSignals.map(normalize).filter((signal) => signal.length > 1);
+      const normalize = (value: string) => value.toLocaleLowerCase('hu-HU').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const signals = contentSignals.flatMap((value) => normalize(value).split(/[^a-z0-9]+/).filter((signal) => signal.length > 1));
       const score = (article: Article) => {
         const category = categories.find((item) =>
           item.id === article.category_id || item.slug === article.category_id || item.name === article.category_id
