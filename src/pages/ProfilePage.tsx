@@ -542,6 +542,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   const [specialization, setSpecialization] = useState('');
   const [experienceLevel, setExperienceLevel] = useState('');
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
+  const [contentPersonalization, setContentPersonalization] = useState({ news: false, articles: false, guides: false, knowledge: false, learning: false, tools: false });
   const [companyName, setCompanyName] = useState('');
   const [bio, setBio] = useState('');
 
@@ -627,11 +628,12 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
         setBio(effectiveBio);
 
         const cloudPref = user.user_metadata?.preferences as
-          | { experienceLevel?: string; selectedInterests?: string[]; notifications?: Record<string, boolean> }
+          | { experienceLevel?: string; selectedInterests?: string[]; notifications?: Record<string, boolean>; contentPersonalization?: Partial<{ news: boolean; articles: boolean; guides: boolean; knowledge: boolean; learning: boolean; tools: boolean }> }
           | undefined;
         if (cloudPref) {
           if (cloudPref.experienceLevel) setExperienceLevel(cloudPref.experienceLevel);
           if (Array.isArray(cloudPref.selectedInterests)) setSelectedInterests(cloudPref.selectedInterests);
+          if (cloudPref.contentPersonalization) setContentPersonalization((prev) => ({ ...prev, ...cloudPref.contentPersonalization }));
           if (cloudPref.notifications) setNotifications((prev) => ({ ...prev, ...cloudPref.notifications }));
         } else {
           try {
@@ -640,6 +642,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
               const parsed = JSON.parse(storedPref);
               if (parsed.experienceLevel) setExperienceLevel(parsed.experienceLevel);
               if (parsed.selectedInterests) setSelectedInterests(parsed.selectedInterests);
+              if (parsed.contentPersonalization) setContentPersonalization((prev) => ({ ...prev, ...parsed.contentPersonalization }));
               if (parsed.notifications) setNotifications((prev) => ({ ...prev, ...parsed.notifications }));
             }
           } catch {
@@ -689,6 +692,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
       const prefData = {
         experienceLevel,
         selectedInterests,
+        contentPersonalization,
         notifications,
       };
       const { error: prefErr } = await supabase.auth.updateUser({
@@ -2100,6 +2104,31 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
                         );
                       })}
                     </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-[#333] space-y-3">
+                    <div>
+                      <h3 className="text-xs font-extrabold text-white uppercase tracking-wider">Tartalmi személyre szabás</h3>
+                      <p className="text-xs text-gray-400 mt-1">A szakmádhoz és érdeklődési köreidhez illő tartalmak előrébb kerülnek. Más tartalmak továbbra is láthatók maradnak.</p>
+                    </div>
+                    {([
+                      ['news', 'Hírek'],
+                      ['articles', 'Szakmai cikkek'],
+                      ['guides', 'Kivitelezési útmutatók'],
+                      ['knowledge', 'Tudástár'],
+                      ['learning', 'Tananyagok és tesztek'],
+                      ['tools', 'Szerszámok és gépek'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="flex items-center justify-between gap-3 p-3 bg-[#1F1F1F] border border-[#333] rounded-xl cursor-pointer">
+                        <span className="text-xs font-semibold text-white">{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={contentPersonalization[key]}
+                          onChange={(e) => setContentPersonalization((prev) => ({ ...prev, [key]: e.target.checked }))}
+                          className="rounded accent-[#4165b4]"
+                        />
+                      </label>
+                    ))}
                   </div>
 
                   <button
