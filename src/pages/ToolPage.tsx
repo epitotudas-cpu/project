@@ -46,6 +46,7 @@ import SectionSubNav from '../components/SectionSubNav';
 import PaginationControls, { usePagination } from '../components/PaginationControls';
 import FormattedText from '../components/FormattedText';
 import { useAuth } from '../contexts/AuthContext';
+import { getUserContentPreferences, rankContentByPreferences, type UserContentPreferences } from '../services/userProfileService';
 import AuthPromptModal from '../components/AuthPromptModal';
 
 function getEmbedVideoUrl(url: string | null | undefined): string | null {
@@ -705,6 +706,15 @@ function getToolSafetyAndMaterialInfo(tool: Tool): ToolSafetyMaterialConfig {
 
 export default function ToolPage({ onNavigate }: ToolPageProps) {
   const { user } = useAuth();
+  const [contentPreferences, setContentPreferences] = useState<UserContentPreferences>({ specialization: '', experienceLevel: '', interests: [] });
+
+  useEffect(() => {
+    let active = true;
+    void getUserContentPreferences(user).then((preferences) => {
+      if (active) setContentPreferences(preferences);
+    });
+    return () => { active = false; };
+  }, [user]);
   const [tools, setTools] = useState<Tool[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -950,13 +960,14 @@ export default function ToolPage({ onNavigate }: ToolPageProps) {
     const sourceTools = isMachinesKnowledgeView
       ? tools.filter((t) => t.type === 'Gépek és kisgépek')
       : tools;
-    return filterTools(sourceTools, {
+    const filtered = filterTools(sourceTools, {
       category: selectedCategory,
       subtype: selectedSubtype,
       profession: selectedProfession,
       search: searchQuery,
     });
-  }, [tools, isMachinesKnowledgeView, selectedCategory, selectedSubtype, selectedProfession, searchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [tools, isMachinesKnowledgeView, selectedCategory, selectedSubtype, selectedProfession, searchQuery, contentPreferences]);
 
   const {
     currentPage,
