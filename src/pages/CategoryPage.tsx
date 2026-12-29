@@ -454,11 +454,11 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
         break;
     }
 
-    const personalizationKey = selectedArticleType === 'utmutatok'
-      ? 'guides'
-      : selectedArticleType === 'hirek' || selectedArticleType === 'ujdonsagok'
-        ? 'news'
-        : 'articles';
+    const personalizationKey = selectedArticleType === 'hirek'
+      ? 'news'
+      : selectedArticleType === 'ujdonsagok'
+        ? 'articles'
+        : 'guides';
     if (contentPersonalization[personalizationKey] && contentSignals.length > 0) {
       const normalize = (value: string) => value.toLocaleLowerCase('hu-HU').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
       const signals = contentSignals.map(normalize).filter((signal) => signal.length > 1);
