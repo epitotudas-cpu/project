@@ -46,6 +46,7 @@ import type { Category, Article } from '../lib/supabase';
 import { TopAdBanner, InFeedAdBanner, SidebarAdBanner, InGridTileAd } from '../components/ModernAdBanner';
 import { getTileAdSettings, listTileAdSettings, type TileAdSettings } from '../services/bannerCreativeService';
 import { useAuth } from '../contexts/AuthContext';
+import { getUserContentPreferences, rankContentByPreferences, type UserContentPreferences } from '../services/userProfileService';
 import { toggleSaveItem, getSavedItems } from '../services/bookmarkService';
 import { getContentRatingsMap, resolveContentRating, type RatingSummary } from '../services/communityService';
 import AuthPromptModal from '../components/AuthPromptModal';
@@ -91,6 +92,15 @@ function formatDateHu(dateStr?: string | null): string {
 
 export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   const { user } = useAuth();
+  const [contentPreferences, setContentPreferences] = useState<UserContentPreferences>({ specialization: '', experienceLevel: '', interests: [] });
+
+  useEffect(() => {
+    let active = true;
+    void getUserContentPreferences(user).then((preferences) => {
+      if (active) setContentPreferences(preferences);
+    });
+    return () => { active = false; };
+  }, [user]);
   const articleSettings = useArticleSettings();
   const [categories, setCategories] = useState<Category[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
@@ -410,8 +420,8 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
         break;
     }
 
-    return list;
-  }, [articles, selectedArticleType, selectedCategories, searchQuery, typePageSettings.defaultSortMode, categories]);
+    return rankContentByPreferences(list, contentPreferences);
+  }, [articles, selectedArticleType, selectedCategories, searchQuery, typePageSettings.defaultSortMode, categories, contentPreferences]);
 
   const paginatedArticles = useMemo(() => {
     return filteredArticles.slice(0, visibleCount);
