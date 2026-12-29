@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { getUserContentPreferences, rankContentByPreferences, type UserContentPreferences } from '../services/userProfileService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   ShieldCheck,
@@ -43,6 +45,16 @@ interface StandardsPageProps {
 }
 
 export default function StandardsPage({ onNavigate }: StandardsPageProps) {
+  const { user } = useAuth();
+  const [contentPreferences, setContentPreferences] = useState<UserContentPreferences>({ specialization: '', experienceLevel: '', interests: [] });
+
+  useEffect(() => {
+    let active = true;
+    void getUserContentPreferences(user).then((preferences) => {
+      if (active) setContentPreferences(preferences);
+    });
+    return () => { active = false; };
+  }, [user]);
   const [activeTab, setActiveTab] = useState<'cards' | 'articles'>('cards');
   const [items, setItems] = useState<EducationalContentItem[]>(() =>
     getKnowledgeItemsLocal().filter((i) => i.hub_type === 'standards' && i.status === 'published')
@@ -115,7 +127,7 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
 
   // Filtered Standards Cards list
   const filteredCards = useMemo(() => {
-    return OFFICIAL_STANDARDS_CARDS.filter((card) => {
+    const filtered = OFFICIAL_STANDARDS_CARDS.filter((card) => {
       const matchesCategory =
         selectedCardCategories.length === 0 || selectedCardCategories.includes(card.type);
       const matchesAudience =
@@ -135,7 +147,8 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
 
       return matchesCategory && matchesAudience && matchesQuery;
     });
-  }, [selectedCardCategories, selectedCardAudiences, cardSearchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [selectedCardCategories, selectedCardAudiences, cardSearchQuery, contentPreferences]);
 
   const {
     currentPage: cardsPage,
@@ -155,7 +168,7 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
 
   // Filtered items list for Articles
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    const filtered = items.filter((item) => {
       const matchesTopic = selectedTopic === 'all' || item.topic === selectedTopic;
       const matchesAudience =
         selectedAudience === 'all' || item.target_audience === 'all' || item.target_audience === selectedAudience;
@@ -171,7 +184,8 @@ export default function StandardsPage({ onNavigate }: StandardsPageProps) {
 
       return matchesTopic && matchesAudience && matchesQuery;
     });
-  }, [items, selectedTopic, selectedAudience, searchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [items, selectedTopic, selectedAudience, searchQuery, contentPreferences]);
 
   const {
     currentPage: itemsPage,
