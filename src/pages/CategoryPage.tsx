@@ -50,6 +50,7 @@ import { toggleSaveItem, getSavedItems } from '../services/bookmarkService';
 import { getContentRatingsMap, resolveContentRating, type RatingSummary } from '../services/communityService';
 import AuthPromptModal from '../components/AuthPromptModal';
 import { searchAll, type GlobalSearchAllResult } from '../services/searchService';
+import { getUserDetailedProfile } from '../services/userProfileService';
 
 interface CategoryPageProps {
   onNavigate: (page: string, params?: { articleSlug?: string }) => void;
@@ -92,6 +93,49 @@ function formatDateHu(dateStr?: string | null): string {
 export default function CategoryPage({ onNavigate }: CategoryPageProps) {
   const { user } = useAuth();
   const articleSettings = useArticleSettings();
+  const [contentPersonalization, setContentPersonalization] = useState({ news: false, articles: false, guides: false });
+  const [contentSignals, setContentSignals] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    async function loadPersonalization() {
+      if (!user?.id) {
+        setContentPersonalization({ news: false, articles: false, guides: false });
+        setContentSignals([]);
+        return;
+      }
+      try {
+        const cloudPreferences = user.user_metadata?.preferences as {
+          contentPersonalization?: Partial<{ news: boolean; articles: boolean; guides: boolean }>;
+          selectedInterests?: string[];
+        } | undefined;
+        let preferences = cloudPreferences;
+        if (!preferences) {
+          try {
+            const stored = localStorage.getItem(`epitotudas_user_pref_${user.id}`);
+            if (stored) preferences = JSON.parse(stored);
+          } catch {
+            // Ignore malformed local preference data.
+          }
+        }
+        const profile = await getUserDetailedProfile(user.id, user.email, user.user_metadata?.full_name);
+        if (!active) return;
+        setContentPersonalization({
+          news: preferences?.contentPersonalization?.news === true,
+          articles: preferences?.contentPersonalization?.articles === true,
+          guides: preferences?.contentPersonalization?.guides === true,
+        });
+        setContentSignals([profile.specialization || '', ...(preferences?.selectedInterests || [])].filter(Boolean));
+      } catch {
+        if (active) {
+          setContentPersonalization({ news: false, articles: false, guides: false });
+          setContentSignals([]);
+        }
+      }
+    }
+    void loadPersonalization();
+    return () => { active = false; };
+  }, [user?.id, user?.user_metadata]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [articles, setArticles] = useState<Article[]>([]);
   const [articleRatings, setArticleRatings] = useState<Record<string, RatingSummary>>({});
@@ -393,7 +437,7 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
       return matchType && matchCat && matchQuery;
     });
 
-    // Apply Sorting Mode
+    // Apply the existing sorting mode first.
     switch (typePageSettings.defaultSortMode) {
       case 'featured':
         list.sort((a, b) => (b.views || 0) - (a.views || 0));
@@ -410,8 +454,35 @@ export default function CategoryPage({ onNavigate }: CategoryPageProps) {
         break;
     }
 
+    const personalizationKey = selectedArticleType === 'utmutatok'
+      ? 'guides'
+      : selectedArticleType === 'hirek' || selectedArticleType === 'ujdonsagok'
+        ? 'news'
+        : 'articles';
+    if (contentPersonalization[personalizationKey] && contentSignals.length > 0) {
+      const normalize = (value: string) => value.toLocaleLowerCase('hu-HU').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '');
+      const signals = contentSignals.map(normalize).filter((signal) => signal.length > 1);
+      const score = (article: Article) => {
+        const category = categories.find((item) =>
+          item.id === article.category_id || item.slug === article.category_id || item.name === article.category_id
+        );
+        const categoryText = normalize(category?.name || article.category_id || '');
+        const searchable = normalize([
+          article.title,
+          article.excerpt || '',
+          ...(article.tags || []),
+          category?.name || '',
+        ].join(' '));
+        return signals.reduce((total, signal) => {
+          if (categoryText.includes(signal) || signal.includes(categoryText) && categoryText.length > 2) return total + 5;
+          return total + (searchable.includes(signal) ? 2 : 0);
+        }, 0);
+      };
+      list.sort((a, b) => score(b) - score(a));
+    }
+
     return list;
-  }, [articles, selectedArticleType, selectedCategories, searchQuery, typePageSettings.defaultSortMode, categories]);
+  }, [articles, selectedArticleType, selectedCategories, searchQuery, typePageSettings.defaultSortMode, categories, contentPersonalization, contentSignals]);
 
   const paginatedArticles = useMemo(() => {
     return filteredArticles.slice(0, visibleCount);
