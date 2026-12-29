@@ -2115,9 +2115,6 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
                       ['news', 'Hírek'],
                       ['articles', 'Szakmai cikkek'],
                       ['guides', 'Kivitelezési útmutatók'],
-                      ['knowledge', 'Tudástár'],
-                      ['learning', 'Tananyagok és tesztek'],
-                      ['tools', 'Szerszámok és gépek'],
                     ] as const).map(([key, label]) => (
                       <label key={key} className="flex items-center justify-between gap-3 p-3 bg-[#1F1F1F] border border-[#333] rounded-xl cursor-pointer">
                         <span className="text-xs font-semibold text-white">{label}</span>
