@@ -156,3 +156,144 @@ export async function updateUserDetailedProfile(
   IN_MEMORY_DETAILED_PROFILES.set(userId, updated);
   return updated;
 }
+
+
+export interface UserContentPreferences {
+  specialization: string;
+  experienceLevel: string;
+  interests: string[];
+}
+
+type ContentPreferenceUser = {
+  id: string;
+  email?: string;
+  user_metadata?: Record<string, unknown>;
+} | null | undefined;
+
+const CONTENT_INTEREST_KEYWORDS: Record<string, string[]> = {
+  anyagismeret: ['anyag', 'beton', 'faipar', 'acel', 'tegla', 'habarcs', 'gipszkarton', 'szigetel'],
+  szerszamismeret: ['szerszam', 'gep', 'furo', 'kalapacs', 'meroeszkoz', 'keziszerszam'],
+  technologia: ['technologia', 'kivitelez', 'eljaras', 'retegrend', 'szereles', 'beepites'],
+  szerkezetek: ['szerkezet', 'zsaluz', 'falaz', 'fodem', 'teto', 'alapoz', 'vasbeton'],
+  szakmaalapok: ['alap', 'szakmai', 'munkafolyamat', 'alapismeret'],
+  szamitasok: ['szamitas', 'kalkul', 'mennyiseg', 'norma', 'koltseg', 'meret'],
+  munkavedelem: ['munkavede', 'biztonsag', 'vedoeszkoz', 'allvany', 'lees'],
+  feluletkezeles: ['fest', 'mazol', 'lakkoz', 'felulet', 'glett', 'csiszol'],
+  hibakereses: ['hiba', 'diagnoszt', 'ellenor', 'problema', 'vizsgalat'],
+  hibajavitas: ['javit', 'helyreallit', 'repedes', 'serules'],
+  ujtechnologiak: ['uj technologia', 'innovacio', 'modern technologia'],
+  szabvanyokeselirasok: ['szabvany', 'eloiras', 'msz', 'eurocode', 'jogszabaly'],
+};
+
+function normalizeContentPreferenceText(value: unknown): string {
+  return (typeof value === 'string' ? value : '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export async function getUserContentPreferences(
+  user: ContentPreferenceUser
+): Promise<UserContentPreferences> {
+  if (!user?.id) {
+    return { specialization: '', experienceLevel: '', interests: [] };
+  }
+
+  const metadata = user.user_metadata || {};
+  let storedPreferences =
+    metadata.preferences && typeof metadata.preferences === 'object'
+      ? (metadata.preferences as Record<string, unknown>)
+      : {};
+
+  if (typeof window !== 'undefined') {
+    try {
+      const localRaw = window.localStorage.getItem(`epitotudas_user_pref_${user.id}`);
+      if (localRaw) {
+        const localPreferences = JSON.parse(localRaw) as Record<string, unknown>;
+        storedPreferences = { ...localPreferences, ...storedPreferences };
+      }
+    } catch {
+      // Cloud preferences remain the primary source if the local fallback is unavailable.
+    }
+  }
+
+  let specialization = '';
+  try {
+    const detailedProfile = await getUserDetailedProfile(
+      user.id,
+      user.email,
+      typeof metadata.full_name === 'string' ? metadata.full_name : undefined,
+      'user',
+      typeof metadata.user_type === 'string' ? metadata.user_type : undefined
+    );
+    specialization = detailedProfile.specialization || '';
+  } catch {
+    // Interest preferences can still personalize content if the detailed profile is unavailable.
+  }
+
+  if (['építőipari szakember', 'platform kezelő', 'tanuló'].includes(specialization.trim().toLowerCase())) {
+    specialization = '';
+  }
+
+  return {
+    specialization,
+    experienceLevel: typeof storedPreferences.experienceLevel === 'string'
+      ? storedPreferences.experienceLevel
+      : '',
+    interests: Array.isArray(storedPreferences.selectedInterests)
+      ? storedPreferences.selectedInterests.filter((item): item is string => typeof item === 'string')
+      : [],
+  };
+}
+
+export function getContentRelevanceScore(
+  item: Record<string, unknown>,
+  preferences: UserContentPreferences
+): number {
+  if (!preferences.specialization && preferences.interests.length === 0) return 0;
+
+  const fields = [
+    'title', 'name', 'excerpt', 'summary', 'description', 'content',
+    'category_id', 'category_name', 'subcategory_name', 'topic',
+    'standard_code', 'type', 'hub_type',
+  ];
+  const textParts = fields.map((key) => normalizeContentPreferenceText(item[key]));
+  for (const key of ['tags', 'keywords', 'professions', 'uses']) {
+    const value = item[key];
+    if (Array.isArray(value)) {
+      textParts.push(...value.map(normalizeContentPreferenceText));
+    }
+  }
+  const searchableText = textParts.filter(Boolean).join(' ');
+
+  let score = 0;
+  const trade = normalizeContentPreferenceText(preferences.specialization);
+  if (trade) {
+    const tradeParts = trade.split(/[\\/,&]+/).map((part) => part.trim()).filter((part) => part.length > 2);
+    if (tradeParts.some((part) => searchableText.includes(part))) score += 10;
+  }
+
+  for (const interest of preferences.interests) {
+    const normalizedInterest = normalizeContentPreferenceText(interest).replace(/[^a-z0-9]/g, '');
+    const directMatch = normalizedInterest && searchableText.includes(normalizedInterest);
+    const mappedKeywords = CONTENT_INTEREST_KEYWORDS[normalizedInterest] || [];
+    if (directMatch || mappedKeywords.some((keyword) => searchableText.includes(keyword))) {
+      score += 3;
+    }
+  }
+
+  return score;
+}
+
+export function rankContentByPreferences<T extends Record<string, unknown>>(
+  items: T[],
+  preferences: UserContentPreferences
+): T[] {
+  if (!preferences.specialization && preferences.interests.length === 0) return items;
+
+  return items
+    .map((item, index) => ({ item, index, score: getContentRelevanceScore(item, preferences) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map(({ item }) => item);
+}
