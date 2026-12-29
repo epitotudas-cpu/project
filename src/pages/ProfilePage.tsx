@@ -619,7 +619,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
 
     try {
       const configuredTrades = getTradeItems().map((trade) => trade.name);
-      return Array.from(new Set([...configuredTrades, ...additionalProfileTrades]));
+      return Array.from(new Set([...configuredTrades, ...additionalProfileTrades])).sort((a, b) => a.localeCompare(b, 'hu'));
     } catch {
       return Array.from(new Set([
         'Ács és Zsaluzó ács',
@@ -633,7 +633,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
         'Tetőfedő és Bádogos',
         ...additionalProfileTrades,
         'Egyéb',
-      ]));
+      ])).sort((a, b) => a.localeCompare(b, 'hu'));
     }
   }, []);
 
