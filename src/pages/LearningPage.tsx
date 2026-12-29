@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import SectionSubNav from '../components/SectionSubNav';
 import { useAuth } from '../contexts/AuthContext';
+import { getUserContentPreferences, rankContentByPreferences, type UserContentPreferences } from '../services/userProfileService';
 import { getCategories } from '../lib/api';
 import type { Category, LearningCourse, Quiz, Flashcard } from '../lib/supabase';
 import {
@@ -32,6 +33,15 @@ interface LearningPageProps {
 
 export default function LearningPage({ onNavigate }: LearningPageProps) {
   const { user } = useAuth();
+  const [contentPreferences, setContentPreferences] = useState<UserContentPreferences>({ specialization: '', experienceLevel: '', interests: [] });
+
+  useEffect(() => {
+    let active = true;
+    void getUserContentPreferences(user).then((preferences) => {
+      if (active) setContentPreferences(preferences);
+    });
+    return () => { active = false; };
+  }, [user]);
   const userId = user?.id || 'anon_guest';
 
   // ── TAB STATE ──
@@ -131,7 +141,7 @@ export default function LearningPage({ onNavigate }: LearningPageProps) {
 
   // ── FILTERED COURSES ──
   const filteredCourses = useMemo(() => {
-    return courses.filter((c) => {
+    const filtered = courses.filter((c) => {
       if (selectedCategory !== 'all' && c.category_id !== selectedCategory) return false;
       if (selectedDifficulty !== 'all' && c.difficulty !== selectedDifficulty) return false;
       if (selectedAudience !== 'all' && c.audience !== selectedAudience) return false;
@@ -144,11 +154,12 @@ export default function LearningPage({ onNavigate }: LearningPageProps) {
       }
       return true;
     });
-  }, [courses, selectedCategory, selectedDifficulty, selectedAudience, searchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [courses, selectedCategory, selectedDifficulty, selectedAudience, searchQuery, contentPreferences]);
 
   // ── FILTERED QUIZZES ──
   const filteredQuizzes = useMemo(() => {
-    return quizzes.filter((q) => {
+    const filtered = quizzes.filter((q) => {
       if (selectedCategory !== 'all' && q.category_id !== selectedCategory) return false;
       if (selectedDifficulty !== 'all' && q.difficulty !== selectedDifficulty) return false;
       if (searchQuery.trim()) {
@@ -159,7 +170,8 @@ export default function LearningPage({ onNavigate }: LearningPageProps) {
       }
       return true;
     });
-  }, [quizzes, selectedCategory, selectedDifficulty, searchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [quizzes, selectedCategory, selectedDifficulty, searchQuery, contentPreferences]);
 
   // ── FILTERED FLASHCARDS ──
   const filteredFlashcards = useMemo(() => {
