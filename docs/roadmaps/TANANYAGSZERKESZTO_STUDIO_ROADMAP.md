@@ -63,6 +63,31 @@ A tartalom ne kizárólag hosszú szövegből álljon. A szerkesztő fokozatosan
 | Letölthető dokumentum | Engedélyezett PDF vagy más dokumentum hivatkozása |
 | 3D szemléltetés | Csak a támogatott fájlformátumok és biztonságos megjelenítés ellenőrzése után |
 
+| Interaktív képmagyarázat | Képen elhelyezhető, szerkeszthető nyilak, vonalak, pontok és számozások |
+| Kattintható magyarázópont | A tanuló a jelölésre kattintva vagy koppintva részletes magyarázatot kap |
+
+### 3.1. Interaktív képmagyarázatok és jelölések
+
+A tanár a médiatárból kiválasztott vagy saját maga által feltöltött képen szerkeszthető jelöléseket helyezhessen el.
+
+**Szerkesztői funkciók:**
+- Nyíl hozzáadása, húzása, forgatása, méretezése és törlése.
+- Vonal, kör/pont és számozott jelölés elhelyezése.
+- A jelöléshez cím és részletes szakmai magyarázat rendelése.
+- A jelölések sorrendjének és megjelenésének kezelése.
+- A jelölések pontos pozíciójának megőrzése eltérő képernyőméreteken is.
+- Élő előnézet a tanulói nézethez igazodva.
+
+**Tanulói működés:**
+- A nyíl vagy jelölő vizuálisan mutassa a kép megfelelő részét.
+- Kattintásra vagy érintésre jelenjen meg a hozzá tartozó magyarázat.
+- A magyarázat legyen billentyűzettel is elérhető, és mobilon se igényeljen precíz egérmozdulatot.
+- A jelölések ne takarják el indokolatlanul a fontos képrészleteket.
+
+**Fontos különbség:** a nyíl önmagában lehet egyszerű vizuális jelölés, a magyarázópont pedig interaktív tartalmi elem. A stúdió mindkettőt támogassa, akár ugyanazon a képen együtt.
+
+**Elfogadási feltétel:** a tanár által elhelyezett és elmentett jelölések a tanulói oldalon ugyanazon a képrészleten jelenjenek meg; a magyarázat kattintással és érintéssel is megnyitható legyen.
+
 **Fontos:** a fenti lista célállapot, nem azt jelenti, hogy minden elem már létezik vagy azonnal megvalósítható a jelenlegi adatmodellben.
 
 ## 4. Központi médiatár és R2
@@ -178,6 +203,9 @@ Feladatok:
 
 Feladatok:
 - Kép és szöveg kombinációja.
+- Interaktív képmagyarázat: szerkeszthető nyilak, vonalak, pontok és számozások elhelyezése.
+- Kattintható magyarázópontok, amelyek a tanulói oldalon szakmai leírást nyitnak meg.
+- A jelölések pozíciójának és működésének ellenőrzése asztali és mobil nézetben.
 - Szakmai tipp és figyelmeztetés.
 - Számozott munkafolyamat.
 - Ellenőrzőlista.
