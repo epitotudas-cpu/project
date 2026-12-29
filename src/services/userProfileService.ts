@@ -286,14 +286,14 @@ export function getContentRelevanceScore(
   return score;
 }
 
-export function rankContentByPreferences<T extends Record<string, unknown>>(
+export function rankContentByPreferences<T extends object>(
   items: T[],
   preferences: UserContentPreferences
 ): T[] {
   if (!preferences.specialization && preferences.interests.length === 0) return items;
 
   return items
-    .map((item, index) => ({ item, index, score: getContentRelevanceScore(item, preferences) }))
+    .map((item, index) => ({ item, index, score: getContentRelevanceScore(item as Record<string, unknown>, preferences) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map(({ item }) => item);
 }
