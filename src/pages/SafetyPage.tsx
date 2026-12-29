@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { getUserContentPreferences, rankContentByPreferences, type UserContentPreferences } from '../services/userProfileService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   ShieldAlert,
@@ -46,6 +48,16 @@ interface SafetyPageProps {
 }
 
 export default function SafetyPage({ onNavigate }: SafetyPageProps) {
+  const { user } = useAuth();
+  const [contentPreferences, setContentPreferences] = useState<UserContentPreferences>({ specialization: '', experienceLevel: '', interests: [] });
+
+  useEffect(() => {
+    let active = true;
+    void getUserContentPreferences(user).then((preferences) => {
+      if (active) setContentPreferences(preferences);
+    });
+    return () => { active = false; };
+  }, [user]);
   const [activeTab, setActiveTab] = useState<'cards' | 'articles'>('cards');
   const [items, setItems] = useState<EducationalContentItem[]>(() =>
     getKnowledgeItemsLocal().filter((i) => i.hub_type === 'safety' && i.status === 'published')
@@ -133,7 +145,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
   // Filtered Cards list
   const filteredCards = useMemo(() => {
-    return safetyCards.filter((card) => {
+    const filtered = safetyCards.filter((card) => {
       const matchesCategory =
         selectedCardCategories.length === 0 || selectedCardCategories.includes(card.type);
       const matchesAudience =
@@ -153,7 +165,8 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
       return matchesCategory && matchesAudience && matchesQuery;
     });
-  }, [safetyCards, selectedCardCategories, selectedCardAudiences, cardSearchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [safetyCards, selectedCardCategories, selectedCardAudiences, cardSearchQuery, contentPreferences]);
 
   const {
     currentPage: cardsPage,
@@ -173,7 +186,7 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
   // Filtered items list for Articles
   const filteredItems = useMemo(() => {
-    return items.filter((item) => {
+    const filtered = items.filter((item) => {
       const matchesTopic = selectedTopic === 'all' || item.topic === selectedTopic;
       const matchesAudience =
         selectedAudience === 'all' || item.target_audience === 'all' || item.target_audience === selectedAudience;
@@ -189,7 +202,8 @@ export default function SafetyPage({ onNavigate }: SafetyPageProps) {
 
       return matchesTopic && matchesAudience && matchesQuery;
     });
-  }, [items, selectedTopic, selectedAudience, searchQuery]);
+    return rankContentByPreferences(filtered, contentPreferences);
+  }, [items, selectedTopic, selectedAudience, searchQuery, contentPreferences]);
 
   const {
     currentPage: itemsPage,
