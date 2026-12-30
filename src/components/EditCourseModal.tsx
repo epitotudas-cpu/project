@@ -22,9 +22,13 @@ import {
   Edit3,
   Undo2,
   Redo2,
+  Upload,
+  Loader2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
 import { saveCourse } from '../services/learningService';
+import { uploadLearningImage } from '../services/learningMediaService';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
@@ -214,9 +218,29 @@ export default function EditCourseModal({
   const [tabletStructureOpen, setTabletStructureOpen] = useState(false);
   const [previewMode, setPreviewMode] = useState<PreviewMode>('editor');
   const [previewWidth, setPreviewWidth] = useState<PreviewWidth>('desktop');
+  const [featuredImageUploading, setFeaturedImageUploading] = useState(false);
+  const [featuredImageUploadError, setFeaturedImageUploadError] = useState<string | null>(null);
+  const [featuredImagePreviewError, setFeaturedImagePreviewError] = useState(false);
+  const [chapterImageUploading, setChapterImageUploading] = useState(false);
+  const [chapterImageUploadError, setChapterImageUploadError] = useState<string | null>(null);
+  const [chapterImagePreviewError, setChapterImagePreviewError] = useState(false);
+  const featuredImageInputRef = useRef<HTMLInputElement | null>(null);
+  const chapterImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setFeaturedImagePreviewError(false);
+  }, [featuredImage]);
+
+  useEffect(() => {
+    setChapterImagePreviewError(false);
+  }, [activeChapterId, chapters]);
 
   useEffect(() => {
     if (!isOpen) return;
+    setFeaturedImageUploading(false);
+    setFeaturedImageUploadError(null);
+    setChapterImageUploading(false);
+    setChapterImageUploadError(null);
     if (course) {
       const initTitle = course.title || '';
       const initExcerpt = course.excerpt || '';
@@ -710,6 +734,49 @@ export default function EditCourseModal({
 
   const handleChapterChange = <K extends keyof LearningChapter>(id: string, field: K, val: LearningChapter[K]) => {
     setChapters(chapters.map((c) => (c.id === id ? { ...c, [field]: val } : c)));
+  };
+
+  const handleFeaturedImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setFeaturedImageUploadError(null);
+    setFeaturedImageUploading(true);
+    try {
+      const uploaded = await uploadLearningImage(file, { partnerId });
+      immediateHistoryRef.current = true;
+      setFeaturedImage(uploaded.url);
+    } catch (err) {
+      setFeaturedImageUploadError(
+        err instanceof Error ? err.message : 'A borítókép feltöltése sikertelen.'
+      );
+    } finally {
+      setFeaturedImageUploading(false);
+    }
+  };
+
+  const handleChapterImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetChapterId = activeChapter?.id;
+    if (!file || !targetChapterId) return;
+
+    setChapterImageUploadError(null);
+    setChapterImageUploading(true);
+    try {
+      const uploaded = await uploadLearningImage(file, { partnerId });
+      immediateHistoryRef.current = true;
+      setChapters((prev) =>
+        prev.map((c) => (c.id === targetChapterId ? { ...c, image_url: uploaded.url } : c))
+      );
+    } catch (err) {
+      setChapterImageUploadError(
+        err instanceof Error ? err.message : 'A fejezetkép feltöltése sikertelen.'
+      );
+    } finally {
+      setChapterImageUploading(false);
+    }
   };
 
   const handleAddKeyTerm = () => {
@@ -1560,16 +1627,73 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
-                      Kiemelt Kép URL
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
+                        Borítókép URL
+                      </label>
+                      <input
+                        ref={featuredImageInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleFeaturedImageUpload}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={featuredImageUploading}
+                        onClick={() => featuredImageInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                      >
+                        {featuredImageUploading ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Upload size={12} />
+                        )}
+                        {featuredImageUploading ? 'Feltöltés...' : 'Kép feltöltése'}
+                      </button>
+                    </div>
                     <input
                       type="url"
+                      placeholder="https://..."
                       value={featuredImage}
-                      onChange={(e) => setFeaturedImage(e.target.value)}
+                      onChange={(e) => {
+                        setFeaturedImageUploadError(null);
+                        setFeaturedImage(e.target.value);
+                      }}
                       style={fieldStyle}
                       className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
                     />
+                    {featuredImageUploadError && (
+                      <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                        <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                        <span>{featuredImageUploadError}</span>
+                      </div>
+                    )}
+                    {(() => {
+                      const safeFeaturedUrl = sanitizeExternalUrl(featuredImage, {
+                        allowAutoHttps: true,
+                        allowRelative: true,
+                      });
+                      if (!safeFeaturedUrl) return null;
+                      return (
+                        <div className="mt-2 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
+                          {featuredImagePreviewError ? (
+                            <div className="px-3 py-3 text-[11px] flex items-center gap-2" style={{ color: mutedTextColor }}>
+                              <ImageIcon size={14} />
+                              <span>A borítókép előnézete nem tölthető be.</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={safeFeaturedUrl}
+                              alt={title || 'Borítókép előnézet'}
+                              onError={() => setFeaturedImagePreviewError(true)}
+                              className="w-full h-28 object-cover block"
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div>
@@ -1617,34 +1741,89 @@ export default function EditCourseModal({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
-                        Becsült idő (perc)
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Becsült idő (perc)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={activeChapter.estimated_minutes ?? 10}
+                      onChange={(e) => handleChapterChange(activeChapter.id, 'estimated_minutes', Number(e.target.value))}
+                      style={fieldStyle}
+                      className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
+                        Fejezetkép URL
                       </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={180}
-                        value={activeChapter.estimated_minutes ?? 10}
-                        onChange={(e) => handleChapterChange(activeChapter.id, 'estimated_minutes', Number(e.target.value))}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                        ref={chapterImageInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleChapterImageUpload}
+                        className="hidden"
                       />
+                      <button
+                        type="button"
+                        disabled={chapterImageUploading}
+                        onClick={() => chapterImageInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
+                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                      >
+                        {chapterImageUploading ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Upload size={12} />
+                        )}
+                        {chapterImageUploading ? 'Feltöltés...' : 'Kép feltöltése'}
+                      </button>
                     </div>
-                    <div>
-                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
-                        Fejezet kép URL
-                      </label>
-                      <input
-                        type="url"
-                        placeholder="https://..."
-                        value={activeChapter.image_url || ''}
-                        onChange={(e) => handleChapterChange(activeChapter.id, 'image_url', e.target.value)}
-                        style={fieldStyle}
-                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
-                      />
-                    </div>
+                    <input
+                      type="url"
+                      placeholder="https://..."
+                      value={activeChapter.image_url || ''}
+                      onChange={(e) => {
+                        setChapterImageUploadError(null);
+                        handleChapterChange(activeChapter.id, 'image_url', e.target.value);
+                      }}
+                      style={fieldStyle}
+                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                    {chapterImageUploadError && (
+                      <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                        <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                        <span>{chapterImageUploadError}</span>
+                      </div>
+                    )}
+                    {(() => {
+                      const safeChapterUrl = sanitizeExternalUrl(activeChapter.image_url, {
+                        allowAutoHttps: true,
+                        allowRelative: true,
+                      });
+                      if (!safeChapterUrl) return null;
+                      return (
+                        <div className="mt-2 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
+                          {chapterImagePreviewError ? (
+                            <div className="px-3 py-3 text-[11px] flex items-center gap-2" style={{ color: mutedTextColor }}>
+                              <ImageIcon size={14} />
+                              <span>A fejezetkép előnézete nem tölthető be.</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={safeChapterUrl}
+                              alt={activeChapter.title || 'Fejezetkép előnézet'}
+                              onError={() => setChapterImagePreviewError(true)}
+                              className="w-full h-28 object-cover block"
+                            />
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div>
