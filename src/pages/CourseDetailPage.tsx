@@ -35,6 +35,32 @@ interface CourseDetailPageProps {
   onNavigate: (page: string, params?: { slug?: string; quizId?: string }) => void;
 }
 
+function getLastChapterStorageKey(userId: string, courseId: string): string {
+  return `course_last_chapter_${userId}_${courseId}`;
+}
+
+function readSavedChapterId(userId: string, courseId: string): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(getLastChapterStorageKey(userId, courseId));
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedChapterId(userId: string, courseId: string, chapterId: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    if (!courseId || !chapterId) return;
+    window.localStorage.setItem(getLastChapterStorageKey(userId, courseId), chapterId);
+  } catch {
+    // ignore storage quota/security errors
+  }
+}
+
 export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
@@ -50,6 +76,7 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   const [savingTermId, setSavingTermId] = useState<string | null>(null);
   const togglingRef = useRef(false);
   const savingTermRef = useRef(false);
+  const chapterTopRef = useRef<HTMLDivElement | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -86,7 +113,19 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
         }
         setProgress(prog);
         if (data.chapters && data.chapters.length > 0) {
-          setActiveChapterId(data.chapters[0].id);
+          const savedChapterId = readSavedChapterId(userId, data.id);
+          const hasValidSaved = Boolean(
+            savedChapterId && data.chapters.some((c) => c.id === savedChapterId)
+          );
+          const firstUncompleted = data.chapters.find(
+            (c) => !prog.completed_chapter_ids.includes(c.id)
+          );
+          const initialChapterId = hasValidSaved
+            ? (savedChapterId as string)
+            : firstUncompleted
+            ? firstUncompleted.id
+            : data.chapters[0].id;
+          setActiveChapterId(initialChapterId);
         }
       }
     } catch (e) {
@@ -99,6 +138,31 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (course?.id && activeChapterId) {
+      writeSavedChapterId(userId, course.id, activeChapterId);
+    }
+  }, [userId, course?.id, activeChapterId]);
+
+  const scrollToChapterTop = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    if (chapterTopRef.current) {
+      chapterTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, []);
+
+  const handleSelectChapter = useCallback(
+    (chapId: string, shouldScroll = false) => {
+      setActiveChapterId(chapId);
+      if (shouldScroll) {
+        scrollToChapterTop();
+      }
+    },
+    [scrollToChapterTop]
+  );
 
   const handleChapterToggle = async (chapId: string) => {
     if (!course || togglingRef.current) return;
@@ -180,7 +244,22 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
     );
   }
 
-  const activeChapter = course.chapters?.find((c) => c.id === activeChapterId) || course.chapters?.[0];
+  const chapters = course.chapters || [];
+  const activeChapter = chapters.find((c) => c.id === activeChapterId) || chapters[0];
+  const activeChapterIndex = activeChapter
+    ? chapters.findIndex((c) => c.id === activeChapter.id)
+    : -1;
+  const prevChapter = activeChapterIndex > 0 ? chapters[activeChapterIndex - 1] : null;
+  const nextChapter =
+    activeChapterIndex >= 0 && activeChapterIndex < chapters.length - 1
+      ? chapters[activeChapterIndex + 1]
+      : null;
+  const isFirstChapter = activeChapterIndex === 0;
+  const isLastChapter = activeChapterIndex >= 0 && activeChapterIndex === chapters.length - 1;
+  const isActiveChapterCompleted = Boolean(
+    activeChapter && progress?.completed_chapter_ids.includes(activeChapter.id)
+  );
+  const clampedProgressPercent = Math.min(100, Math.max(0, Number(progress?.progress_percent || 0)));
 
   return (
     <div className="bg-[#f8fafc] text-[#1e293b] min-h-screen pb-20">
@@ -224,12 +303,19 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
               <div className="bg-white/10 border border-white/20 rounded-3xl p-6 backdrop-blur-sm shrink-0 w-full lg:w-72 space-y-3">
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="text-gray-200">Saját haladásod</span>
-                  <span className="text-accent font-black text-lg">{progress.progress_percent}%</span>
+                  <span className="text-accent font-black text-lg">{clampedProgressPercent}%</span>
                 </div>
-                <div className="w-full bg-white/20 h-3 rounded-full overflow-hidden">
+                <div
+                  role="progressbar"
+                  aria-valuenow={clampedProgressPercent}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Tanulási haladás"
+                  className="w-full bg-white/20 h-3 rounded-full overflow-hidden"
+                >
                   <div
                     className="bg-accent h-full rounded-full transition-all duration-500"
-                    style={{ width: `${progress.progress_percent}%` }}
+                    style={{ width: `${clampedProgressPercent}%` }}
                   />
                 </div>
                 <div className="text-[11px] text-gray-300 text-center font-medium">
@@ -355,7 +441,10 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
             })()}
 
             {activeChapter ? (
-              <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-10 shadow-sm space-y-8">
+              <div
+                ref={chapterTopRef}
+                className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-10 shadow-sm space-y-8 scroll-mt-24"
+              >
                 
                 {/* Chapter Header */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-gray-100 pb-6">
@@ -519,6 +608,86 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                   </div>
                 )}
 
+                {/* Bottom Chapter Navigation Bar */}
+                {chapters.length > 0 && (
+                  <div className="pt-6 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="w-full sm:w-auto">
+                      {!isFirstChapter && prevChapter && (
+                        <button
+                          type="button"
+                          disabled={togglingChapter}
+                          onClick={() => handleSelectChapter(prevChapter.id, true)}
+                          className="w-full sm:w-auto px-4 py-3 rounded-2xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-extrabold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <ArrowLeft size={15} /> Előző fejezet
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                      {isFirstChapter && nextChapter && (
+                        <button
+                          type="button"
+                          disabled={togglingChapter}
+                          onClick={() => handleSelectChapter(nextChapter.id, true)}
+                          className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-primary hover:bg-primary-700 text-white font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                        >
+                          <span>Következő fejezet</span>
+                          <ChevronRight size={16} />
+                        </button>
+                      )}
+
+                      {!isFirstChapter && !isLastChapter && nextChapter && (
+                        isActiveChapterCompleted ? (
+                          <button
+                            type="button"
+                            disabled={togglingChapter}
+                            onClick={() => handleSelectChapter(nextChapter.id, true)}
+                            className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-primary hover:bg-primary-700 text-white font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <span>Következő fejezet</span>
+                            <ChevronRight size={16} />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={togglingChapter}
+                            onClick={async () => {
+                              if (!activeChapter || togglingRef.current) return;
+                              await handleChapterToggle(activeChapter.id);
+                              handleSelectChapter(nextChapter.id, true);
+                            }}
+                            className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-accent hover:bg-accent-hover text-white font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 size={15} />
+                            <span>{togglingChapter ? 'Mentés...' : 'Teljesítés és tovább'}</span>
+                            <ChevronRight size={16} />
+                          </button>
+                        )
+                      )}
+
+                      {isLastChapter && (
+                        isActiveChapterCompleted ? (
+                          <div className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-emerald-100 border border-emerald-300 text-emerald-900 font-black text-xs flex items-center justify-center gap-2">
+                            <CheckCircle2 size={15} className="text-emerald-700" />
+                            <span>Fejezet teljesítve ✓</span>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={togglingChapter}
+                            onClick={() => activeChapter && handleChapterToggle(activeChapter.id)}
+                            className="w-full sm:w-auto px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                          >
+                            <CheckCircle2 size={15} />
+                            <span>{togglingChapter ? 'Mentés...' : 'Fejezet teljesítése'}</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
               </div>
             ) : null}
 
@@ -528,9 +697,16 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
               course.chapters.length > 0 &&
               course.chapters[course.chapters.length - 1]?.id === activeChapter.id && (
                 <div className="bg-emerald-50/60 border border-emerald-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
-                  <div className="flex items-center gap-2 text-xs font-black text-emerald-950 uppercase tracking-wider">
-                    <Award size={18} className="text-emerald-600" />
-                    <span>Tananyag végi összefoglaló</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-black text-emerald-950 uppercase tracking-wider">
+                      <Award size={18} className="text-emerald-600" />
+                      <span>Tananyag végi összefoglaló</span>
+                    </div>
+                    {progress?.status === 'completed' && (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-black shadow-2xs">
+                        <CheckCircle2 size={14} /> Tananyag sikeresen elvégezve
+                      </span>
+                    )}
                   </div>
 
                   {course.chapters.some((c) => c.summary?.trim()) && (
