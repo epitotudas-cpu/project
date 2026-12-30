@@ -1,7 +1,127 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckSquare, Check, Lightbulb, ShieldCheck, ExternalLink } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Check, Lightbulb, ShieldCheck, ExternalLink, MapPin } from 'lucide-react';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
-import { parseBlocksFromContent, parseAndSanitizeVideoInput, SOURCE_TYPE_MAP } from './EditArticleModal';
+import {
+  parseBlocksFromContent,
+  parseAndSanitizeVideoInput,
+  SOURCE_TYPE_MAP,
+  type ContentBlock,
+  type ImageHotspot,
+  clampHotspotCoord,
+} from './EditArticleModal';
+
+function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
+  const safeImageUrl = sanitizeExternalUrl(block.imageUrl, {
+    allowAutoHttps: true,
+    allowRelative: true,
+  });
+  const hotspots: ImageHotspot[] = Array.isArray(block.hotspots) ? block.hotspots : [];
+  const [activeHotspotId, setActiveHotspotId] = useState<string | null>(
+    () => hotspots[0]?.id ?? null
+  );
+
+  if (!safeImageUrl) return null;
+
+  const activeHotspot =
+    hotspots.find((h) => h.id === activeHotspotId) || hotspots[0] || null;
+
+  return (
+    <figure className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] text-[#f8fafc] overflow-hidden shadow-lg">
+      <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#0b2a4a] border-b border-[#14b8a6]/25">
+        <div className="flex items-center gap-2 min-w-0">
+          <MapPin className="w-4 h-4 text-[#2dd4bf] shrink-0" />
+          <span className="text-xs font-bold tracking-wide text-[#f8fafc] truncate">
+            {block.imageCaption?.trim() || 'Interaktív képmagyarázó'}
+          </span>
+        </div>
+        {hotspots.length > 0 && (
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#8b5cf6]/20 text-[#ddd6fe] border border-[#8b5cf6]/35 shrink-0">
+            {hotspots.length} pont
+          </span>
+        )}
+      </div>
+
+      <div className="relative w-full bg-[#051424]">
+        <img
+          src={safeImageUrl}
+          alt={block.imageAlt || block.imageCaption || 'Interaktív szakmai ábra'}
+          className="block w-full h-auto max-h-[520px] object-contain mx-auto"
+        />
+        {hotspots.map((hotspot, index) => {
+          const isActive = activeHotspot?.id === hotspot.id;
+          const x = clampHotspotCoord(hotspot.x);
+          const y = clampHotspotCoord(hotspot.y);
+          return (
+            <button
+              key={hotspot.id}
+              type="button"
+              onClick={() => setActiveHotspotId(hotspot.id)}
+              aria-label={`Magyarázó pont ${index + 1}: ${hotspot.title || 'Részlet'}`}
+              aria-pressed={isActive}
+              style={{ left: `${x}%`, top: `${y}%` }}
+              className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 sm:w-8 sm:h-8 rounded-full text-xs font-extrabold flex items-center justify-center border-2 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2dd4bf] focus:ring-offset-2 focus:ring-offset-[#081e36] ${
+                isActive
+                  ? 'bg-[#14b8a6] text-[#051a2e] border-[#f8fafc] scale-115 shadow-lg z-20'
+                  : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:bg-[#14b8a6]/90 hover:text-[#051a2e] hover:scale-105 shadow-md z-10'
+              }`}
+            >
+              {index + 1}
+            </button>
+          );
+        })}
+      </div>
+
+      {hotspots.length > 0 && (
+        <div className="p-4 space-y-3 bg-[#0b2a4a]/70 border-t border-[#14b8a6]/20">
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Magyarázó pontok">
+            {hotspots.map((hotspot, index) => {
+              const isActive = activeHotspot?.id === hotspot.id;
+              return (
+                <button
+                  key={hotspot.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveHotspotId(hotspot.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2dd4bf] ${
+                    isActive
+                      ? 'bg-[#14b8a6] text-[#051a2e] border-[#2dd4bf]'
+                      : 'bg-[#081e36] text-[#cbd5e1] border-white/15 hover:border-[#2dd4bf]/60 hover:text-white'
+                  }`}
+                >
+                  <span>#{index + 1}</span>
+                  <span className="max-w-[160px] truncate">{hotspot.title || 'Részlet'}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeHotspot && (
+            <div className="rounded-xl border border-[#8b5cf6]/30 bg-[#081e36]/90 p-3.5 space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#14b8a6] text-[#051a2e] text-[11px] font-extrabold shrink-0">
+                  {hotspots.findIndex((h) => h.id === activeHotspot.id) + 1}
+                </span>
+                <h4 className="text-sm font-bold text-[#f8fafc]">
+                  {activeHotspot.title || 'Magyarázó pont'}
+                </h4>
+              </div>
+              {activeHotspot.description ? (
+                <p className="text-sm leading-relaxed text-[#e2e8f0] whitespace-pre-line pl-7">
+                  {activeHotspot.description}
+                </p>
+              ) : (
+                <p className="text-xs italic text-[#94a3b8] pl-7">
+                  Ehhez a ponthoz még nincs részletes leírás megadva.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </figure>
+  );
+}
 
 function hashChecklistText(input: string): string {
   let hash = 0x811c9dc5;
@@ -497,6 +617,9 @@ export function ArticleContentRenderer({
               </div>
             );
           }
+
+          case 'image_hotspot':
+            return <InteractiveHotspotBlock key={block.id || index} block={block} />;
 
           case 'image': {
             const safeImageUrl = sanitizeExternalUrl(block.imageUrl, {

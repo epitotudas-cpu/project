@@ -12,7 +12,7 @@ import {
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
   List, Video, Lock, ArrowLeft, Bold, Italic, Underline, Strikethrough, Link2, Quote,
   Heading2, Heading3, Indent, Outdent, RemoveFormatting, Undo2, Redo2,
-  AlignLeft, AlignCenter, AlignRight, AlignJustify
+  AlignLeft, AlignCenter, AlignRight, AlignJustify, MapPin, Upload, FolderOpen
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
@@ -49,6 +49,7 @@ export type BlockType =
   | 'text'
   | 'heading'
   | 'image'
+  | 'image_hotspot'
   | 'gallery'
   | 'video'
   | 'list'
@@ -59,6 +60,277 @@ export type BlockType =
   | 'checklist'
   | 'calculation'
   | 'divider';
+
+export interface ImageHotspot {
+  id: string;
+  x: number;
+  y: number;
+  title: string;
+  description: string;
+}
+
+export function clampHotspotCoord(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return 50;
+  return Math.round(Math.max(0, Math.min(100, num)) * 10) / 10;
+}
+
+export function normalizeHotspots(raw: unknown): ImageHotspot[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    .map((item, idx) => ({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `hs-${idx + 1}`,
+      x: clampHotspotCoord(item.x),
+      y: clampHotspotCoord(item.y),
+      title: typeof item.title === 'string' ? item.title : '',
+      description: typeof item.description === 'string' ? item.description : '',
+    }));
+}
+
+export interface ImageHotspotEditorProps {
+  imageUrl: string;
+  imageAlt: string;
+  imageCaption: string;
+  hotspots: ImageHotspot[];
+  onChange: (
+    updates: Partial<Pick<ContentBlock, 'imageUrl' | 'imageAlt' | 'imageCaption' | 'hotspots'>>
+  ) => void;
+  onUploadFile?: (file: File) => void;
+  isUploading?: boolean;
+  uploadError?: string | null;
+  onPickFromMedia?: () => void;
+  reusableImagesCount?: number;
+}
+
+export function ImageHotspotEditor({
+  imageUrl,
+  imageAlt,
+  imageCaption,
+  hotspots,
+  onChange,
+  onUploadFile,
+  isUploading = false,
+  uploadError = null,
+  onPickFromMedia,
+  reusableImagesCount = 0,
+}: ImageHotspotEditorProps) {
+  const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(
+    () => hotspots[0]?.id ?? null
+  );
+
+  const safeImageUrl = sanitizeExternalUrl(imageUrl, {
+    allowAutoHttps: true,
+    allowRelative: true,
+  });
+
+  const selectedHotspot =
+    hotspots.find((h) => h.id === selectedHotspotId) || hotspots[0] || null;
+
+  const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!safeImageUrl) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = clampHotspotCoord(((e.clientX - rect.left) / rect.width) * 100);
+    const y = clampHotspotCoord(((e.clientY - rect.top) / rect.height) * 100);
+    const nextId = `hs-${Date.now()}-${hotspots.length + 1}`;
+    const newHotspot: ImageHotspot = {
+      id: nextId,
+      x,
+      y,
+      title: `Pont ${hotspots.length + 1}`,
+      description: '',
+    };
+    onChange({ hotspots: [...hotspots, newHotspot] });
+    setSelectedHotspotId(nextId);
+  };
+
+  const handleUpdateSelected = (updates: Partial<ImageHotspot>) => {
+    if (!selectedHotspot) return;
+    onChange({
+      hotspots: hotspots.map((h) => (h.id === selectedHotspot.id ? { ...h, ...updates } : h)),
+    });
+  };
+
+  const handleDeleteHotspot = (hotspotId: string) => {
+    const next = hotspots.filter((h) => h.id !== hotspotId);
+    onChange({ hotspots: next });
+    if (selectedHotspotId === hotspotId) {
+      setSelectedHotspotId(next[0]?.id ?? null);
+    }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {onUploadFile && (
+          <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14b8a6]/15 text-[#0f766e] dark:text-[#2dd4bf] border border-[#14b8a6]/30 hover:bg-[#14b8a6]/25 transition-colors cursor-pointer">
+            <Upload size={13} />
+            <span>{isUploading ? 'Feltöltés...' : imageUrl ? 'Kép cseréje' : 'Kép feltöltése'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              disabled={isUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) onUploadFile(file);
+              }}
+              className="hidden"
+            />
+          </label>
+        )}
+        {onPickFromMedia && (
+          <button
+            type="button"
+            onClick={onPickFromMedia}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <FolderOpen size={13} />
+            <span>Korábbi kép ({reusableImagesCount})</span>
+          </button>
+        )}
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          {hotspots.length} magyarázó pont
+        </span>
+      </div>
+
+      {uploadError && (
+        <p className="text-xs text-red-500 font-medium">{uploadError}</p>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <input
+          type="text"
+          value={imageUrl}
+          onChange={(e) => onChange({ imageUrl: e.target.value })}
+          placeholder="Kép URL (pl. https://...)"
+          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+        />
+        <input
+          type="text"
+          value={imageCaption}
+          onChange={(e) => onChange({ imageCaption: e.target.value })}
+          placeholder="Képaláírás / ábra címe (opcionális)"
+          className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+        />
+      </div>
+
+      <input
+        type="text"
+        value={imageAlt}
+        onChange={(e) => onChange({ imageAlt: e.target.value })}
+        placeholder="Alt szöveg akadálymentességhez (opcionális)"
+        className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+      />
+
+      {safeImageUrl ? (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1">
+              <MapPin size={12} className="text-teal-500" />
+              Kattints a képre új magyarázó pont elhelyezéséhez!
+            </span>
+          </div>
+          <div
+            onClick={handleImageClick}
+            className="relative w-full overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-950/30 cursor-crosshair select-none"
+          >
+            <img
+              src={safeImageUrl}
+              alt={imageAlt || imageCaption || 'Interaktív képmagyarázó'}
+              className="block w-full h-auto max-h-[380px] object-contain mx-auto pointer-events-none"
+            />
+            {hotspots.map((hotspot, index) => {
+              const isSelected = selectedHotspot?.id === hotspot.id;
+              return (
+                <button
+                  key={hotspot.id}
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedHotspotId(hotspot.id);
+                  }}
+                  aria-label={`Magyarázó pont ${index + 1}: ${hotspot.title || 'Névtelen pont'}`}
+                  aria-pressed={isSelected}
+                  style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center border-2 transition-transform cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-300 ${
+                    isSelected
+                      ? 'bg-[#14b8a6] text-[#051a2e] border-white scale-110 shadow-lg z-20'
+                      : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:scale-105 shadow-md z-10'
+                  }`}
+                >
+                  {index + 1}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+          Tölts fel egy képet vagy adj meg egy érvényes kép URL-t a magyarázó pontok elhelyezéséhez.
+        </div>
+      )}
+
+      {hotspots.length > 0 && (
+        <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/60 p-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {hotspots.map((hotspot, index) => {
+              const isSelected = selectedHotspot?.id === hotspot.id;
+              return (
+                <button
+                  key={hotspot.id}
+                  type="button"
+                  onClick={() => setSelectedHotspotId(hotspot.id)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#0b2a4a] text-white border-[#14b8a6]'
+                      : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-[#14b8a6]/60'
+                  }`}
+                >
+                  <span>#{index + 1}</span>
+                  <span className="max-w-[140px] truncate">{hotspot.title || 'Névtelen pont'}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedHotspot && (
+            <div className="space-y-2 pt-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Pozíció: X {selectedHotspot.x}% · Y {selectedHotspot.y}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteHotspot(selectedHotspot.id)}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                >
+                  <Trash2 size={12} />
+                  <span>Pont törlése</span>
+                </button>
+              </div>
+              <input
+                type="text"
+                value={selectedHotspot.title}
+                onChange={(e) => handleUpdateSelected({ title: e.target.value })}
+                placeholder="Pont címe (pl. Páraáteresztő fólia)"
+                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+              <textarea
+                rows={3}
+                value={selectedHotspot.description}
+                onChange={(e) => handleUpdateSelected({ description: e.target.value })}
+                placeholder="Szakmai magyarázat (mi ez az elem, mire figyeljen a kivitelező...)"
+                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500 resize-y"
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export interface GalleryImage {
   id: string;
@@ -94,6 +366,7 @@ export interface ContentBlock {
   imagePrompt?: string;
   imageWidth?: 'full' | 'large' | 'medium' | 'small';
   imageAlign?: 'left' | 'center' | 'right';
+  hotspots?: ImageHotspot[];
 
   // Gallery properties
   galleryImages?: GalleryImage[];
@@ -377,6 +650,21 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
         }
         break;
 
+      case 'image_hotspot':
+        if (block.imageUrl?.trim()) {
+          md += `![${block.imageAlt || 'Interaktív képmagyarázat'}](${block.imageUrl.trim()})\n`;
+          if (block.imageCaption?.trim()) {
+            md += `*${block.imageCaption.trim()}*\n`;
+          }
+          (block.hotspots || []).forEach((hs, idx) => {
+            const title = hs.title?.trim() || `${idx + 1}. pont`;
+            const desc = hs.description?.trim() ? `: ${hs.description.trim()}` : '';
+            md += `- **${idx + 1}. ${title}**${desc}\n`;
+          });
+          md += `\n`;
+        }
+        break;
+
       case 'gallery':
         if (block.galleryImages && block.galleryImages.length > 0) {
           block.galleryImages.forEach((img) => {
@@ -493,8 +781,15 @@ export function parseBlocksFromContent(content: string): { blocks: ContentBlock[
   if (blocksMatch) {
     try {
       const parsed = JSON.parse(blocksMatch[1]);
+      const normalizedBlocks = Array.isArray(parsed.blocks)
+        ? (parsed.blocks as ContentBlock[]).map((blk) =>
+            blk && blk.type === 'image_hotspot'
+              ? { ...blk, hotspots: normalizeHotspots(blk.hotspots) }
+              : blk
+          )
+        : [];
       return {
-        blocks: parsed.blocks || [],
+        blocks: normalizedBlocks,
         seo: parsed.seo || { ...DEFAULT_SEO },
         sources: Array.isArray(parsed.sources) ? parsed.sources : [],
       };
@@ -1477,6 +1772,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
         newBlock.imagePrompt = '';
         newBlock.imageWidth = 'full';
         newBlock.imageAlign = 'center';
+        break;
+      case 'image_hotspot':
+        newBlock.imageUrl = '';
+        newBlock.imageAlt = '';
+        newBlock.imageCaption = '';
+        newBlock.hotspots = [];
         break;
       case 'gallery':
         newBlock.galleryImages = [];
@@ -2635,6 +2936,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                               {block.type === 'text' && '📝 Szöveg'}
                               {block.type === 'heading' && `📌 Címsor (${block.level || 'h2'})`}
                               {block.type === 'image' && '🖼️ Kép'}
+                              {block.type === 'image_hotspot' && '📍 Interaktív képmagyarázat'}
                               {block.type === 'gallery' && '🖼️🖼️ Képgaléria'}
                               {block.type === 'video' && '🎬 Beágyazott Videó'}
                               {block.type === 'list' && '• Pontozott Lista'}
@@ -2744,6 +3046,32 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                               }}
                             />
                           </div>
+                        )}
+
+                        {block.type === 'image_hotspot' && (
+                          <ImageHotspotEditor
+                            imageUrl={block.imageUrl || ''}
+                            imageAlt={block.imageAlt || ''}
+                            imageCaption={block.imageCaption || ''}
+                            hotspots={block.hotspots || []}
+                            onChange={(updates) => {
+                              updateBlocks((list) => {
+                                const next = [...list];
+                                next[idx] = { ...next[idx], ...updates };
+                                return next;
+                              });
+                            }}
+                            onUploadFile={(file) => {
+                              void handleArticleImageUpload(block.id, file);
+                            }}
+                            isUploading={uploadingImageBlockId === block.id}
+                            uploadError={imageUploadError?.blockId === block.id ? imageUploadError.message : null}
+                            uploadSubtitle={`JPEG, PNG vagy WebP · legfeljebb ${Math.round(MAX_ARTICLE_IMAGE_BYTES / 1024 / 1024)} MB`}
+                            fieldStyle={fieldStyle}
+                            mutedTextColor={mutedTextColor}
+                            cardBorder={cardBorder}
+                            textColor={textColor}
+                          />
                         )}
 
                         {block.type === 'image' && (
@@ -3729,6 +4057,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       { type: 'text', label: 'Szöveg', icon: <Type size={14} /> },
                       { type: 'heading', label: 'Címsor', icon: <Heading size={14} /> },
                       { type: 'image', label: 'Kép', icon: <ImageIcon size={14} /> },
+                      { type: 'image_hotspot', label: 'Interaktív képmagyarázat', icon: <MapPin size={14} /> },
                       { type: 'gallery', label: 'Galéria', icon: <ImageIcon size={14} /> },
                       { type: 'video', label: 'Videó', icon: <Video size={14} /> },
                       { type: 'list', label: 'Lista', icon: <List size={14} /> },

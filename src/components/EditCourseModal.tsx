@@ -31,6 +31,7 @@ import {
   CheckSquare,
   Target,
   Award,
+  MapPin,
 } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus, Quiz } from '../lib/supabase';
 import { saveCourse, listQuizzes } from '../services/learningService';
@@ -39,7 +40,7 @@ import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
-import { parseBlocksFromContent, parseAndSanitizeVideoInput, type ContentBlock } from './EditArticleModal';
+import { parseBlocksFromContent, parseAndSanitizeVideoInput, ImageHotspotEditor, type ContentBlock } from './EditArticleModal';
 import ConfirmDialog from './ConfirmDialog';
 
 interface EditCourseModalProps {
@@ -94,6 +95,23 @@ const STATUS_LABELS: Record<LearningStatus, string> = {
 function serializeCourseBlocks(blocks: ContentBlock[]): string {
   const markdownParts = blocks
     .map((block) => {
+      if (block.type === 'image_hotspot') {
+        const lines: string[] = [];
+        if (block.imageUrl?.trim()) {
+          lines.push(`![${block.imageAlt?.trim() || 'Interaktív képmagyarázó'}](${block.imageUrl.trim()})`);
+        }
+        if (block.imageCaption?.trim()) {
+          lines.push(`*${block.imageCaption.trim()}*`);
+        }
+        if (Array.isArray(block.hotspots) && block.hotspots.length > 0) {
+          lines.push(
+            ...block.hotspots.map((hs, idx) =>
+              `- **${idx + 1}. ${hs.title?.trim() || 'Pont'}**: ${hs.description?.trim() || ''}`.trim()
+            )
+          );
+        }
+        return lines.join('\n');
+      }
       if (block.type === 'image') {
         const lines: string[] = [];
         if (block.imageUrl?.trim()) {
@@ -1021,7 +1039,7 @@ export default function EditCourseModal({
   };
 
   const handleAddCourseBlock = (
-    blockType: 'text' | 'image' | 'video' | 'highlight' | 'checklist' | 'warning'
+    blockType: 'text' | 'image' | 'image_hotspot' | 'video' | 'highlight' | 'checklist' | 'warning'
   ) => {
     if (!activeChapter) return;
     const chapterId = activeChapter.id;
@@ -1037,7 +1055,16 @@ export default function EditCourseModal({
           });
         }
         const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        if (blockType === 'image') {
+        if (blockType === 'image_hotspot') {
+          base.push({
+            id: `blk-hotspot-${suffix}`,
+            type: 'image_hotspot',
+            imageUrl: '',
+            imageAlt: '',
+            imageCaption: '',
+            hotspots: [],
+          });
+        } else if (blockType === 'image') {
           base.push({
             id: `blk-img-${suffix}`,
             type: 'image',
@@ -2684,6 +2711,14 @@ export default function EditCourseModal({
                           >
                             <ShieldAlert size={12} /> Figyelmeztetés
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('image_hotspot')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <MapPin size={12} /> Interaktív képmagyarázó
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -2742,6 +2777,14 @@ export default function EditCourseModal({
                           >
                             <ShieldAlert size={11} /> Védelem
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('image_hotspot')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <MapPin size={11} /> Képmagyarázó
+                          </button>
                         </div>
                       </div>
 
@@ -2765,7 +2808,9 @@ export default function EditCourseModal({
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: badgeTextColor }}>
                                 {bIdx + 1}.{' '}
-                                {block.type === 'image'
+                                {block.type === 'image_hotspot'
+                                  ? 'Interaktív képmagyarázó'
+                                  : block.type === 'image'
                                   ? 'Kép–szöveg blokk'
                                   : block.type === 'video'
                                   ? 'Videó blokk'
@@ -2819,6 +2864,33 @@ export default function EditCourseModal({
                                 onChange={(e) => handleUpdateCourseBlock(block.id, { content: e.target.value })}
                                 style={fieldStyle}
                                 className="et-admin-input w-full px-2.5 py-2 text-xs font-mono leading-relaxed"
+                              />
+                            )}
+
+                            {block.type === 'image_hotspot' && (
+                              <ImageHotspotEditor
+                                imageUrl={block.imageUrl || ''}
+                                imageAlt={block.imageAlt || ''}
+                                imageCaption={block.imageCaption || ''}
+                                hotspots={block.hotspots || []}
+                                onChange={(updates) =>
+                                  handleUpdateCourseBlock(block.id, updates)
+                                }
+                                onUploadFile={(file) =>
+                                  void handleBlockImageUpload(block.id, {
+                                    target: { files: [file], value: '' },
+                                  } as unknown as React.ChangeEvent<HTMLInputElement>)
+                                }
+                                isUploading={isBlockUploading}
+                                uploadError={blockUploadErr}
+                                onPickFromMedia={() =>
+                                  setMediaPickerTarget({
+                                    kind: 'block',
+                                    chapterId: activeChapter.id,
+                                    blockId: block.id,
+                                  })
+                                }
+                                reusableImagesCount={reusableImages.length}
                               />
                             )}
 
