@@ -33,6 +33,7 @@ import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
+import { parseBlocksFromContent, type ContentBlock } from './EditArticleModal';
 import ConfirmDialog from './ConfirmDialog';
 
 interface EditCourseModalProps {
@@ -62,6 +63,31 @@ const STATUS_LABELS: Record<LearningStatus, string> = {
   rejected: 'Elutasítva',
   archived: 'Archivált',
 };
+
+function serializeCourseBlocks(blocks: ContentBlock[]): string {
+  const markdownParts = blocks
+    .map((block) => {
+      if (block.type === 'image') {
+        const lines: string[] = [];
+        if (block.imageUrl?.trim()) {
+          lines.push(`![${block.imageAlt?.trim() || 'Kép'}](${block.imageUrl.trim()})`);
+        }
+        if (block.imageCaption?.trim()) {
+          lines.push(`*${block.imageCaption.trim()}*`);
+        }
+        if (block.content?.trim()) {
+          lines.push(block.content.trim());
+        }
+        return lines.join('\n\n');
+      }
+      return block.content?.trim() || '';
+    })
+    .filter(Boolean);
+
+  const payload = JSON.stringify({ blocks });
+  const prefix = markdownParts.join('\n\n');
+  return prefix ? `${prefix}\n\n[EPITOTUDAS_BLOCKS_DATA:${payload}]` : `[EPITOTUDAS_BLOCKS_DATA:${payload}]`;
+}
 
 interface CourseStudioSnapshot {
   title: string;
@@ -224,6 +250,8 @@ export default function EditCourseModal({
   const [chapterImageUploading, setChapterImageUploading] = useState(false);
   const [chapterImageUploadError, setChapterImageUploadError] = useState<string | null>(null);
   const [chapterImagePreviewError, setChapterImagePreviewError] = useState(false);
+  const [blockUploadingId, setBlockUploadingId] = useState<string | null>(null);
+  const [blockUploadErrors, setBlockUploadErrors] = useState<Record<string, string>>({});
   const featuredImageInputRef = useRef<HTMLInputElement | null>(null);
   const chapterImageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -241,6 +269,8 @@ export default function EditCourseModal({
     setFeaturedImageUploadError(null);
     setChapterImageUploading(false);
     setChapterImageUploadError(null);
+    setBlockUploadingId(null);
+    setBlockUploadErrors({});
     if (course) {
       const initTitle = course.title || '';
       const initExcerpt = course.excerpt || '';
@@ -691,6 +721,10 @@ export default function EditCourseModal({
 
   const activeChapter = chapters.find((c) => c.id === activeChapterId) || chapters[0] || null;
 
+  const activeChapterBlocks = activeChapter?.content
+    ? parseBlocksFromContent(activeChapter.content).blocks
+    : [];
+
   const handleAddChapter = () => {
     flushPendingHistory();
     immediateHistoryRef.current = true;
@@ -776,6 +810,144 @@ export default function EditCourseModal({
       );
     } finally {
       setChapterImageUploading(false);
+    }
+  };
+
+  const updateActiveChapterBlocks = (
+    chapterId: string,
+    updater: (prevBlocks: ContentBlock[]) => ContentBlock[],
+    isStructural = false
+  ) => {
+    if (isStructural) {
+      flushPendingHistory();
+      immediateHistoryRef.current = true;
+    }
+    setChapters((prev) =>
+      prev.map((c) => {
+        if (c.id !== chapterId) return c;
+        const parsed = parseBlocksFromContent(c.content || '').blocks;
+        const nextBlocks = updater(parsed);
+        const nextContent =
+          nextBlocks.length === 0 ? '' : serializeCourseBlocks(nextBlocks);
+        return { ...c, content: nextContent };
+      })
+    );
+  };
+
+  const handleAddCourseBlock = (blockType: 'text' | 'image') => {
+    if (!activeChapter) return;
+    const chapterId = activeChapter.id;
+    updateActiveChapterBlocks(
+      chapterId,
+      (existing) => {
+        const base: ContentBlock[] = [...existing];
+        if (base.length === 0 && activeChapter.content.trim()) {
+          base.push({
+            id: `blk-text-${Date.now()}`,
+            type: 'text',
+            content: activeChapter.content.trim(),
+          });
+        }
+        if (blockType === 'image') {
+          base.push({
+            id: `blk-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'image',
+            imageUrl: '',
+            imageAlt: '',
+            imageCaption: '',
+            imageSource: '',
+            imageSourceUrl: '',
+            imageWidth: 'medium',
+            imageAlign: 'left',
+            content: '',
+          });
+        } else {
+          base.push({
+            id: `blk-text-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'text',
+            content: '',
+          });
+        }
+        return base;
+      },
+      true
+    );
+  };
+
+  const handleUpdateCourseBlock = (
+    blockId: string,
+    patch: Partial<ContentBlock>,
+    isStructural = false
+  ) => {
+    if (!activeChapter) return;
+    updateActiveChapterBlocks(
+      activeChapter.id,
+      (blocks) => blocks.map((b) => (b.id === blockId ? { ...b, ...patch } : b)),
+      isStructural
+    );
+  };
+
+  const handleMoveCourseBlock = (index: number, direction: -1 | 1) => {
+    if (!activeChapter) return;
+    updateActiveChapterBlocks(
+      activeChapter.id,
+      (blocks) => {
+        const targetIndex = index + direction;
+        if (targetIndex < 0 || targetIndex >= blocks.length) return blocks;
+        const next = [...blocks];
+        const [moved] = next.splice(index, 1);
+        next.splice(targetIndex, 0, moved);
+        return next;
+      },
+      true
+    );
+  };
+
+  const handleRemoveCourseBlock = (blockId: string) => {
+    if (!activeChapter) return;
+    updateActiveChapterBlocks(
+      activeChapter.id,
+      (blocks) => blocks.filter((b) => b.id !== blockId),
+      true
+    );
+  };
+
+  const handleBlockImageUpload = async (
+    blockId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetChapterId = activeChapter?.id;
+    if (!file || !targetChapterId) return;
+
+    setBlockUploadErrors((prev) => {
+      const next = { ...prev };
+      delete next[blockId];
+      return next;
+    });
+    setBlockUploadingId(blockId);
+
+    try {
+      const uploaded = await uploadLearningImage(file, { partnerId });
+      immediateHistoryRef.current = true;
+      setChapters((prev) =>
+        prev.map((c) => {
+          if (c.id !== targetChapterId) return c;
+          const blocks = parseBlocksFromContent(c.content || '').blocks;
+          const nextBlocks = blocks.map((b) =>
+            b.id === blockId ? { ...b, imageUrl: uploaded.url } : b
+          );
+          return { ...c, content: serializeCourseBlocks(nextBlocks) };
+        })
+      );
+    } catch (err) {
+      setBlockUploadErrors((prev) => ({
+        ...prev,
+        [blockId]: err instanceof Error ? err.message : 'A kép feltöltése sikertelen.',
+      }));
+    } finally {
+      setBlockUploadingId((curr) => (curr === blockId ? null : curr));
     }
   };
 
@@ -1401,6 +1573,7 @@ export default function EditCourseModal({
                     <ArticleContentRenderer
                       content={activeChapter.content || ''}
                       emptyText="A fejezet tartalma hamarosan elérhető..."
+                      forceMobileLayout={previewWidth === 'mobile'}
                     />
                   </div>
                 ) : (
@@ -1826,19 +1999,326 @@ export default function EditCourseModal({
                     })()}
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
-                      Fejezet szakmai tartalma
-                    </label>
-                    <textarea
-                      rows={14}
-                      placeholder="Fejezet részletes szakmai tartalma..."
-                      value={activeChapter.content}
-                      onChange={(e) => handleChapterChange(activeChapter.id, 'content', e.target.value)}
-                      style={fieldStyle}
-                      className="et-admin-input w-full px-3 py-2 text-xs font-mono leading-relaxed"
-                    />
-                  </div>
+                  {activeChapterBlocks.length === 0 ? (
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                          Fejezet szakmai tartalma
+                        </label>
+                        <textarea
+                          rows={12}
+                          placeholder="Fejezet részletes szakmai tartalma..."
+                          value={activeChapter.content}
+                          onChange={(e) => handleChapterChange(activeChapter.id, 'content', e.target.value)}
+                          style={fieldStyle}
+                          className="et-admin-input w-full px-3 py-2 text-xs font-mono leading-relaxed"
+                        />
+                      </div>
+
+                      <div
+                        className="rounded-xl border p-3 flex items-center justify-between gap-2"
+                        style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold" style={{ color: textColor }}>
+                            Kép–szöveg blokkok
+                          </div>
+                          <div className="text-[11px]" style={{ color: mutedTextColor }}>
+                            Adj hozzá képet mellette futó szöveggel vagy teljes szélességben.
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleAddCourseBlock('image')}
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                        >
+                          <Plus size={12} /> Kép–szöveg blokk
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold" style={{ color: textColor }}>
+                          Fejezet blokkjai ({activeChapterBlocks.length})
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('text')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                          >
+                            <Plus size={11} /> Szöveg
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('image')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Plus size={11} /> Kép–szöveg
+                          </button>
+                        </div>
+                      </div>
+
+                      {activeChapterBlocks.map((block, bIdx) => {
+                        const safeBlockImgUrl =
+                          block.type === 'image'
+                            ? sanitizeExternalUrl(block.imageUrl, {
+                                allowAutoHttps: true,
+                                allowRelative: true,
+                              })
+                            : null;
+                        const isBlockUploading = blockUploadingId === block.id;
+                        const blockUploadErr = blockUploadErrors[block.id];
+
+                        return (
+                          <div
+                            key={block.id || bIdx}
+                            className="rounded-xl border p-3 space-y-2.5"
+                            style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: badgeTextColor }}>
+                                {bIdx + 1}.{' '}
+                                {block.type === 'image'
+                                  ? 'Kép–szöveg blokk'
+                                  : block.type === 'text'
+                                  ? 'Szöveg blokk'
+                                  : `${block.type} blokk`}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={bIdx === 0}
+                                  onClick={() => handleMoveCourseBlock(bIdx, -1)}
+                                  title="Mozgatás fel"
+                                  className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                  style={{ color: mutedTextColor }}
+                                >
+                                  <ArrowUp size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={bIdx === activeChapterBlocks.length - 1}
+                                  onClick={() => handleMoveCourseBlock(bIdx, 1)}
+                                  title="Mozgatás le"
+                                  className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                  style={{ color: mutedTextColor }}
+                                >
+                                  <ArrowDown size={12} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCourseBlock(block.id)}
+                                  title="Blokk törlése"
+                                  className="p-1 rounded text-red-400 hover:bg-red-500/15 cursor-pointer"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {block.type === 'text' && (
+                              <textarea
+                                rows={5}
+                                placeholder="Szöveges tartalom (Markdown támogatott)..."
+                                value={block.content || ''}
+                                onChange={(e) => handleUpdateCourseBlock(block.id, { content: e.target.value })}
+                                style={fieldStyle}
+                                className="et-admin-input w-full px-2.5 py-2 text-xs font-mono leading-relaxed"
+                              />
+                            )}
+
+                            {block.type === 'image' && (
+                              <div className="space-y-2.5">
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
+                                      Kép URL
+                                    </label>
+                                    <label
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                        isBlockUploading ? 'opacity-50 pointer-events-none' : ''
+                                      }`}
+                                      style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                                    >
+                                      {isBlockUploading ? (
+                                        <Loader2 size={12} className="animate-spin" />
+                                      ) : (
+                                        <Upload size={12} />
+                                      )}
+                                      {isBlockUploading
+                                        ? 'Feltöltés...'
+                                        : block.imageUrl
+                                        ? 'Kép cseréje'
+                                        : 'Kép feltöltése'}
+                                      <input
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp"
+                                        disabled={isBlockUploading}
+                                        onChange={(e) => handleBlockImageUpload(block.id, e)}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                  </div>
+                                  <input
+                                    type="url"
+                                    placeholder="https://..."
+                                    value={block.imageUrl || ''}
+                                    onChange={(e) => {
+                                      setBlockUploadErrors((prev) => {
+                                        const next = { ...prev };
+                                        delete next[block.id];
+                                        return next;
+                                      });
+                                      handleUpdateCourseBlock(block.id, { imageUrl: e.target.value });
+                                    }}
+                                    style={fieldStyle}
+                                    className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                  />
+                                  {blockUploadErr && (
+                                    <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                                      <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                                      <span>{blockUploadErr}</span>
+                                    </div>
+                                  )}
+                                  {safeBlockImgUrl && (
+                                    <div className="mt-1.5 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
+                                      <img
+                                        src={safeBlockImgUrl}
+                                        alt={block.imageAlt || 'Blokk kép előnézet'}
+                                        className="w-full h-24 object-cover block"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Igazítás
+                                    </label>
+                                    <select
+                                      value={block.imageAlign || 'left'}
+                                      onChange={(e) =>
+                                        handleUpdateCourseBlock(
+                                          block.id,
+                                          { imageAlign: e.target.value as ContentBlock['imageAlign'] },
+                                          true
+                                        )
+                                      }
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                    >
+                                      <option value="left" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Balra (szöveg jobbra)
+                                      </option>
+                                      <option value="right" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Jobbra (szöveg balra)
+                                      </option>
+                                      <option value="center" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Középre
+                                      </option>
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Képméret
+                                    </label>
+                                    <select
+                                      value={block.imageWidth || 'medium'}
+                                      onChange={(e) =>
+                                        handleUpdateCourseBlock(
+                                          block.id,
+                                          { imageWidth: e.target.value as ContentBlock['imageWidth'] },
+                                          true
+                                        )
+                                      }
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                    >
+                                      <option value="small" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Kicsi (small)
+                                      </option>
+                                      <option value="medium" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Közepes (medium)
+                                      </option>
+                                      <option value="large" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Nagy (large)
+                                      </option>
+                                      <option value="full" style={{ backgroundColor: cardBg, color: textColor }}>
+                                        Teljes szélesség (full)
+                                      </option>
+                                    </select>
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Szöveg a kép mellett / alatt (több bekezdés is)
+                                  </label>
+                                  <textarea
+                                    rows={4}
+                                    placeholder="Írj ide egy vagy több bekezdést (üres sorral elválasztva)..."
+                                    value={block.content || ''}
+                                    onChange={(e) => handleUpdateCourseBlock(block.id, { content: e.target.value })}
+                                    style={fieldStyle}
+                                    className="et-admin-input w-full px-2.5 py-2 text-xs leading-relaxed"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Képaláírás
+                                  </label>
+                                  <input
+                                    type="text"
+                                    placeholder="Rövid képaláírás..."
+                                    value={block.imageCaption || ''}
+                                    onChange={(e) => handleUpdateCourseBlock(block.id, { imageCaption: e.target.value })}
+                                    style={fieldStyle}
+                                    className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                  />
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Képforrás
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder="pl. ÉpítőTudás"
+                                      value={block.imageSource || ''}
+                                      onChange={(e) => handleUpdateCourseBlock(block.id, { imageSource: e.target.value })}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Forrás URL
+                                    </label>
+                                    <input
+                                      type="url"
+                                      placeholder="https://..."
+                                      value={block.imageSourceUrl || ''}
+                                      onChange={(e) => handleUpdateCourseBlock(block.id, { imageSourceUrl: e.target.value })}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </>
               )}
 

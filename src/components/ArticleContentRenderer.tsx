@@ -325,10 +325,12 @@ export function ArticleContentRenderer({
   content,
   showSources = false,
   emptyText = 'A cikk tartalma hamarosan elérhető...',
+  forceMobileLayout = false,
 }: {
   content: string;
   showSources?: boolean;
   emptyText?: string;
+  forceMobileLayout?: boolean;
 }) {
   const { blocks, sources } = parseBlocksFromContent(content);
   const [activeLightboxImg, setActiveLightboxImg] = useState<{ url: string; alt: string; caption?: string } | null>(null);
@@ -482,7 +484,18 @@ export function ArticleContentRenderer({
           }
 
           case 'image': {
-            if (!block.imageUrl) return null;
+            const safeImageUrl = sanitizeExternalUrl(block.imageUrl, {
+              allowAutoHttps: true,
+              allowRelative: true,
+            });
+            if (!safeImageUrl) return null;
+
+            const hasSideText = Boolean(block.content?.trim());
+            const isSideBySide =
+              hasSideText &&
+              block.imageWidth !== 'full' &&
+              block.imageAlign !== 'center';
+
             const widthClass =
               block.imageWidth === 'small'
                 ? 'max-w-xs'
@@ -501,9 +514,18 @@ export function ArticleContentRenderer({
 
             const sourceLine = renderImageSourceLine(block.imageSource, block.imageSourceUrl);
 
-            const figure = (
-              <figure className={`rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${widthClass} ${alignClass}`}>
-                <img src={block.imageUrl} alt={block.imageAlt || ''} className="w-full h-auto max-h-[550px] object-cover" loading="lazy" />
+            const renderFigure = (fillColumn: boolean) => (
+              <figure
+                className={`rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 ${
+                  fillColumn ? 'w-full' : `${widthClass} ${alignClass}`
+                }`}
+              >
+                <img
+                  src={safeImageUrl}
+                  alt={block.imageAlt || ''}
+                  className="w-full h-auto max-h-[550px] object-cover"
+                  loading="lazy"
+                />
                 {(block.imageCaption || sourceLine) && (
                   <figcaption className="p-3.5 text-center text-xs text-gray-600 bg-gray-100/80 border-t border-gray-200 font-medium">
                     {block.imageCaption && <span className="italic block">{block.imageCaption}</span>}
@@ -513,18 +535,62 @@ export function ArticleContentRenderer({
               </figure>
             );
 
-            if (block.content?.trim()) {
+            if (isSideBySide) {
+              const isRight = block.imageAlign === 'right';
+              const imageColSpan =
+                block.imageWidth === 'small'
+                  ? 'md:col-span-4'
+                  : block.imageWidth === 'medium'
+                  ? 'md:col-span-5'
+                  : 'md:col-span-6';
+              const textColSpan =
+                block.imageWidth === 'small'
+                  ? 'md:col-span-8'
+                  : block.imageWidth === 'medium'
+                  ? 'md:col-span-7'
+                  : 'md:col-span-6';
+
               return (
-                <div key={block.id || index} className="my-8 grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
-                  {figure}
-                  <div className="min-w-0 text-sm md:text-base text-gray-800 leading-relaxed">
-                    {renderFormattedTextBlock(block.content, `image-text-${block.id || index}`)}
+                <div
+                  key={block.id || index}
+                  className={`my-8 grid grid-cols-1 ${
+                    forceMobileLayout ? '' : 'md:grid-cols-12'
+                  } gap-6 items-start`}
+                >
+                  <div
+                    className={
+                      forceMobileLayout
+                        ? ''
+                        : `${imageColSpan} ${isRight ? 'md:order-2' : 'md:order-1'}`
+                    }
+                  >
+                    {renderFigure(true)}
+                  </div>
+                  <div
+                    className={`min-w-0 text-sm md:text-base text-gray-800 leading-relaxed space-y-3 ${
+                      forceMobileLayout
+                        ? ''
+                        : `${textColSpan} ${isRight ? 'md:order-1' : 'md:order-2'}`
+                    }`}
+                  >
+                    {renderFormattedTextBlock(block.content || '', `image-text-${block.id || index}`)}
                   </div>
                 </div>
               );
             }
 
-            return <div key={block.id || index} className="my-8">{figure}</div>;
+            if (hasSideText) {
+              return (
+                <div key={block.id || index} className="my-8 space-y-4">
+                  {renderFigure(false)}
+                  <div className="min-w-0 text-sm md:text-base text-gray-800 leading-relaxed space-y-3">
+                    {renderFormattedTextBlock(block.content || '', `image-text-${block.id || index}`)}
+                  </div>
+                </div>
+              );
+            }
+
+            return <div key={block.id || index} className="my-8">{renderFigure(false)}</div>;
           }
 
           case 'gallery': {
