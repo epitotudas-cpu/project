@@ -100,9 +100,32 @@ export function renderFormattedInlineText(text: string, keyPrefix = 'inline'): R
   return parts.length > 0 ? parts : text;
 }
 
+const MARKDOWN_IMAGE_LINE_RE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/;
+const MARKDOWN_TABLE_SEP_RE = /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?$/;
+
+function parseMarkdownTableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function isMarkdownTableStart(lines: string[], index: number): boolean {
+  if (index + 1 >= lines.length) return false;
+  const header = lines[index].trim();
+  const separator = lines[index + 1].trim();
+  return header.includes('|') && MARKDOWN_TABLE_SEP_RE.test(separator);
+}
+
+function expandInlineHeadingList(line: string): string[] {
+  const match = line.match(/^(#{2,4}\s+.+?:)\s+(-\s+.+)$/);
+  if (!match) return [line];
+  const headingPart = match[1];
+  const listTail = match[2].replace(/\s+-\s+(?=\*\*)/g, '\n- ');
+  return [headingPart, ...listTail.split('\n')];
+}
+
 // eslint-disable-next-line react-refresh/only-export-components
 export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React.ReactNode {
-  const lines = text.split('\n');
+  const lines = text.split('\n').flatMap(expandInlineHeadingList);
   const nodes: React.ReactNode[] = [];
   let idx = 0;
   let segmentIdx = 0;
@@ -201,14 +224,84 @@ export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React
       continue;
     }
 
+    const imgMatch = line.trim().match(MARKDOWN_IMAGE_LINE_RE);
+    if (imgMatch) {
+      const safeImgUrl = sanitizeExternalUrl(imgMatch[2], { allowAutoHttps: true, allowRelative: true });
+      if (safeImgUrl) {
+        let caption: string | undefined;
+        if (idx + 1 < lines.length) {
+          const capMatch = lines[idx + 1].trim().match(/^\*([^*]+)\*$/);
+          if (capMatch) {
+            caption = capMatch[1].trim();
+            idx += 1;
+          }
+        }
+        nodes.push(
+          <figure key={`${keyPrefix}-img-${segmentIdx++}`} className="my-6 rounded-3xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50 max-w-full">
+            <img src={safeImgUrl} alt={imgMatch[1] || ''} className="w-full h-auto max-h-[550px] object-cover" loading="lazy" />
+            {caption && (
+              <figcaption className="p-3.5 text-center text-xs text-gray-600 bg-gray-100/80 italic border-t border-gray-200 font-medium">
+                {caption}
+              </figcaption>
+            )}
+          </figure>
+        );
+        idx += 1;
+        continue;
+      }
+    }
+
+    if (isMarkdownTableStart(lines, idx)) {
+      const headers = parseMarkdownTableCells(lines[idx]);
+      idx += 2;
+      const rows: string[][] = [];
+      while (idx < lines.length && lines[idx].trim().includes('|') && lines[idx].trim() !== '') {
+        rows.push(parseMarkdownTableCells(lines[idx]));
+        idx += 1;
+      }
+      nodes.push(
+        <div key={`${keyPrefix}-tbl-${segmentIdx++}`} className="my-6 overflow-x-auto rounded-2xl border border-gray-200 shadow-2xs">
+          <table className="w-full text-left border-collapse text-sm md:text-base">
+            <thead className="bg-gray-100 text-gray-900 font-bold border-b border-gray-200">
+              <tr>
+                {headers.map((header, hIdx) => (
+                  <th key={hIdx} className="px-4 py-3 whitespace-nowrap">
+                    {renderFormattedInlineText(header, `${keyPrefix}-th-${segmentIdx}-${hIdx}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-200 bg-white">
+              {rows.map((row, rIdx) => (
+                <tr key={rIdx} className="hover:bg-gray-50/70">
+                  {headers.map((_, cIdx) => (
+                    <td key={cIdx} className="px-4 py-3 text-gray-800">
+                      {renderFormattedInlineText(row[cIdx] || '', `${keyPrefix}-td-${segmentIdx}-${rIdx}-${cIdx}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+      continue;
+    }
+
     const paragraphLines: string[] = [];
     while (
       idx < lines.length &&
       !/^#{2,4}\s+/.test(lines[idx]) &&
       !/^>\s?/.test(lines[idx]) &&
       !/^[-*]\s+/.test(lines[idx]) &&
-      !/^\d+\.\s+/.test(lines[idx])
+      !/^\d+\.\s+/.test(lines[idx]) &&
+      !MARKDOWN_IMAGE_LINE_RE.test(lines[idx].trim()) &&
+      !isMarkdownTableStart(lines, idx)
     ) {
+      paragraphLines.push(lines[idx]);
+      idx += 1;
+    }
+    if (paragraphLines.length === 0) {
       paragraphLines.push(lines[idx]);
       idx += 1;
     }
@@ -228,15 +321,30 @@ export function renderFormattedTextBlock(text: string, keyPrefix = 'txt'): React
 
 // eslint-disable-next-line react-refresh/only-export-components
 
-export function ArticleContentRenderer({ content, showSources = false }: { content: string; showSources?: boolean }) {
+export function ArticleContentRenderer({
+  content,
+  showSources = false,
+  emptyText = 'A cikk tartalma hamarosan elérhető...',
+}: {
+  content: string;
+  showSources?: boolean;
+  emptyText?: string;
+}) {
   const { blocks, sources } = parseBlocksFromContent(content);
   const [activeLightboxImg, setActiveLightboxImg] = useState<{ url: string; alt: string; caption?: string } | null>(null);
 
   if (!blocks || blocks.length === 0) {
     const cleanContent = content ? content.replace(/\[EPITOTUDAS_.*\]$/s, '').trim() : '';
+    if (!cleanContent) {
+      return (
+        <div className="text-gray-800 text-base md:text-lg leading-relaxed whitespace-pre-line space-y-4">
+          {emptyText}
+        </div>
+      );
+    }
     return (
-      <div className="text-gray-800 text-base md:text-lg leading-relaxed whitespace-pre-line space-y-4">
-        {cleanContent || 'A cikk tartalma hamarosan elérhető...'}
+      <div className="text-gray-800 text-base md:text-lg leading-relaxed space-y-4">
+        {renderFormattedTextBlock(cleanContent, 'plain')}
       </div>
     );
   }
@@ -277,28 +385,49 @@ export function ArticleContentRenderer({ content, showSources = false }: { conte
         switch (block.type) {
           case 'heading': {
             const hId = `heading-${headingIdx++}`;
-            if (block.level === 'h3') {
-              return (
-                <h3 key={block.id || index} id={hId} className="text-xl font-bold text-gray-900 mt-8 mb-3 scroll-mt-24">
-                  {block.content}
-                </h3>
-              );
-            }
-            if (block.level === 'h4') {
-              return (
-                <h4 key={block.id || index} id={hId} className="text-lg font-semibold text-gray-900 mt-6 mb-2 scroll-mt-24">
-                  {block.content}
-                </h4>
-              );
-            }
-            return (
+            const rawHeading = (block.content || '').trim();
+            const inlineListMatch = rawHeading.match(/^(.+?:)\s+(-\s+[\s\S]+)$/);
+            const headingTitle = inlineListMatch ? inlineListMatch[1] : rawHeading;
+            const inlineListItems = inlineListMatch
+              ? inlineListMatch[2]
+                  .replace(/\s+-\s+(?=\*\*)/g, '\n- ')
+                  .split('\n')
+                  .map((item) => item.replace(/^-\s+/, '').trim())
+                  .filter(Boolean)
+              : [];
+
+            const headingNode = block.level === 'h3' ? (
+              <h3 id={hId} className="text-xl font-bold text-gray-900 mt-8 mb-3 scroll-mt-24">
+                {renderFormattedInlineText(headingTitle, `${block.id || index}-h3`)}
+              </h3>
+            ) : block.level === 'h4' ? (
+              <h4 id={hId} className="text-lg font-semibold text-gray-900 mt-6 mb-2 scroll-mt-24">
+                {renderFormattedInlineText(headingTitle, `${block.id || index}-h4`)}
+              </h4>
+            ) : (
               <h2
-                key={block.id || index}
                 id={hId}
                 className="text-2xl md:text-3xl font-extrabold text-gray-900 mt-10 mb-4 border-b border-gray-200 pb-3 flex items-center gap-2 scroll-mt-24"
               >
-                {block.content}
+                {renderFormattedInlineText(headingTitle, `${block.id || index}-h2`)}
               </h2>
+            );
+
+            if (inlineListItems.length === 0) {
+              return <React.Fragment key={block.id || index}>{headingNode}</React.Fragment>;
+            }
+
+            return (
+              <React.Fragment key={block.id || index}>
+                {headingNode}
+                <ul className="my-4 space-y-1.5 pl-6 list-disc text-gray-800 text-base md:text-lg leading-relaxed">
+                  {inlineListItems.map((item, itemIdx) => (
+                    <li key={itemIdx}>
+                      {renderFormattedInlineText(item, `${block.id || index}-li-${itemIdx}`)}
+                    </li>
+                  ))}
+                </ul>
+              </React.Fragment>
             );
           }
 

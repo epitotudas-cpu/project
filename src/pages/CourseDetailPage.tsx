@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
+import { ArticleContentRenderer } from '../components/ArticleContentRenderer';
 import type { LearningCourse, CourseProgress, KeyTermItem, Flashcard } from '../lib/supabase';
 import {
   getCourseBySlug,
@@ -325,10 +326,31 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                   </div>
                 )}
 
-                {/* Chapter Markdown Content */}
-                <div className="prose prose-slate max-w-none text-gray-800 font-medium leading-relaxed whitespace-pre-line">
-                  {activeChapter.content}
-                </div>
+                {/* Chapter Image */}
+                {(() => {
+                  const safeChapterImageUrl = activeChapter.image_url
+                    ? sanitizeExternalUrl(activeChapter.image_url, { allowAutoHttps: true, allowRelative: true })
+                    : null;
+                  if (!safeChapterImageUrl) return null;
+                  return (
+                    <div key={`${activeChapter.id}-img`} className="rounded-2xl overflow-hidden border border-gray-200 bg-gray-50">
+                      <img
+                        src={safeChapterImageUrl}
+                        alt={activeChapter.title}
+                        className="w-full h-auto max-h-80 object-cover"
+                        onError={(e) => {
+                          e.currentTarget.parentElement?.classList.add('hidden');
+                        }}
+                      />
+                    </div>
+                  );
+                })()}
+
+                {/* Chapter Content */}
+                <ArticleContentRenderer
+                  content={activeChapter.content || ''}
+                  emptyText="A fejezet tartalma hamarosan elérhető..."
+                />
 
                 {/* KEY TERMS IN CHAPTER */}
                 {((course.key_terms && course.key_terms.length > 0) || (activeChapter.key_terms && activeChapter.key_terms.length > 0)) && (

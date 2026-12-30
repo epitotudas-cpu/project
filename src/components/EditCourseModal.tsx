@@ -1,9 +1,35 @@
-import { useState, useEffect } from 'react';
-import { X, Plus, Trash2, BookOpen, Layers, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  X,
+  Plus,
+  Trash2,
+  BookOpen,
+  Layers,
+  Sparkles,
+  CheckCircle2,
+  AlertCircle,
+  ArrowLeft,
+  ArrowUp,
+  ArrowDown,
+  PanelLeft,
+  Eye,
+  Sliders,
+  Clock,
+  Bookmark,
+  Monitor,
+  Smartphone,
+  Edit3,
+  Undo2,
+  Redo2,
+} from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
 import { saveCourse } from '../services/learningService';
 import { getContrastTextColor } from '../services/siteSettingsService';
+import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
+import { ArticleContentRenderer } from './ArticleContentRenderer';
+import ConfirmDialog from './ConfirmDialog';
 
 interface EditCourseModalProps {
   course?: LearningCourse | null;
@@ -13,6 +39,104 @@ interface EditCourseModalProps {
   partnerId?: string | null;
   partnerName?: string | null;
   forceAdminTheme?: boolean;
+}
+
+type StudioTarget = 'course' | 'chapter' | 'key_terms';
+type MobileStudioTab = 'structure' | 'preview' | 'properties';
+type PreviewMode = 'editor' | 'student';
+type PreviewWidth = 'desktop' | 'mobile';
+
+const MAX_STUDIO_HISTORY = 40;
+const TYPING_DEBOUNCE_MS = 450;
+
+const STATUS_LABELS: Record<LearningStatus, string> = {
+  draft: 'Piszkozat',
+  pending: 'Jóváhagyásra vár',
+  review: 'Felülvizsgálat',
+  approved: 'Jóváhagyva',
+  published: 'Közzétéve',
+  rejected: 'Elutasítva',
+  archived: 'Archivált',
+};
+
+interface CourseStudioSnapshot {
+  title: string;
+  excerpt: string;
+  content: string;
+  categoryId: string;
+  categoryName: string;
+  subcategoryName: string;
+  topic: string;
+  difficulty: CourseDifficulty;
+  audience: TargetAudience;
+  estimatedTime: number;
+  featuredImage: string;
+  tags: string[];
+  status: LearningStatus;
+  chapters: Array<{
+    id: string;
+    title: string;
+    content: string;
+    summary: string;
+    image_url: string;
+    estimated_minutes: number;
+  }>;
+  keyTerms: Array<{
+    id: string;
+    term: string;
+    definition: string;
+    explanation: string;
+    example: string;
+  }>;
+}
+
+function buildCourseStudioSnapshot(input: {
+  title: string;
+  excerpt: string;
+  content: string;
+  categoryId: string;
+  categoryName: string;
+  subcategoryName: string;
+  topic: string;
+  difficulty: CourseDifficulty;
+  audience: TargetAudience;
+  estimatedTime: number;
+  featuredImage: string;
+  tagsStr: string;
+  status: LearningStatus;
+  chapters: LearningChapter[];
+  keyTerms: KeyTermItem[];
+}): CourseStudioSnapshot {
+  return {
+    title: input.title,
+    excerpt: input.excerpt,
+    content: input.content,
+    categoryId: input.categoryId,
+    categoryName: input.categoryName,
+    subcategoryName: input.subcategoryName,
+    topic: input.topic,
+    difficulty: input.difficulty,
+    audience: input.audience,
+    estimatedTime: input.estimatedTime,
+    featuredImage: input.featuredImage,
+    tags: input.tagsStr.split(',').map((t) => t.trim()).filter(Boolean),
+    status: input.status,
+    chapters: input.chapters.map((c) => ({
+      id: c.id,
+      title: c.title,
+      content: c.content,
+      summary: c.summary || '',
+      image_url: c.image_url || '',
+      estimated_minutes: c.estimated_minutes ?? 10,
+    })),
+    keyTerms: input.keyTerms.map((kt) => ({
+      id: kt.id,
+      term: kt.term,
+      definition: kt.definition,
+      explanation: kt.explanation || '',
+      example: kt.example || '',
+    })),
+  };
 }
 
 export default function EditCourseModal({
@@ -61,25 +185,112 @@ export default function EditCourseModal({
   const [keyTerms, setKeyTerms] = useState<KeyTermItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [savedCourseId, setSavedCourseId] = useState<string | undefined>(course?.id);
+  const [savedSlug, setSavedSlug] = useState<string | undefined>(course?.slug);
+  const [savedUpdatedAt, setSavedUpdatedAt] = useState<string | undefined>(course?.updated_at);
+  const [savedSnapshotJson, setSavedSnapshotJson] = useState<string>('');
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+  const [history, setHistory] = useState<{
+    past: string[];
+    present: string | null;
+    future: string[];
+  }>({ past: [], present: null, future: [] });
+  const [hasPendingTyping, setHasPendingTyping] = useState(false);
+
+  const studioUrlRef = useRef<string>('');
+  const pendingNavigationHashRef = useRef<string | null>(null);
+  const ignoreHashGuardRef = useRef(false);
+  const skipNextHistoryPushRef = useRef(true);
+  const immediateHistoryRef = useRef(false);
+  const debounceTimerRef = useRef<number | null>(null);
+  const historyPresentRef = useRef<string | null>(null);
+  const latestSnapshotJsonRef = useRef<string>('');
+
+  // Studio UI navigation & preview state
+  const [selectedTarget, setSelectedTarget] = useState<StudioTarget>('course');
+  const [activeChapterId, setActiveChapterId] = useState<string>('');
+  const [mobileTab, setMobileTab] = useState<MobileStudioTab>('preview');
+  const [tabletStructureOpen, setTabletStructureOpen] = useState(false);
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('editor');
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>('desktop');
 
   useEffect(() => {
+    if (!isOpen) return;
     if (course) {
-      setTitle(course.title || '');
-      setExcerpt(course.excerpt || '');
-      setContent(course.content || '');
-      setCategoryId(course.category_id || 'cat-1');
-      setCategoryName(course.category_name || 'Építési technológiák');
-      setSubcategoryName(course.subcategory_name || '');
-      setTopic(course.topic || '');
-      setDifficulty(course.difficulty || 'beginner');
-      setAudience(course.audience || 'everyone');
-      setEstimatedTime(course.estimated_time_minutes || 30);
-      setFeaturedImage(course.featured_image || '');
-      setTagsStr(course.tags?.join(', ') || '');
-      setStatus(course.status || 'published');
-      setChapters(course.chapters || []);
-      setKeyTerms(course.key_terms || []);
+      const initTitle = course.title || '';
+      const initExcerpt = course.excerpt || '';
+      const initContent = course.content || '';
+      const initCategoryId = course.category_id || 'cat-1';
+      const initCategoryName = course.category_name || 'Építési technológiák';
+      const initSubcategoryName = course.subcategory_name || '';
+      const initTopic = course.topic || '';
+      const initDifficulty = course.difficulty || 'beginner';
+      const initAudience = course.audience || 'everyone';
+      const initEstimatedTime = course.estimated_time_minutes || 30;
+      const initFeaturedImage = course.featured_image || '';
+      const initTagsStr = course.tags?.join(', ') || '';
+      const initStatus = course.status || 'published';
+      const initChapters = course.chapters || [];
+      const initKeyTerms = course.key_terms || [];
+
+      setTitle(initTitle);
+      setExcerpt(initExcerpt);
+      setContent(initContent);
+      setCategoryId(initCategoryId);
+      setCategoryName(initCategoryName);
+      setSubcategoryName(initSubcategoryName);
+      setTopic(initTopic);
+      setDifficulty(initDifficulty);
+      setAudience(initAudience);
+      setEstimatedTime(initEstimatedTime);
+      setFeaturedImage(initFeaturedImage);
+      setTagsStr(initTagsStr);
+      setStatus(initStatus);
+      setChapters(initChapters);
+      setKeyTerms(initKeyTerms);
+      setActiveChapterId(initChapters[0]?.id || '');
+      setSelectedTarget(initChapters.length > 0 ? 'chapter' : 'course');
+      const initJson = JSON.stringify(
+        buildCourseStudioSnapshot({
+          title: initTitle,
+          excerpt: initExcerpt,
+          content: initContent,
+          categoryId: initCategoryId,
+          categoryName: initCategoryName,
+          subcategoryName: initSubcategoryName,
+          topic: initTopic,
+          difficulty: initDifficulty,
+          audience: initAudience,
+          estimatedTime: initEstimatedTime,
+          featuredImage: initFeaturedImage,
+          tagsStr: initTagsStr,
+          status: initStatus,
+          chapters: initChapters,
+          keyTerms: initKeyTerms,
+        })
+      );
+      skipNextHistoryPushRef.current = true;
+      setSavedSnapshotJson(initJson);
+      setHistory({ past: [], present: initJson, future: [] });
+      historyPresentRef.current = initJson;
+      latestSnapshotJsonRef.current = initJson;
     } else {
+      const initialChapterId = `chap-${Date.now()}-1`;
+      const initChapters: LearningChapter[] = [
+        {
+          id: initialChapterId,
+          title: '1. Fejezet: Bevezetés és Alapismeretek',
+          summary: 'A fejezet összefoglalása.',
+          content: 'A fejezet részletes szöveges és szakmai tartalma...',
+          estimated_minutes: 15,
+        },
+      ];
+      const initStatus: LearningStatus = partnerId ? 'draft' : 'published';
+      const initFeaturedImage =
+        'https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=1200&q=80';
+      const initTagsStr = 'oktatás, építőipar';
+
       setTitle('');
       setExcerpt('');
       setContent('');
@@ -90,25 +301,375 @@ export default function EditCourseModal({
       setDifficulty('beginner');
       setAudience('everyone');
       setEstimatedTime(30);
-      setFeaturedImage('https://images.unsplash.com/photo-1581094794329-c8112a89af12?auto=format&fit=crop&w=1200&q=80');
-      setTagsStr('oktatás, építőipar');
-      setStatus(partnerId ? 'draft' : 'published');
-      setChapters([
-        {
-          id: `chap-${Date.now()}-1`,
-          title: '1. Fejezet: Bevezetés és Alapismeretek',
-          summary: 'A fejezet összefoglalása.',
-          content: 'A fejezet részletes szöveges és szakmai tartalma...',
-          estimated_minutes: 15,
-        },
-      ]);
+      setFeaturedImage(initFeaturedImage);
+      setTagsStr(initTagsStr);
+      setStatus(initStatus);
+      setChapters(initChapters);
       setKeyTerms([]);
+      setActiveChapterId(initialChapterId);
+      setSelectedTarget('course');
+      const initJson = JSON.stringify(
+        buildCourseStudioSnapshot({
+          title: '',
+          excerpt: '',
+          content: '',
+          categoryId: 'cat-1',
+          categoryName: 'Építési technológiák',
+          subcategoryName: '',
+          topic: 'Általános',
+          difficulty: 'beginner',
+          audience: 'everyone',
+          estimatedTime: 30,
+          featuredImage: initFeaturedImage,
+          tagsStr: initTagsStr,
+          status: initStatus,
+          chapters: initChapters,
+          keyTerms: [],
+        })
+      );
+      skipNextHistoryPushRef.current = true;
+      setSavedSnapshotJson(initJson);
+      setHistory({ past: [], present: initJson, future: [] });
+      historyPresentRef.current = initJson;
+      latestSnapshotJsonRef.current = initJson;
     }
+    if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setHasPendingTyping(false);
+    immediateHistoryRef.current = false;
+    setSavedCourseId(course?.id);
+    setSavedSlug(course?.slug);
+    setSavedUpdatedAt(course?.updated_at);
+    setSaveStatus('idle');
+    setSaveError(null);
+    setConfirmCloseOpen(false);
+    setMobileTab('preview');
+    setTabletStructureOpen(false);
+    pendingNavigationHashRef.current = null;
+    ignoreHashGuardRef.current = false;
+    studioUrlRef.current = typeof window !== 'undefined' ? window.location.href : '';
   }, [course, partnerId, isOpen]);
+
+  const currentSnapshotJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildCourseStudioSnapshot({
+          title,
+          excerpt,
+          content,
+          categoryId,
+          categoryName,
+          subcategoryName,
+          topic,
+          difficulty,
+          audience,
+          estimatedTime,
+          featuredImage,
+          tagsStr,
+          status,
+          chapters,
+          keyTerms,
+        })
+      ),
+    [
+      title,
+      excerpt,
+      content,
+      categoryId,
+      categoryName,
+      subcategoryName,
+      topic,
+      difficulty,
+      audience,
+      estimatedTime,
+      featuredImage,
+      tagsStr,
+      status,
+      chapters,
+      keyTerms,
+    ]
+  );
+
+  const isDirty = isOpen && savedSnapshotJson !== '' && currentSnapshotJson !== savedSnapshotJson;
+
+  useEffect(() => {
+    historyPresentRef.current = history.present;
+  }, [history.present]);
+
+  useEffect(() => {
+    latestSnapshotJsonRef.current = currentSnapshotJson;
+  }, [currentSnapshotJson]);
+
+  const commitSnapshotToHistory = useCallback((nextJson: string) => {
+    setHistory((prev) => {
+      if (!prev.present || prev.present === nextJson) return prev;
+      const nextPast = [...prev.past, prev.present];
+      if (nextPast.length > MAX_STUDIO_HISTORY) {
+        nextPast.shift();
+      }
+      return { past: nextPast, present: nextJson, future: [] };
+    });
+  }, []);
+
+  const flushPendingHistory = useCallback(() => {
+    if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    setHasPendingTyping(false);
+    const latest = latestSnapshotJsonRef.current;
+    if (latest && historyPresentRef.current && latest !== historyPresentRef.current) {
+      commitSnapshotToHistory(latest);
+    }
+  }, [commitSnapshotToHistory]);
+
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    if (skipNextHistoryPushRef.current) {
+      skipNextHistoryPushRef.current = false;
+      return;
+    }
+    if (!historyPresentRef.current || currentSnapshotJson === historyPresentRef.current) {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      setHasPendingTyping(false);
+      return;
+    }
+
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    if (immediateHistoryRef.current) {
+      immediateHistoryRef.current = false;
+      setHasPendingTyping(false);
+      commitSnapshotToHistory(currentSnapshotJson);
+      return;
+    }
+
+    setHasPendingTyping(true);
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      setHasPendingTyping(false);
+      commitSnapshotToHistory(currentSnapshotJson);
+    }, TYPING_DEBOUNCE_MS);
+  }, [currentSnapshotJson, isOpen, commitSnapshotToHistory]);
+
+  useEffect(() => {
+    if (!isOpen && debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+      setHasPendingTyping(false);
+    }
+    return () => {
+      if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const applySnapshot = useCallback(
+    (snapshotJson: string) => {
+      try {
+        const snap = JSON.parse(snapshotJson) as CourseStudioSnapshot;
+        skipNextHistoryPushRef.current = true;
+        setTitle(snap.title);
+        setExcerpt(snap.excerpt);
+        setContent(snap.content);
+        setCategoryId(snap.categoryId);
+        setCategoryName(snap.categoryName);
+        setSubcategoryName(snap.subcategoryName);
+        setTopic(snap.topic);
+        setDifficulty(snap.difficulty);
+        setAudience(snap.audience);
+        setEstimatedTime(snap.estimatedTime);
+        setFeaturedImage(snap.featuredImage);
+        setTagsStr(snap.tags.join(', '));
+        setStatus(snap.status);
+        const restoredChapters: LearningChapter[] = snap.chapters.map((c) => ({
+          id: c.id,
+          title: c.title,
+          content: c.content,
+          summary: c.summary || undefined,
+          image_url: c.image_url || undefined,
+          estimated_minutes: c.estimated_minutes,
+        }));
+        setChapters(restoredChapters);
+        setKeyTerms(
+          snap.keyTerms.map((kt) => ({
+            id: kt.id,
+            term: kt.term,
+            definition: kt.definition,
+            explanation: kt.explanation || undefined,
+            example: kt.example || undefined,
+          }))
+        );
+        setActiveChapterId((prevId) => {
+          if (restoredChapters.some((c) => c.id === prevId)) return prevId;
+          return restoredChapters[0]?.id || '';
+        });
+        setSelectedTarget((prevTarget) => {
+          if (prevTarget === 'chapter' && restoredChapters.length === 0) return 'course';
+          return prevTarget;
+        });
+      } catch (err) {
+        console.warn('History visszaállítási hiba:', err);
+      }
+    },
+    []
+  );
+
+  const handleUndo = useCallback(() => {
+    if (saving) return;
+    if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+      setHasPendingTyping(false);
+      const pendingJson = latestSnapshotJsonRef.current;
+      const presentJson = historyPresentRef.current;
+      if (presentJson && pendingJson && pendingJson !== presentJson) {
+        setHistory((prev) => ({
+          past: prev.past,
+          present: prev.present,
+          future: [pendingJson, ...prev.future],
+        }));
+        applySnapshot(presentJson);
+        return;
+      }
+    }
+
+    setHistory((prev) => {
+      if (prev.past.length === 0 || !prev.present) return prev;
+      const previous = prev.past[prev.past.length - 1];
+      const nextPast = prev.past.slice(0, -1);
+      applySnapshot(previous);
+      return {
+        past: nextPast,
+        present: previous,
+        future: [prev.present, ...prev.future],
+      };
+    });
+  }, [saving, applySnapshot]);
+
+  const handleRedo = useCallback(() => {
+    if (saving) return;
+    if (debounceTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+      setHasPendingTyping(false);
+    }
+
+    setHistory((prev) => {
+      if (prev.future.length === 0 || !prev.present) return prev;
+      const next = prev.future[0];
+      const nextFuture = prev.future.slice(1);
+      const nextPast = [...prev.past, prev.present];
+      if (nextPast.length > MAX_STUDIO_HISTORY) {
+        nextPast.shift();
+      }
+      applySnapshot(next);
+      return {
+        past: nextPast,
+        present: next,
+        future: nextFuture,
+      };
+    });
+  }, [saving, applySnapshot]);
+
+  const canUndo = !saving && (history.past.length > 0 || hasPendingTyping);
+  const canRedo = !saving && history.future.length > 0;
+
+  const requestClose = useCallback(() => {
+    if (saving) return;
+    if (!isDirty) {
+      pendingNavigationHashRef.current = null;
+      onClose();
+      return;
+    }
+    setConfirmCloseOpen(true);
+  }, [saving, isDirty, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || confirmCloseOpen || typeof window === 'undefined') return;
+    function handleKeyDown(e: KeyboardEvent) {
+      const isMod = e.ctrlKey || e.metaKey;
+      if (isMod && !e.altKey) {
+        const keyLower = e.key.toLowerCase();
+        if (keyLower === 'z') {
+          e.preventDefault();
+          if (e.shiftKey) {
+            handleRedo();
+          } else {
+            handleUndo();
+          }
+          return;
+        }
+        if (keyLower === 'y') {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        requestClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, confirmCloseOpen, requestClose, handleUndo, handleRedo]);
+
+  useEffect(() => {
+    if (!isOpen || !isDirty || typeof window === 'undefined') return;
+    function handleBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isOpen, isDirty]);
+
+  useEffect(() => {
+    if (!isOpen || !isDirty || typeof window === 'undefined') return;
+    function handleNavAttempt(e: Event) {
+      if (ignoreHashGuardRef.current) return;
+      const targetUrl = window.location.href;
+      if (targetUrl === studioUrlRef.current) return;
+      e.stopImmediatePropagation();
+      pendingNavigationHashRef.current = window.location.hash;
+      window.history.replaceState(null, '', studioUrlRef.current);
+      setConfirmCloseOpen(true);
+    }
+    window.addEventListener('popstate', handleNavAttempt, true);
+    window.addEventListener('hashchange', handleNavAttempt, true);
+    return () => {
+      window.removeEventListener('popstate', handleNavAttempt, true);
+      window.removeEventListener('hashchange', handleNavAttempt, true);
+    };
+  }, [isOpen, isDirty]);
+
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
+  const activeChapter = chapters.find((c) => c.id === activeChapterId) || chapters[0] || null;
+
   const handleAddChapter = () => {
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
     const newChap: LearningChapter = {
       id: `chap-${Date.now()}`,
       title: `${chapters.length + 1}. Fejezet: Új fejezet címe`,
@@ -117,10 +678,34 @@ export default function EditCourseModal({
       estimated_minutes: 10,
     };
     setChapters([...chapters, newChap]);
+    setActiveChapterId(newChap.id);
+    setSelectedTarget('chapter');
   };
 
   const handleRemoveChapter = (id: string) => {
-    setChapters(chapters.filter((c) => c.id !== id));
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
+    const remaining = chapters.filter((c) => c.id !== id);
+    setChapters(remaining);
+    if (activeChapterId === id) {
+      if (remaining.length > 0) {
+        setActiveChapterId(remaining[0].id);
+      } else {
+        setActiveChapterId('');
+        setSelectedTarget('course');
+      }
+    }
+  };
+
+  const handleMoveChapter = (index: number, direction: -1 | 1) => {
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= chapters.length) return;
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
+    const next = [...chapters];
+    const [moved] = next.splice(index, 1);
+    next.splice(targetIndex, 0, moved);
+    setChapters(next);
   };
 
   const handleChapterChange = <K extends keyof LearningChapter>(id: string, field: K, val: LearningChapter[K]) => {
@@ -128,6 +713,8 @@ export default function EditCourseModal({
   };
 
   const handleAddKeyTerm = () => {
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
     const newTerm: KeyTermItem = {
       id: `kt-${Date.now()}`,
       term: 'Új Fogalom',
@@ -137,6 +724,8 @@ export default function EditCourseModal({
   };
 
   const handleRemoveKeyTerm = (id: string) => {
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
     setKeyTerms(keyTerms.filter((k) => k.id !== id));
   };
 
@@ -146,21 +735,27 @@ export default function EditCourseModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !excerpt.trim()) return;
+    if (!title.trim() || !excerpt.trim()) {
+      setSelectedTarget('course');
+      setMobileTab('properties');
+      return;
+    }
+    flushPendingHistory();
 
     try {
       setSaving(true);
       setSaveStatus('saving');
+      setSaveError(null);
       const tags = tagsStr.split(',').map((t) => t.trim()).filter(Boolean);
       const slug = title
         .toLowerCase()
         .replace(/[^a-z0-9áéíóöőúüű]+/g, '-')
         .replace(/^-|-$/g, '');
 
-      await saveCourse({
-        id: course?.id,
+      const saved = await saveCourse({
+        id: savedCourseId,
         title: title.trim(),
-        slug: course?.slug || slug,
+        slug: savedSlug || slug,
         excerpt: excerpt.trim(),
         content: content.trim(),
         category_id: categoryId,
@@ -175,294 +770,991 @@ export default function EditCourseModal({
         chapters,
         key_terms: keyTerms,
         status,
-        updated_at: course?.updated_at,
+        updated_at: savedUpdatedAt,
         partner_id: partnerId || course?.partner_id || null,
         partner_name: partnerName || course?.partner_name || null,
       });
 
+      setSavedCourseId(saved.id);
+      setSavedSlug(saved.slug);
+      setSavedUpdatedAt(saved.updated_at);
+      setSavedSnapshotJson(currentSnapshotJson);
       setSaveStatus('success');
-      setTimeout(() => {
-        onSaved();
-        onClose();
-        setSaveStatus('idle');
-      }, 1200);
+      onSaved();
     } catch (e) {
       console.warn('Hiba a tananyag mentésekor:', e);
       setSaveStatus('error');
+      setSaveError(e instanceof Error && e.message ? e.message : 'A mentés nem sikerült. Próbáld újra.');
     } finally {
       setSaving(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[1100] bg-black/75 backdrop-blur-md flex justify-center p-4 overflow-y-auto">
+  const studioMarkup = (
+    <div
+      style={{ backgroundColor: isPartnerContext ? '#020617' : '#0a0a0a', color: textColor }}
+      className="fixed inset-0 z-[1100] flex flex-col w-full h-[100dvh] overflow-hidden"
+    >
       <div
-        style={{ backgroundColor: isPartnerContext ? cardBg : undefined, borderColor: cardBorder, color: textColor }}
-        className={`${isPartnerContext ? 'rounded-3xl shadow-2xl' : 'et-admin-glass et-admin-modal'} border max-w-4xl w-full p-6 sm:p-8 space-y-6 my-auto`}
+        style={{ backgroundColor: isPartnerContext ? '#020617' : cardBg }}
+        className="flex flex-col flex-1 min-h-0"
       >
-        <div style={{ borderColor: cardBorder }} className="flex items-center justify-between border-b pb-4">
-          <h3 style={{ color: textColor }} className="text-xl font-black flex items-center gap-2">
-            <BookOpen size={20} style={{ color: badgeTextColor }} />
-            {course ? 'Tananyag Szerkesztése' : 'Új Tananyag Létrehozása'}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{ color: mutedTextColor }}
-            className="et-focus-ring hover:bg-white/10 rounded-lg font-bold p-1.5 cursor-pointer"
-          >
-            <X size={20} />
-          </button>
+      <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+        {/* TOP STUDIO TOOLBAR */}
+        <header
+          style={{ backgroundColor: isPartnerContext ? '#0f172a' : '#111827', borderColor: cardBorder }}
+          className="h-14 shrink-0 border-b px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={saving}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="et-focus-ring inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold hover:opacity-90 cursor-pointer shrink-0"
+              title="Bezárás"
+            >
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline">Vissza</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTabletStructureOpen((prev) => !prev)}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="hidden md:inline-flex lg:hidden items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer shrink-0"
+              title="Tartalomszerkezet"
+            >
+              <PanelLeft size={15} />
+              <span>Szerkezet</span>
+            </button>
+
+            <BookOpen size={18} style={{ color: badgeTextColor }} className="shrink-0 hidden sm:block" />
+
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-black truncate" style={{ color: textColor }}>
+                {title.trim() || (course ? 'Tananyag Szerkesztése' : 'Új Tananyag Létrehozása')}
+              </div>
+              <div className="flex items-center gap-2 text-[10px] font-semibold" style={{ color: mutedTextColor }}>
+                <span>{STATUS_LABELS[status] || status}</span>
+                {partnerName && <span className="truncate">• {partnerName}</span>}
+              </div>
+            </div>
+          </div>
+
+          {/* PREVIEW MODE & VIEWPORT CONTROLS */}
+          <div className="hidden md:flex items-center gap-2 shrink-0">
+            <div
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+              className="inline-flex items-center rounded-xl border p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewMode('editor')}
+                style={{
+                  backgroundColor: previewMode === 'editor' ? cardHighlight : 'transparent',
+                  color: previewMode === 'editor' ? highlightTextColor : mutedTextColor,
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                <Edit3 size={12} />
+                <span>Szerkesztői</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewMode('student')}
+                style={{
+                  backgroundColor: previewMode === 'student' ? cardHighlight : 'transparent',
+                  color: previewMode === 'student' ? highlightTextColor : mutedTextColor,
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+              >
+                <Eye size={12} />
+                <span>Tanulói nézet</span>
+              </button>
+            </div>
+
+            <div
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+              className="inline-flex items-center rounded-xl border p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewWidth('desktop')}
+                style={{
+                  backgroundColor: previewWidth === 'desktop' ? cardHighlight : 'transparent',
+                  color: previewWidth === 'desktop' ? highlightTextColor : mutedTextColor,
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                title="Asztali előnézet"
+              >
+                <Monitor size={12} />
+                <span className="hidden xl:inline">Asztali</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewWidth('mobile')}
+                style={{
+                  backgroundColor: previewWidth === 'mobile' ? cardHighlight : 'transparent',
+                  color: previewWidth === 'mobile' ? highlightTextColor : mutedTextColor,
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                title="Mobil előnézet (390 px)"
+              >
+                <Smartphone size={12} />
+                <span className="hidden xl:inline">390 px</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+              className="inline-flex items-center rounded-xl border p-0.5"
+            >
+              <button
+                type="button"
+                onClick={handleUndo}
+                disabled={!canUndo}
+                style={{ color: textColor }}
+                className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                title="Visszavonás (Ctrl+Z)"
+                aria-label="Visszavonás"
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={handleRedo}
+                disabled={!canRedo}
+                style={{ color: textColor }}
+                className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+                title="Újra (Ctrl+Shift+Z)"
+                aria-label="Újra"
+              >
+                <Redo2 size={14} />
+              </button>
+            </div>
+
+            {saving || saveStatus === 'saving' ? (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold rounded-xl">
+                <span className="w-3 h-3 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
+                Mentés folyamatban...
+              </span>
+            ) : saveStatus === 'error' ? (
+              <span
+                title={saveError || 'Mentési hiba'}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-bold rounded-xl"
+              >
+                <AlertCircle size={14} />
+                Mentési hiba
+              </span>
+            ) : isDirty ? (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold rounded-xl">
+                Nem mentett módosítások
+              </span>
+            ) : (
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl">
+                <CheckCircle2 size={14} />
+                Mentve
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={requestClose}
+              disabled={saving}
+              style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+              className="hidden sm:inline-flex et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border text-xs"
+            >
+              Mégse
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
+              className="et-admin-btn-primary et-focus-ring px-4 py-1.5 shadow-md text-xs font-extrabold cursor-pointer"
+            >
+              {saving ? 'Mentés...' : 'Tananyag Mentése'}
+            </button>
+          </div>
+        </header>
+
+        {saveStatus === 'error' && saveError && (
+          <div className="bg-red-950/90 border-b border-red-500/40 px-4 py-2 text-xs text-red-200 font-semibold flex items-center justify-between gap-2 shrink-0">
+            <span className="flex items-center gap-2">
+              <AlertCircle size={14} className="text-red-400 shrink-0" />
+              {saveError}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSaveStatus('idle')}
+              className="text-red-300 hover:text-white text-[11px] font-bold cursor-pointer"
+            >
+              Bezárás
+            </button>
+          </div>
+        )}
+
+        {/* MOBILE TABS */}
+        <div
+          style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+          className="md:hidden grid grid-cols-3 border-b shrink-0"
+        >
+          {[
+            { id: 'structure' as const, label: 'Szerkezet', icon: Layers },
+            { id: 'preview' as const, label: 'Előnézet', icon: Eye },
+            { id: 'properties' as const, label: 'Beállítások', icon: Sliders },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = mobileTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMobileTab(tab.id)}
+                style={{
+                  color: active ? badgeTextColor : mutedTextColor,
+                  borderBottomColor: active ? cardHighlight : 'transparent',
+                }}
+                className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold border-b-2 transition-colors cursor-pointer"
+              >
+                <Icon size={14} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Tananyag Címe *</label>
-              <input
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                style={fieldStyle}
-                className="et-admin-input w-full px-4 py-2.5 text-sm font-bold"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Rövid Összefoglaló (Excerpt) *</label>
-              <textarea
-                required
-                rows={2}
-                value={excerpt}
-                onChange={(e) => setExcerpt(e.target.value)}
-                style={fieldStyle}
-                className="et-admin-input w-full p-3 text-xs font-medium"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>Nehézségi Szint</label>
-              <select
-                value={difficulty}
-                onChange={(e) => setDifficulty(e.target.value as CourseDifficulty)}
-                style={fieldStyle}
-                className="et-admin-input w-full px-4 py-2.5 text-xs font-bold cursor-pointer"
-              >
-                <option value="beginner" style={{ backgroundColor: cardBg, color: textColor }}>Kezdő</option>
-                <option value="intermediate" style={{ backgroundColor: cardBg, color: textColor }}>Középhaladó</option>
-                <option value="advanced" style={{ backgroundColor: cardBg, color: textColor }}>Haladó</option>
-                <option value="professional" style={{ backgroundColor: cardBg, color: textColor }}>Szakmai / Mester</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1">Célközönség</label>
-              <select
-                value={audience}
-                onChange={(e) => setAudience(e.target.value as TargetAudience)}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-bold cursor-pointer"
-              >
-                <option value="everyone" style={{ backgroundColor: cardBg, color: textColor }}>Mindenkinek</option>
-                <option value="students" style={{ backgroundColor: cardBg, color: textColor }}>Tanulóknak</option>
-                <option value="beginners" style={{ backgroundColor: cardBg, color: textColor }}>Kezdőknek</option>
-                <option value="specialists" style={{ backgroundColor: cardBg, color: textColor }}>Szakembereknek</option>
-                <option value="instructors" style={{ backgroundColor: cardBg, color: textColor }}>Oktatóknak</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1">Becsült Tanulási Idő (perc)</label>
-              <input
-                type="number"
-                min={5}
-                max={300}
-                value={estimatedTime}
-                onChange={(e) => setEstimatedTime(Number(e.target.value))}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-bold"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-gray-300 mb-1">Kiemelt Kép URL</label>
-              <input
-                type="url"
-                value={featuredImage}
-                onChange={(e) => setFeaturedImage(e.target.value)}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-medium"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-xs font-bold text-gray-300 mb-1">Címkék (vesszővel elválasztva)</label>
-              <input
-                type="text"
-                value={tagsStr}
-                onChange={(e) => setTagsStr(e.target.value)}
-                style={fieldStyle}
-                className="w-full border rounded-xl px-4 py-2.5 text-xs font-medium"
-              />
-            </div>
-
-          </div>
-
-          {/* FEJEZETEK SECTION */}
-          <div style={{ borderColor: cardBorder }} className="space-y-4 pt-4 border-t">
-            <div className="flex items-center justify-between">
-              <h4 style={{ color: textColor }} className="text-sm font-black uppercase tracking-wider flex items-center gap-2">
-                <Layers size={16} style={{ color: badgeTextColor }} /> Tananyag Fejezetek ({chapters.length})
-              </h4>
+        {/* 3-COLUMN STUDIO WORKSPACE */}
+        <div className="flex-1 min-h-0 flex relative overflow-hidden">
+          {/* LEFT PANEL: STRUCTURE NAVIGATION */}
+          <aside
+            style={{ backgroundColor: headerBg, borderColor: cardBorder }}
+            className={`${
+              mobileTab === 'structure' ? 'flex w-full' : 'hidden'
+            } ${
+              tabletStructureOpen ? 'md:flex md:absolute md:inset-y-0 md:left-0 md:z-20 md:w-72 md:shadow-2xl' : 'md:hidden'
+            } lg:static lg:flex lg:w-72 shrink-0 border-r flex-col min-h-0`}
+          >
+            <div className="p-3 border-b flex items-center justify-between" style={{ borderColor: cardBorder }}>
+              <span className="text-[11px] font-black uppercase tracking-wider" style={{ color: mutedTextColor }}>
+                Tartalomszerkezet
+              </span>
               <button
                 type="button"
-                onClick={handleAddChapter}
-                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border"
+                onClick={() => setTabletStructureOpen(false)}
+                style={{ color: mutedTextColor }}
+                className="hidden md:inline-flex lg:hidden p-1 rounded-lg hover:bg-white/10"
               >
-                <Plus size={14} /> Fejezet Hozzáadása
+                <X size={14} />
               </button>
             </div>
 
-            <div className="space-y-4">
-              {chapters.map((chap, idx) => (
-                <div key={chap.id} style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold" style={{ color: badgeTextColor }}>{idx + 1}. Fejezet</span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveChapter(chap.id)}
-                      className="et-focus-ring text-red-400 hover:text-red-300 p-1 cursor-pointer"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+            <div className="flex-1 overflow-y-auto p-3 space-y-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTarget('course');
+                  setMobileTab('properties');
+                  setTabletStructureOpen(false);
+                }}
+                style={{
+                  backgroundColor: selectedTarget === 'course' ? innerCardBg : 'transparent',
+                  borderColor: selectedTarget === 'course' ? cardHighlight : cardBorder,
+                  color: textColor,
+                }}
+                className="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+              >
+                <BookOpen size={15} style={{ color: badgeTextColor }} />
+                <span className="truncate">Tananyag alapadatai</span>
+              </button>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-black uppercase tracking-wider" style={{ color: mutedTextColor }}>
+                    Fejezetek ({chapters.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAddChapter}
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer"
+                  >
+                    <Plus size={12} /> Új
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {chapters.map((chap, idx) => {
+                    const isSelected = selectedTarget === 'chapter' && activeChapter?.id === chap.id;
+                    return (
+                      <div
+                        key={chap.id}
+                        style={{
+                          backgroundColor: isSelected ? innerCardBg : 'transparent',
+                          borderColor: isSelected ? cardHighlight : cardBorder,
+                        }}
+                        className="rounded-xl border p-2 flex items-center justify-between gap-1.5"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveChapterId(chap.id);
+                            setSelectedTarget('chapter');
+                            setTabletStructureOpen(false);
+                          }}
+                          className="flex-1 min-w-0 text-left flex items-center gap-2 cursor-pointer"
+                        >
+                          <span
+                            style={{ backgroundColor: isSelected ? cardHighlight : innerCardBg, color: isSelected ? highlightTextColor : textColor }}
+                            className="w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0"
+                          >
+                            {idx + 1}
+                          </span>
+                          <span className="text-xs font-bold truncate" style={{ color: textColor }}>
+                            {chap.title || `${idx + 1}. Fejezet`}
+                          </span>
+                        </button>
+
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveChapter(idx, -1)}
+                            disabled={idx === 0}
+                            style={{ color: mutedTextColor }}
+                            className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            title="Feljebb"
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveChapter(idx, 1)}
+                            disabled={idx === chapters.length - 1}
+                            style={{ color: mutedTextColor }}
+                            className="p-1 rounded hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            title="Lejjebb"
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveChapter(chap.id)}
+                            className="p-1 rounded text-red-400 hover:text-red-300 hover:bg-red-500/10 cursor-pointer"
+                            title="Fejezet törlése"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTarget('key_terms');
+                  setMobileTab('properties');
+                  setTabletStructureOpen(false);
+                }}
+                style={{
+                  backgroundColor: selectedTarget === 'key_terms' ? innerCardBg : 'transparent',
+                  borderColor: selectedTarget === 'key_terms' ? cardHighlight : cardBorder,
+                  color: textColor,
+                }}
+                className="w-full text-left px-3 py-2.5 rounded-xl border text-xs font-extrabold flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <Sparkles size={15} style={{ color: badgeTextColor }} />
+                  <span>Fontos fogalmak</span>
+                </span>
+                <span className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
+                  {keyTerms.length}
+                </span>
+              </button>
+            </div>
+          </aside>
+
+          {/* CENTER PANEL: LIVE STUDENT PREVIEW */}
+          <main
+            className={`${
+              mobileTab === 'preview' ? 'flex' : 'hidden'
+            } md:flex flex-1 min-w-0 min-h-0 bg-slate-200 text-[#1e293b] overflow-y-auto p-3 sm:p-5 lg:p-6 justify-center`}
+          >
+            <div
+              className={`${
+                previewWidth === 'mobile'
+                  ? 'w-[390px] max-w-full rounded-[28px] border-4 border-slate-800 shadow-2xl overflow-hidden self-start'
+                  : 'w-full max-w-5xl rounded-2xl shadow-sm overflow-hidden self-start'
+              } bg-[#f8fafc] text-[#1e293b] transition-all`}
+            >
+              {/* Student Top Banner Header */}
+              <div
+                onClick={previewMode === 'editor' ? () => setSelectedTarget('course') : undefined}
+                className={`bg-primary text-white border-b border-primary-700 ${
+                  previewWidth === 'mobile' ? 'py-5 px-4' : 'py-7 px-6 sm:px-8'
+                } ${
+                  previewMode === 'editor'
+                    ? `cursor-pointer transition-all ${
+                        selectedTarget === 'course' ? 'ring-2 ring-inset ring-accent' : 'hover:brightness-105'
+                      }`
+                    : ''
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-center gap-1.5 text-[11px] text-gray-400 flex-wrap">
+                    <span>Tanulási Központ</span>
+                    <span>›</span>
+                    <span className="text-gray-200 font-medium truncate">{title.trim() || 'Tananyag címe'}</span>
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Fejezet címe..."
-                    value={chap.title}
-                    onChange={(e) => handleChapterChange(chap.id, 'title', e.target.value)}
-                    style={fieldStyle}
-                    className="et-admin-input w-full px-3 py-2 text-xs font-bold"
-                  />
-                  <textarea
-                    rows={2}
-                    placeholder="Fejezet rövid összefoglalása..."
-                    value={chap.summary}
-                    onChange={(e) => handleChapterChange(chap.id, 'summary', e.target.value)}
-                    style={fieldStyle}
-                    className="et-admin-input w-full px-3 py-2 text-xs font-medium"
-                  />
-                  <textarea
-                    rows={5}
-                    placeholder="Fejezet részletes szakmai tartalma..."
-                    value={chap.content}
-                    onChange={(e) => handleChapterChange(chap.id, 'content', e.target.value)}
-                    style={fieldStyle}
-                    className="et-admin-input w-full px-3 py-2 text-xs font-mono"
-                  />
+                  <h1
+                    className={`${
+                      previewWidth === 'mobile' ? 'text-xl' : 'text-2xl sm:text-3xl'
+                    } font-black text-white tracking-tight leading-tight`}
+                  >
+                    {title.trim() || 'Tananyag címe'}
+                  </h1>
+
+                  <p className="text-gray-300 text-xs sm:text-sm leading-relaxed">
+                    {excerpt.trim() || 'Rövid összefoglaló (kivonat)...'}
+                  </p>
+
+                  <div className="flex items-center gap-3 text-[11px] text-gray-300 pt-1 flex-wrap font-semibold">
+                    <span className="flex items-center gap-1">
+                      <Clock size={13} className="text-accent" /> {estimatedTime} perc tanulási idő
+                    </span>
+                    {categoryName && (
+                      <>
+                        <span>•</span>
+                        <span>{categoryName}</span>
+                      </>
+                    )}
+                    {(partnerName || course?.partner_name) && (
+                      <>
+                        <span>•</span>
+                        <span className="text-accent font-bold">Partner: {partnerName || course?.partner_name}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
-              ))}
-            </div>
-          </div>
+              </div>
 
-          {/* FONTOS FOGALMAK SECTION */}
-          <div style={{ borderColor: cardBorder }} className="space-y-4 pt-4 border-t">
-            <div className="flex items-center justify-between">
-              <h4 style={{ color: textColor }} className="text-sm font-black uppercase tracking-wider flex items-center gap-2">
-                <Sparkles size={16} style={{ color: badgeTextColor }} /> Fontos Fogalmak ({keyTerms.length})
-              </h4>
-              <button
-                type="button"
-                onClick={handleAddKeyTerm}
-                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                className="et-admin-btn-secondary et-focus-ring px-3.5 py-1.5 border"
-              >
-                <Plus size={14} /> Fogalom Hozzáadása
-              </button>
+              {/* Student Main Content Container */}
+              <div className={previewWidth === 'mobile' ? 'p-4 space-y-4' : 'p-6 sm:p-8 space-y-6'}>
+                {/* Mobile / Compact Chapter Switcher inside Preview */}
+                {chapters.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-gray-200 p-3 shadow-2xs space-y-2">
+                    <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider flex items-center gap-1.5">
+                      <BookOpen size={13} className="text-accent" /> Tartalomjegyzék ({chapters.length} fejezet)
+                    </div>
+                    <div className={previewWidth === 'mobile' ? 'space-y-1.5' : 'flex flex-wrap gap-1.5'}>
+                      {chapters.map((chap, idx) => {
+                        const isActive = activeChapter?.id === chap.id;
+                        return (
+                          <button
+                            key={chap.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveChapterId(chap.id);
+                              if (previewMode === 'editor') setSelectedTarget('chapter');
+                            }}
+                            className={`${
+                              previewWidth === 'mobile' ? 'w-full justify-start' : ''
+                            } px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 border cursor-pointer ${
+                              isActive
+                                ? 'bg-primary text-white border-primary shadow-xs'
+                                : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                                isActive ? 'bg-accent text-white' : 'bg-gray-200 text-gray-700'
+                              }`}
+                            >
+                              {idx + 1}
+                            </span>
+                            <span className="truncate">{chap.title || `${idx + 1}. Fejezet`}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Chapter Student Card */}
+                {activeChapter ? (
+                  <div
+                    onClick={previewMode === 'editor' ? () => setSelectedTarget('chapter') : undefined}
+                    className={`bg-white rounded-3xl border border-gray-200 ${
+                      previewWidth === 'mobile' ? 'p-4 space-y-5' : 'p-6 sm:p-8 space-y-6'
+                    } shadow-sm ${
+                      previewMode === 'editor'
+                        ? `cursor-pointer transition-all ${
+                            selectedTarget === 'chapter' ? 'ring-2 ring-accent/70' : 'hover:border-gray-300'
+                          }`
+                        : ''
+                    }`}
+                  >
+                    <div className="border-b border-gray-100 pb-4">
+                      {previewMode === 'editor' && (
+                        <span className="inline-block text-[10px] font-bold text-accent bg-primary px-2.5 py-0.5 rounded-full uppercase tracking-wider mb-2">
+                          Szerkesztői előnézet • {activeChapter.estimated_minutes ?? 10} perc
+                        </span>
+                      )}
+                      <h2
+                        className={`${
+                          previewWidth === 'mobile' ? 'text-xl' : 'text-2xl sm:text-3xl'
+                        } font-black text-gray-900`}
+                      >
+                        {activeChapter.title || 'Fejezet címe'}
+                      </h2>
+                      {activeChapter.summary && (
+                        <p className="text-xs sm:text-sm text-gray-600 mt-2">{activeChapter.summary}</p>
+                      )}
+                    </div>
+
+                    {activeChapter.image_url &&
+                      sanitizeExternalUrl(activeChapter.image_url, { allowAutoHttps: true, allowRelative: true }) && (
+                        <div className="rounded-2xl overflow-hidden border border-gray-200 bg-gray-50">
+                          <img
+                            src={sanitizeExternalUrl(activeChapter.image_url, { allowAutoHttps: true, allowRelative: true }) || ''}
+                            alt={activeChapter.title}
+                            className="w-full h-auto max-h-80 object-cover"
+                          />
+                        </div>
+                      )}
+
+                    <ArticleContentRenderer
+                      content={activeChapter.content || ''}
+                      emptyText="A fejezet tartalma hamarosan elérhető..."
+                    />
+                  </div>
+                ) : (
+                  <div className="bg-white rounded-3xl border border-gray-200 p-8 text-center text-xs text-gray-500">
+                    Adj hozzá legalább egy fejezetet a bal oldali panelen.
+                  </div>
+                )}
+
+                {/* Key Terms Student Card */}
+                {keyTerms.length > 0 && (
+                  <div
+                    onClick={previewMode === 'editor' ? () => setSelectedTarget('key_terms') : undefined}
+                    className={`bg-amber-50/60 border-2 border-amber-200 rounded-3xl ${
+                      previewWidth === 'mobile' ? 'p-4 space-y-3' : 'p-6 space-y-4'
+                    } ${
+                      previewMode === 'editor'
+                        ? `cursor-pointer transition-all ${
+                            selectedTarget === 'key_terms' ? 'ring-2 ring-amber-500' : ''
+                          }`
+                        : ''
+                    }`}
+                  >
+                    <h4 className="text-xs sm:text-sm font-black text-amber-950 uppercase tracking-wider flex items-center gap-2">
+                      <Bookmark size={16} className="text-amber-600" /> Fontos Fogalmak ({keyTerms.length})
+                    </h4>
+                    <div className={previewWidth === 'mobile' ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 md:grid-cols-2 gap-4'}>
+                      {keyTerms.map((term) => (
+                        <div key={term.id} className="bg-white rounded-2xl p-4 border border-amber-200 space-y-1.5 shadow-2xs">
+                          <h5 className="text-sm font-bold text-gray-900">{term.term}</h5>
+                          <p className="text-xs text-gray-600 font-medium leading-relaxed">{term.definition}</p>
+                          {term.example && (
+                            <p className="text-[11px] text-amber-900 bg-amber-50 p-2 rounded-lg font-medium">
+                              💡 {term.example}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </main>
+
+          {/* RIGHT PANEL: CONTEXTUAL PROPERTIES */}
+          <aside
+            style={{ backgroundColor: cardBg, borderColor: cardBorder }}
+            className={`${
+              mobileTab === 'properties' ? 'flex w-full' : 'hidden'
+            } md:flex md:w-80 xl:w-96 shrink-0 border-l flex-col min-h-0`}
+          >
+            <div className="p-3 border-b flex items-center justify-between" style={{ borderColor: cardBorder }}>
+              <span className="text-[11px] font-black uppercase tracking-wider" style={{ color: badgeTextColor }}>
+                {selectedTarget === 'course'
+                  ? 'Tananyag beállításai'
+                  : selectedTarget === 'chapter'
+                  ? 'Fejezet szerkesztése'
+                  : 'Fontos fogalmak'}
+              </span>
             </div>
 
-            <div className="space-y-3">
-              {keyTerms.map((kt) => (
-                <div key={kt.id} style={{ backgroundColor: inputBg, borderColor: cardBorder }} className="border rounded-2xl p-4 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              {selectedTarget === 'course' && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Tananyag Címe *
+                    </label>
                     <input
                       type="text"
-                      placeholder="Fogalom címe (pl. UW Profil)..."
-                      value={kt.term}
-                      onChange={(e) => handleKeyTermChange(kt.id, 'term', e.target.value)}
+                      required
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
                       style={fieldStyle}
-                      className="w-full border rounded-xl px-3 py-1.5 text-xs font-bold"
+                      className="et-admin-input w-full px-3 py-2 text-xs font-bold"
                     />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Rövid Összefoglaló (Excerpt) *
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={excerpt}
+                      onChange={(e) => setExcerpt(e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full p-2.5 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Bevezető Szöveg
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={content}
+                      onChange={(e) => setContent(e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full p-2.5 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Kategória
+                      </label>
+                      <input
+                        type="text"
+                        value={categoryName}
+                        onChange={(e) => setCategoryName(e.target.value)}
+                        style={fieldStyle}
+                        className="et-admin-input w-full px-3 py-2 text-xs font-medium"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Alkategória
+                      </label>
+                      <input
+                        type="text"
+                        value={subcategoryName}
+                        onChange={(e) => setSubcategoryName(e.target.value)}
+                        style={fieldStyle}
+                        className="et-admin-input w-full px-3 py-2 text-xs font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Témakör
+                    </label>
+                    <input
+                      type="text"
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Nehézségi Szint
+                      </label>
+                      <select
+                        value={difficulty}
+                        onChange={(e) => setDifficulty(e.target.value as CourseDifficulty)}
+                        style={fieldStyle}
+                        className="et-admin-input w-full px-3 py-2 text-xs font-bold cursor-pointer"
+                      >
+                        <option value="beginner" style={{ backgroundColor: cardBg, color: textColor }}>Kezdő</option>
+                        <option value="intermediate" style={{ backgroundColor: cardBg, color: textColor }}>Középhaladó</option>
+                        <option value="advanced" style={{ backgroundColor: cardBg, color: textColor }}>Haladó</option>
+                        <option value="professional" style={{ backgroundColor: cardBg, color: textColor }}>Szakmai / Mester</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Célközönség
+                      </label>
+                      <select
+                        value={audience}
+                        onChange={(e) => setAudience(e.target.value as TargetAudience)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
+                      >
+                        <option value="everyone" style={{ backgroundColor: cardBg, color: textColor }}>Mindenkinek</option>
+                        <option value="students" style={{ backgroundColor: cardBg, color: textColor }}>Tanulóknak</option>
+                        <option value="beginners" style={{ backgroundColor: cardBg, color: textColor }}>Kezdőknek</option>
+                        <option value="specialists" style={{ backgroundColor: cardBg, color: textColor }}>Szakembereknek</option>
+                        <option value="instructors" style={{ backgroundColor: cardBg, color: textColor }}>Oktatóknak</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Becsült Idő (perc)
+                      </label>
+                      <input
+                        type="number"
+                        min={5}
+                        max={300}
+                        value={estimatedTime}
+                        onChange={(e) => setEstimatedTime(Number(e.target.value))}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Státusz
+                      </label>
+                      <select
+                        value={isPartnerContext && status !== 'draft' ? 'pending' : status}
+                        onChange={(e) => setStatus(e.target.value as LearningStatus)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-3 py-2 text-xs font-bold cursor-pointer"
+                      >
+                        {isPartnerContext ? (
+                          <>
+                            <option value="draft" style={{ backgroundColor: cardBg, color: textColor }}>Piszkozat</option>
+                            <option value="pending" style={{ backgroundColor: cardBg, color: textColor }}>Jóváhagyásra küldés</option>
+                          </>
+                        ) : (
+                          <>
+                            <option value="draft" style={{ backgroundColor: cardBg, color: textColor }}>Piszkozat</option>
+                            <option value="pending" style={{ backgroundColor: cardBg, color: textColor }}>Jóváhagyásra vár</option>
+                            <option value="published" style={{ backgroundColor: cardBg, color: textColor }}>Közzétéve</option>
+                            <option value="archived" style={{ backgroundColor: cardBg, color: textColor }}>Archivált</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Kiemelt Kép URL
+                    </label>
+                    <input
+                      type="url"
+                      value={featuredImage}
+                      onChange={(e) => setFeaturedImage(e.target.value)}
+                      style={fieldStyle}
+                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Címkék (vesszővel elválasztva)
+                    </label>
+                    <input
+                      type="text"
+                      value={tagsStr}
+                      onChange={(e) => setTagsStr(e.target.value)}
+                      style={fieldStyle}
+                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                </>
+              )}
+
+              {selectedTarget === 'chapter' && activeChapter && (
+                <>
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Fejezet címe
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Fejezet címe..."
+                      value={activeChapter.title}
+                      onChange={(e) => handleChapterChange(activeChapter.id, 'title', e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Rövid összefoglaló
+                    </label>
+                    <textarea
+                      rows={2}
+                      placeholder="Fejezet rövid összefoglalása..."
+                      value={activeChapter.summary || ''}
+                      onChange={(e) => handleChapterChange(activeChapter.id, 'summary', e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Becsült idő (perc)
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={180}
+                        value={activeChapter.estimated_minutes ?? 10}
+                        onChange={(e) => handleChapterChange(activeChapter.id, 'estimated_minutes', Number(e.target.value))}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                        Fejezet kép URL
+                      </label>
+                      <input
+                        type="url"
+                        placeholder="https://..."
+                        value={activeChapter.image_url || ''}
+                        onChange={(e) => handleChapterChange(activeChapter.id, 'image_url', e.target.value)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Fejezet szakmai tartalma
+                    </label>
+                    <textarea
+                      rows={14}
+                      placeholder="Fejezet részletes szakmai tartalma..."
+                      value={activeChapter.content}
+                      onChange={(e) => handleChapterChange(activeChapter.id, 'content', e.target.value)}
+                      style={fieldStyle}
+                      className="et-admin-input w-full px-3 py-2 text-xs font-mono leading-relaxed"
+                    />
+                  </div>
+                </>
+              )}
+
+              {selectedTarget === 'key_terms' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold" style={{ color: textColor }}>
+                      Fogalmak ({keyTerms.length})
+                    </span>
                     <button
                       type="button"
-                      onClick={() => handleRemoveKeyTerm(kt.id)}
-                      className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                      onClick={handleAddKeyTerm}
+                      style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                      className="et-admin-btn-secondary et-focus-ring px-3 py-1.5 border text-xs"
                     >
-                      <Trash2 size={15} />
+                      <Plus size={13} /> Fogalom
                     </button>
                   </div>
 
-                  <input
-                    type="text"
-                    placeholder="Definíció / Magyarázat..."
-                    value={kt.definition}
-                    onChange={(e) => handleKeyTermChange(kt.id, 'definition', e.target.value)}
-                    style={fieldStyle}
-                    className="w-full border rounded-xl px-3 py-1.5 text-xs font-medium"
-                  />
+                  {keyTerms.map((kt) => (
+                    <div key={kt.id} style={{ backgroundColor: innerCardBg, borderColor: cardBorder }} className="border rounded-2xl p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          placeholder="Fogalom címe..."
+                          value={kt.term}
+                          onChange={(e) => handleKeyTermChange(kt.id, 'term', e.target.value)}
+                          style={fieldStyle}
+                          className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-bold"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveKeyTerm(kt.id)}
+                          className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Definíció..."
+                        value={kt.definition}
+                        onChange={(e) => handleKeyTermChange(kt.id, 'definition', e.target.value)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Magyarázat (opcionális)..."
+                        value={kt.explanation || ''}
+                        onChange={(e) => handleKeyTermChange(kt.id, 'explanation', e.target.value)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Példa (opcionális)..."
+                        value={kt.example || ''}
+                        onChange={(e) => handleKeyTermChange(kt.id, 'example', e.target.value)}
+                        style={fieldStyle}
+                        className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                      />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
-          </div>
-
-          <div style={{ backgroundColor: headerBg, borderColor: cardBorder }} className="flex flex-wrap items-center justify-between gap-3 pt-3 pb-3 px-4 border-t sticky bottom-0 z-10 rounded-b-3xl backdrop-blur-md">
-            <div className="flex flex-wrap items-center gap-3 ml-auto">
-              {saveStatus === 'saving' && (
-                <span className="flex items-center gap-2 px-3.5 py-1.5 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-bold rounded-xl animate-pulse">
-                  <span className="w-3.5 h-3.5 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
-                  Mentés folyamatban...
-                </span>
-              )}
-
-              {saveStatus === 'success' && (
-                <span className="flex items-center gap-2 px-3.5 py-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-xs font-bold rounded-xl animate-fadeIn">
-                  <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
-                  A módosítások sikeresen mentve.
-                </span>
-              )}
-
-              {saveStatus === 'error' && (
-                <span className="flex items-center gap-2 px-3.5 py-1.5 bg-red-500/15 border border-red-500/30 text-red-400 text-xs font-bold rounded-xl animate-fadeIn">
-                  <AlertCircle size={16} className="text-red-400 shrink-0" />
-                  A mentés nem sikerült. Próbáld újra.
-                </span>
-              )}
-
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={saving}
-                style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
-                className="et-admin-btn-secondary et-focus-ring px-5 py-2 border"
-              >
-                Mégse
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                style={{ backgroundColor: cardHighlight, color: highlightTextColor }}
-                className="et-admin-btn-primary et-focus-ring px-6 py-2 shadow-md"
-              >
-                {saving ? 'Mentés...' : 'Tananyag Mentése'}
-              </button>
-            </div>
-          </div>
-        </form>
+          </aside>
+        </div>
+      </form>
       </div>
+      <ConfirmDialog
+        open={confirmCloseOpen}
+        title="Nem mentett módosítások"
+        message="A tananyagban még nem mentett módosítások vannak. Ha most kilépsz, ezek a változtatások elvesznek."
+        confirmLabel="Kilépés mentés nélkül"
+        cancelLabel="Szerkesztés folytatása"
+        destructive
+        onCancel={() => {
+          pendingNavigationHashRef.current = null;
+          setConfirmCloseOpen(false);
+        }}
+        onConfirm={() => {
+          const targetHash = pendingNavigationHashRef.current;
+          pendingNavigationHashRef.current = null;
+          setConfirmCloseOpen(false);
+          ignoreHashGuardRef.current = true;
+          onClose();
+          if (targetHash !== null && typeof window !== 'undefined') {
+            window.location.hash = targetHash;
+          }
+        }}
+      />
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(studioMarkup, document.body);
+  }
+  return studioMarkup;
 }
