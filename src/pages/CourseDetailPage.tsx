@@ -11,10 +11,12 @@ import {
   BookmarkCheck,
   Check,
   AlertCircle,
+  Video,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { ArticleContentRenderer } from '../components/ArticleContentRenderer';
+import { parseAndSanitizeVideoInput } from '../components/EditArticleModal';
 import type { LearningCourse, CourseProgress, KeyTermItem, Flashcard } from '../lib/supabase';
 import {
   getCourseBySlug,
@@ -283,6 +285,29 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
 
           {/* MAIN COLUMN: CHAPTER READING CONTENT */}
           <div className="lg:col-span-3 space-y-8">
+            {(() => {
+              const parsedCourseVideo = parseAndSanitizeVideoInput(course.video_url);
+              if (!parsedCourseVideo.isValid || !parsedCourseVideo.embedUrl) return null;
+              return (
+                <div className="bg-white rounded-3xl border border-gray-200 p-5 sm:p-6 shadow-sm space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-black text-gray-800 uppercase tracking-wider">
+                    <Video size={15} className="text-accent" />
+                    <span>Tananyag bemutató videó</span>
+                  </div>
+                  <div className="aspect-video w-full rounded-2xl overflow-hidden border border-gray-200 bg-black">
+                    <iframe
+                      src={parsedCourseVideo.embedUrl}
+                      title={`${course.title} – bemutató videó`}
+                      loading="lazy"
+                      className="w-full h-full border-0"
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                </div>
+              );
+            })()}
+
             {activeChapter ? (
               <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-10 shadow-sm space-y-8">
                 

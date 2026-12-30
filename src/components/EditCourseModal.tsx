@@ -25,6 +25,7 @@ import {
   Upload,
   Loader2,
   Image as ImageIcon,
+  Video,
 } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
 import { saveCourse } from '../services/learningService';
@@ -33,7 +34,7 @@ import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
-import { parseBlocksFromContent, type ContentBlock } from './EditArticleModal';
+import { parseBlocksFromContent, parseAndSanitizeVideoInput, type ContentBlock } from './EditArticleModal';
 import ConfirmDialog from './ConfirmDialog';
 
 interface EditCourseModalProps {
@@ -80,6 +81,17 @@ function serializeCourseBlocks(blocks: ContentBlock[]): string {
         }
         return lines.join('\n\n');
       }
+      if (block.type === 'video') {
+        const parsed = parseAndSanitizeVideoInput(block.videoUrl || block.videoEmbedCode);
+        const lines: string[] = [];
+        if (parsed.isValid && parsed.embedUrl) {
+          lines.push(block.videoTitle?.trim() || parsed.embedUrl);
+        }
+        if (block.videoDescription?.trim()) {
+          lines.push(`*${block.videoDescription.trim()}*`);
+        }
+        return lines.join('\n\n');
+      }
       return block.content?.trim() || '';
     })
     .filter(Boolean);
@@ -101,6 +113,7 @@ interface CourseStudioSnapshot {
   audience: TargetAudience;
   estimatedTime: number;
   featuredImage: string;
+  videoUrl: string;
   tags: string[];
   status: LearningStatus;
   chapters: Array<{
@@ -132,6 +145,7 @@ function buildCourseStudioSnapshot(input: {
   audience: TargetAudience;
   estimatedTime: number;
   featuredImage: string;
+  videoUrl: string;
   tagsStr: string;
   status: LearningStatus;
   chapters: LearningChapter[];
@@ -149,6 +163,7 @@ function buildCourseStudioSnapshot(input: {
     audience: input.audience,
     estimatedTime: input.estimatedTime,
     featuredImage: input.featuredImage,
+    videoUrl: input.videoUrl,
     tags: input.tagsStr.split(',').map((t) => t.trim()).filter(Boolean),
     status: input.status,
     chapters: input.chapters.map((c) => ({
@@ -209,6 +224,7 @@ export default function EditCourseModal({
   const [audience, setAudience] = useState<TargetAudience>('everyone');
   const [estimatedTime, setEstimatedTime] = useState(30);
   const [featuredImage, setFeaturedImage] = useState('');
+  const [videoUrl, setVideoUrl] = useState('');
   const [tagsStr, setTagsStr] = useState('');
   const [status, setStatus] = useState<LearningStatus>('published');
   const [chapters, setChapters] = useState<LearningChapter[]>([]);
@@ -283,6 +299,7 @@ export default function EditCourseModal({
       const initAudience = course.audience || 'everyone';
       const initEstimatedTime = course.estimated_time_minutes || 30;
       const initFeaturedImage = course.featured_image || '';
+      const initVideoUrl = course.video_url || '';
       const initTagsStr = course.tags?.join(', ') || '';
       const initStatus = course.status || 'published';
       const initChapters = course.chapters || [];
@@ -299,6 +316,7 @@ export default function EditCourseModal({
       setAudience(initAudience);
       setEstimatedTime(initEstimatedTime);
       setFeaturedImage(initFeaturedImage);
+      setVideoUrl(initVideoUrl);
       setTagsStr(initTagsStr);
       setStatus(initStatus);
       setChapters(initChapters);
@@ -318,6 +336,7 @@ export default function EditCourseModal({
           audience: initAudience,
           estimatedTime: initEstimatedTime,
           featuredImage: initFeaturedImage,
+          videoUrl: initVideoUrl,
           tagsStr: initTagsStr,
           status: initStatus,
           chapters: initChapters,
@@ -356,6 +375,7 @@ export default function EditCourseModal({
       setAudience('everyone');
       setEstimatedTime(30);
       setFeaturedImage(initFeaturedImage);
+      setVideoUrl('');
       setTagsStr(initTagsStr);
       setStatus(initStatus);
       setChapters(initChapters);
@@ -375,6 +395,7 @@ export default function EditCourseModal({
           audience: 'everyone',
           estimatedTime: 30,
           featuredImage: initFeaturedImage,
+          videoUrl: '',
           tagsStr: initTagsStr,
           status: initStatus,
           chapters: initChapters,
@@ -421,6 +442,7 @@ export default function EditCourseModal({
           audience,
           estimatedTime,
           featuredImage,
+          videoUrl,
           tagsStr,
           status,
           chapters,
@@ -439,6 +461,7 @@ export default function EditCourseModal({
       audience,
       estimatedTime,
       featuredImage,
+      videoUrl,
       tagsStr,
       status,
       chapters,
@@ -544,6 +567,7 @@ export default function EditCourseModal({
         setAudience(snap.audience);
         setEstimatedTime(snap.estimatedTime);
         setFeaturedImage(snap.featuredImage);
+        setVideoUrl(snap.videoUrl || '');
         setTagsStr(snap.tags.join(', '));
         setStatus(snap.status);
         const restoredChapters: LearningChapter[] = snap.chapters.map((c) => ({
@@ -834,7 +858,7 @@ export default function EditCourseModal({
     );
   };
 
-  const handleAddCourseBlock = (blockType: 'text' | 'image') => {
+  const handleAddCourseBlock = (blockType: 'text' | 'image' | 'video') => {
     if (!activeChapter) return;
     const chapterId = activeChapter.id;
     updateActiveChapterBlocks(
@@ -860,6 +884,18 @@ export default function EditCourseModal({
             imageWidth: 'medium',
             imageAlign: 'left',
             content: '',
+          });
+        } else if (blockType === 'video') {
+          base.push({
+            id: `blk-vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            type: 'video',
+            videoUrl: '',
+            videoEmbedCode: '',
+            videoProvider: 'youtube',
+            videoTitle: '',
+            videoDescription: '',
+            videoWidth: 'normal',
+            videoAlign: 'center',
           });
         } else {
           base.push({
@@ -1005,6 +1041,7 @@ export default function EditCourseModal({
         audience,
         estimated_time_minutes: estimatedTime,
         featured_image: featuredImage.trim(),
+        video_url: videoUrl.trim() || undefined,
         tags,
         chapters,
         key_terms: keyTerms,
@@ -1487,6 +1524,41 @@ export default function EditCourseModal({
 
               {/* Student Main Content Container */}
               <div className={previewWidth === 'mobile' ? 'p-4 space-y-4' : 'p-6 sm:p-8 space-y-6'}>
+                {/* Course Cover Video Preview (LearningCourse.video_url) */}
+                {(() => {
+                  const parsedCourseVideo = parseAndSanitizeVideoInput(videoUrl);
+                  if (!parsedCourseVideo.isValid || !parsedCourseVideo.embedUrl) return null;
+                  return (
+                    <div
+                      onClick={previewMode === 'editor' ? () => setSelectedTarget('course') : undefined}
+                      className={`bg-white rounded-3xl border border-gray-200 ${
+                        previewWidth === 'mobile' ? 'p-3.5 space-y-2.5' : 'p-5 space-y-3'
+                      } shadow-sm ${
+                        previewMode === 'editor'
+                          ? `cursor-pointer transition-all ${
+                              selectedTarget === 'course' ? 'ring-2 ring-accent/70' : 'hover:border-gray-300'
+                            }`
+                          : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-black text-gray-800 uppercase tracking-wider">
+                        <Video size={14} className="text-accent" />
+                        <span>Tananyag bemutató videó</span>
+                      </div>
+                      <div className="aspect-video w-full rounded-2xl overflow-hidden border border-gray-200 bg-black">
+                        <iframe
+                          src={parsedCourseVideo.embedUrl}
+                          title={title.trim() || 'Tananyag bemutató videó'}
+                          loading="lazy"
+                          className="w-full h-full border-0"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                          allowFullScreen
+                        />
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Mobile / Compact Chapter Switcher inside Preview */}
                 {chapters.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 p-3 shadow-2xs space-y-2">
@@ -1870,6 +1942,66 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
+                        Tananyag borítóvideó URL (YouTube / Vimeo)
+                      </label>
+                      {videoUrl.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            immediateHistoryRef.current = true;
+                            setVideoUrl('');
+                          }}
+                          className="text-[11px] font-bold text-red-400 hover:underline cursor-pointer"
+                        >
+                          Eltávolítás
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="url"
+                      placeholder="https://www.youtube.com/watch?v=... vagy https://vimeo.com/..."
+                      value={videoUrl}
+                      onChange={(e) => setVideoUrl(e.target.value)}
+                      style={fieldStyle}
+                      className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
+                    />
+                    {(() => {
+                      if (!videoUrl.trim()) return null;
+                      const parsed = parseAndSanitizeVideoInput(videoUrl);
+                      if (!parsed.isValid || !parsed.embedUrl) {
+                        return (
+                          <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                            <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                            <span>{parsed.errorMessage || 'Érvénytelen videó URL.'}</span>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="mt-2 space-y-1.5">
+                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-500">
+                            <CheckCircle2 size={12} />
+                            <span>
+                              Szanitált {parsed.provider === 'youtube' ? 'YouTube' : 'Vimeo'} borítóvideó
+                            </span>
+                          </div>
+                          <div className="aspect-video w-full rounded-xl overflow-hidden border bg-black" style={{ borderColor: cardBorder }}>
+                            <iframe
+                              src={parsed.embedUrl}
+                              title={title || 'Tananyag borítóvideó előnézet'}
+                              loading="lazy"
+                              className="w-full h-full border-0"
+                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                              allowFullScreen
+                            />
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
                       Címkék (vesszővel elválasztva)
                     </label>
@@ -2016,34 +2148,44 @@ export default function EditCourseModal({
                       </div>
 
                       <div
-                        className="rounded-xl border p-3 flex items-center justify-between gap-2"
+                        className="rounded-xl border p-3 space-y-2.5"
                         style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-bold" style={{ color: textColor }}>
-                            Kép–szöveg blokkok
+                            Kép–szöveg és videó blokkok
                           </div>
                           <div className="text-[11px]" style={{ color: mutedTextColor }}>
-                            Adj hozzá képet mellette futó szöveggel vagy teljes szélességben.
+                            Adj hozzá képet szöveggel vagy YouTube/Vimeo videót a fejezethez.
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleAddCourseBlock('image')}
-                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
-                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
-                        >
-                          <Plus size={12} /> Kép–szöveg blokk
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('image')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Plus size={12} /> Kép–szöveg blokk
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('video')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Video size={12} /> Videó blokk
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
                     <div className="space-y-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs font-bold" style={{ color: textColor }}>
                           Fejezet blokkjai ({activeChapterBlocks.length})
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <button
                             type="button"
                             onClick={() => handleAddCourseBlock('text')}
@@ -2059,6 +2201,14 @@ export default function EditCourseModal({
                             style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
                           >
                             <Plus size={11} /> Kép–szöveg
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('video')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Video size={11} /> Videó
                           </button>
                         </div>
                       </div>
@@ -2085,6 +2235,8 @@ export default function EditCourseModal({
                                 {bIdx + 1}.{' '}
                                 {block.type === 'image'
                                   ? 'Kép–szöveg blokk'
+                                  : block.type === 'video'
+                                  ? 'Videó blokk'
                                   : block.type === 'text'
                                   ? 'Szöveg blokk'
                                   : `${block.type} blokk`}
@@ -2314,6 +2466,145 @@ export default function EditCourseModal({
                                 </div>
                               </div>
                             )}
+
+                            {block.type === 'video' && (() => {
+                              const videoInput = block.videoUrl || block.videoEmbedCode || '';
+                              const parsedVideo = parseAndSanitizeVideoInput(videoInput);
+                              return (
+                                <div className="space-y-2.5">
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Videó URL (YouTube, Shorts vagy Vimeo)
+                                    </label>
+                                    <input
+                                      type="url"
+                                      placeholder="https://www.youtube.com/watch?v=... vagy https://vimeo.com/..."
+                                      value={videoInput}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        const res = parseAndSanitizeVideoInput(val);
+                                        handleUpdateCourseBlock(block.id, {
+                                          videoUrl: val,
+                                          videoEmbedCode: val,
+                                          videoProvider: res.provider || block.videoProvider || 'youtube',
+                                        });
+                                      }}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                    {videoInput.trim() && (
+                                      parsedVideo.isValid && parsedVideo.embedUrl ? (
+                                        <div className="mt-1.5 space-y-1.5">
+                                          <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-500">
+                                            <CheckCircle2 size={12} />
+                                            <span>
+                                              Szanitált {parsedVideo.provider === 'youtube' ? 'YouTube' : 'Vimeo'} videó
+                                            </span>
+                                          </div>
+                                          <div className="aspect-video w-full rounded-xl overflow-hidden border bg-black" style={{ borderColor: cardBorder }}>
+                                            <iframe
+                                              src={parsedVideo.embedUrl}
+                                              title={block.videoTitle || 'Videó előnézet'}
+                                              loading="lazy"
+                                              className="w-full h-full border-0"
+                                              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                              allowFullScreen
+                                            />
+                                          </div>
+                                        </div>
+                                      ) : (
+                                        <div className="mt-1.5 flex items-start gap-1.5 text-[11px] font-medium text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5">
+                                          <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                                          <span>{parsedVideo.errorMessage || 'Érvénytelen videó URL.'}</span>
+                                        </div>
+                                      )
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Videó címe (opcionális)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder="pl. Szerelési bemutató..."
+                                      value={block.videoTitle || ''}
+                                      onChange={(e) => handleUpdateCourseBlock(block.id, { videoTitle: e.target.value })}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Rövid leírás (opcionális)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder="Rövid megjegyzés a videó alá..."
+                                      value={block.videoDescription || ''}
+                                      onChange={(e) => handleUpdateCourseBlock(block.id, { videoDescription: e.target.value })}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                  </div>
+
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                        Szélesség
+                                      </label>
+                                      <select
+                                        value={block.videoWidth || 'normal'}
+                                        onChange={(e) =>
+                                          handleUpdateCourseBlock(
+                                            block.id,
+                                            { videoWidth: e.target.value as ContentBlock['videoWidth'] },
+                                            true
+                                          )
+                                        }
+                                        style={fieldStyle}
+                                        className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                      >
+                                        <option value="normal" style={{ backgroundColor: cardBg, color: textColor }}>
+                                          Normál (max-w-4xl)
+                                        </option>
+                                        <option value="full" style={{ backgroundColor: cardBg, color: textColor }}>
+                                          Teljes szélesség
+                                        </option>
+                                      </select>
+                                    </div>
+                                    <div>
+                                      <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                        Igazítás
+                                      </label>
+                                      <select
+                                        value={block.videoAlign || 'center'}
+                                        onChange={(e) =>
+                                          handleUpdateCourseBlock(
+                                            block.id,
+                                            { videoAlign: e.target.value as ContentBlock['videoAlign'] },
+                                            true
+                                          )
+                                        }
+                                        style={fieldStyle}
+                                        className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                      >
+                                        <option value="center" style={{ backgroundColor: cardBg, color: textColor }}>
+                                          Középre
+                                        </option>
+                                        <option value="left" style={{ backgroundColor: cardBg, color: textColor }}>
+                                          Balra
+                                        </option>
+                                        <option value="right" style={{ backgroundColor: cardBg, color: textColor }}>
+                                          Jobbra
+                                        </option>
+                                      </select>
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         );
                       })}
