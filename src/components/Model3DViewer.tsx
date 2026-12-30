@@ -1,0 +1,561 @@
+import { useEffect, useRef, useState, useCallback } from 'react';
+import {
+  Box,
+  RotateCcw,
+  Maximize2,
+  Minimize2,
+  Play,
+  Pause,
+  Lock,
+  Unlock,
+  AlertTriangle,
+  RefreshCw,
+} from 'lucide-react';
+import type * as THREE from 'three';
+import { sanitizeExternalUrl } from '../lib/urlUtils';
+
+const ALLOWED_MODEL_HOST = 'models.epitotudas.hu';
+const DRACO_DECODER_PATH = '/draco/gltf/';
+
+export interface Model3DViewerProps {
+  modelUrl?: string;
+  modelFormat?: 'glb';
+  title?: string;
+  description?: string;
+  posterUrl?: string;
+  cameraControls?: boolean;
+  autoRotate?: boolean;
+}
+
+export function sanitizeModel3dUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return null;
+    if (parsed.hostname.toLowerCase() !== ALLOWED_MODEL_HOST) return null;
+    if (parsed.username || parsed.password) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function disposeMaterial(material: THREE.Material) {
+  const texKeys = [
+    'map',
+    'normalMap',
+    'roughnessMap',
+    'metalnessMap',
+    'emissiveMap',
+    'aoMap',
+    'alphaMap',
+    'bumpMap',
+    'envMap',
+    'lightMap',
+  ] as const;
+  const record = material as unknown as Record<string, unknown>;
+  for (const key of texKeys) {
+    const tex = record[key];
+    if (tex && typeof (tex as THREE.Texture).dispose === 'function') {
+      (tex as THREE.Texture).dispose();
+    }
+  }
+  material.dispose();
+}
+
+function disposeObject3D(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && typeof mesh.geometry.dispose === 'function') {
+      mesh.geometry.dispose();
+    }
+    if (mesh.material) {
+      if (Array.isArray(mesh.material)) {
+        mesh.material.forEach(disposeMaterial);
+      } else {
+        disposeMaterial(mesh.material);
+      }
+    }
+  });
+}
+
+export default function Model3DViewer({
+  modelUrl,
+  modelFormat = 'glb',
+  title,
+  description,
+  posterUrl,
+  cameraControls = true,
+  autoRotate = false,
+}: Model3DViewerProps) {
+  const safeModelUrl = sanitizeModel3dUrl(modelUrl);
+  const safePosterUrl = sanitizeExternalUrl(posterUrl, {
+    allowAutoHttps: true,
+    allowRelative: true,
+  });
+
+  const [hasRequestedLoad, setHasRequestedLoad] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isAutoRotate, setIsAutoRotate] = useState(Boolean(autoRotate));
+  const [isRotateEnabled, setIsRotateEnabled] = useState(cameraControls !== false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const mountRef = useRef<HTMLDivElement | null>(null);
+  const resetViewRef = useRef<(() => void) | null>(null);
+  const controlsRef = useRef<{
+    autoRotate: boolean;
+    enableRotate: boolean;
+    update: () => void;
+  } | null>(null);
+  const requestRenderRef = useRef<(() => void) | null>(null);
+  const autoRotateRef = useRef(isAutoRotate);
+  const rotateEnabledRef = useRef(isRotateEnabled);
+
+  useEffect(() => {
+    autoRotateRef.current = isAutoRotate;
+    rotateEnabledRef.current = isRotateEnabled;
+    if (controlsRef.current) {
+      controlsRef.current.autoRotate = isAutoRotate;
+      controlsRef.current.enableRotate = cameraControls !== false && isRotateEnabled;
+      requestRenderRef.current?.();
+    }
+  }, [isAutoRotate, isRotateEnabled, cameraControls]);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(document.fullscreenElement === wrapperRef.current);
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, []);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement === el) {
+        await document.exitFullscreen();
+      } else if (typeof el.requestFullscreen === 'function') {
+        await el.requestFullscreen();
+      } else {
+        setIsFullscreen((prev) => !prev);
+      }
+    } catch {
+      setIsFullscreen((prev) => !prev);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!hasRequestedLoad || !safeModelUrl || !mountRef.current) return;
+
+    const container = mountRef.current;
+    let disposed = false;
+    let rafId: number | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let scene: THREE.Scene | null = null;
+    let loadedRoot: THREE.Object3D | null = null;
+    let controls: {
+      dispose: () => void;
+      update: () => void;
+      autoRotate: boolean;
+      enableRotate: boolean;
+      enableZoom: boolean;
+      enablePan: boolean;
+      enableDamping: boolean;
+      dampingFactor: number;
+      target: THREE.Vector3;
+      addEventListener: (type: string, listener: () => void) => void;
+    } | null = null;
+    let dracoLoader: { dispose: () => void } | null = null;
+    let canvasEl: HTMLCanvasElement | null = null;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (!disposed) {
+        setLoadError('A WebGL grafikus kontextus megszakadt. Próbáld újra betölteni a modellt.');
+      }
+    };
+    const onContextRestored = () => {
+      if (!disposed) {
+        setLoadError(null);
+        requestRenderRef.current?.();
+      }
+    };
+
+    const initAndLoad = async () => {
+      setIsLoading(true);
+      setLoadError(null);
+
+      try {
+        const [THREEModule, { GLTFLoader }, { DRACOLoader }, { OrbitControls }] =
+          await Promise.all([
+            import('three'),
+            import('three/examples/jsm/loaders/GLTFLoader.js'),
+            import('three/examples/jsm/loaders/DRACOLoader.js'),
+            import('three/examples/jsm/controls/OrbitControls.js'),
+          ]);
+
+        if (disposed || !mountRef.current) return;
+
+        const width = Math.max(container.clientWidth, 280);
+        const height = Math.max(container.clientHeight, 320);
+
+        scene = new THREEModule.Scene();
+        scene.background = new THREEModule.Color(0x051424);
+
+        const camera = new THREEModule.PerspectiveCamera(45, width / height, 0.05, 2000);
+        camera.position.set(3, 2, 4);
+
+        renderer = new THREEModule.WebGLRenderer({
+          antialias: true,
+          alpha: false,
+          powerPreference: 'high-performance',
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(width, height);
+        renderer.outputColorSpace = THREEModule.SRGBColorSpace;
+        canvasEl = renderer.domElement;
+        canvasEl.style.display = 'block';
+        canvasEl.style.width = '100%';
+        canvasEl.style.height = '100%';
+        canvasEl.addEventListener('webglcontextlost', onContextLost);
+        canvasEl.addEventListener('webglcontextrestored', onContextRestored);
+
+        container.innerHTML = '';
+        container.appendChild(canvasEl);
+
+        const ambient = new THREEModule.AmbientLight(0xffffff, 0.9);
+        scene.add(ambient);
+
+        const hemi = new THREEModule.HemisphereLight(0xe2e8f0, 0x0b2a4a, 0.7);
+        scene.add(hemi);
+
+        const dirMain = new THREEModule.DirectionalLight(0xffffff, 1.3);
+        dirMain.position.set(5, 10, 7);
+        scene.add(dirMain);
+
+        const dirFill = new THREEModule.DirectionalLight(0x99f6e4, 0.45);
+        dirFill.position.set(-6, -3, -5);
+        scene.add(dirFill);
+
+        const orbit = new OrbitControls(camera, renderer.domElement);
+        orbit.enableDamping = true;
+        orbit.dampingFactor = 0.08;
+        orbit.enableZoom = cameraControls !== false;
+        orbit.enablePan = cameraControls !== false;
+        orbit.enableRotate = cameraControls !== false && rotateEnabledRef.current;
+        orbit.autoRotate = autoRotateRef.current;
+        orbit.autoRotateSpeed = 1.4;
+        controls = orbit;
+        controlsRef.current = orbit;
+
+        let renderNeeded = true;
+        let initialCamPos = camera.position.clone();
+        const initialTarget = new THREEModule.Vector3(0, 0, 0);
+
+        const renderLoop = () => {
+          if (disposed || !renderer || !scene || !controls) {
+            rafId = null;
+            return;
+          }
+          const needsNext = controls.autoRotate || renderNeeded;
+          if (!needsNext) {
+            rafId = null;
+            return;
+          }
+          renderNeeded = false;
+          controls.update();
+          renderer.render(scene, camera);
+          if (controls.autoRotate) {
+            rafId = requestAnimationFrame(renderLoop);
+          } else {
+            rafId = null;
+          }
+        };
+
+        const scheduleRender = () => {
+          if (disposed) return;
+          renderNeeded = true;
+          if (rafId === null) {
+            rafId = requestAnimationFrame(renderLoop);
+          }
+        };
+        requestRenderRef.current = scheduleRender;
+        orbit.addEventListener('change', scheduleRender);
+
+        resetViewRef.current = () => {
+          camera.position.copy(initialCamPos);
+          orbit.target.copy(initialTarget);
+          orbit.update();
+          scheduleRender();
+        };
+
+        resizeObserver = new ResizeObserver((entries) => {
+          if (disposed || !renderer) return;
+          const entry = entries[0];
+          const nextW = Math.max(Math.round(entry?.contentRect.width || container.clientWidth), 200);
+          const nextH = Math.max(Math.round(entry?.contentRect.height || container.clientHeight), 240);
+          camera.aspect = nextW / nextH;
+          camera.updateProjectionMatrix();
+          renderer.setSize(nextW, nextH);
+          scheduleRender();
+        });
+        resizeObserver.observe(container);
+
+        // Block any external resource URI inside GLB except the validated model URL,
+        // embedded blob/data URIs, and local version-locked Draco decoders.
+        const manager = new THREEModule.LoadingManager();
+        manager.setURLModifier((url) => {
+          if (
+            url === safeModelUrl ||
+            url.startsWith('blob:') ||
+            url.startsWith('data:') ||
+            url.startsWith(DRACO_DECODER_PATH) ||
+            url.startsWith(`${window.location.origin}${DRACO_DECODER_PATH}`)
+          ) {
+            return url;
+          }
+          return 'data:,';
+        });
+
+        const draco = new DRACOLoader(manager);
+        draco.setDecoderPath(DRACO_DECODER_PATH);
+        dracoLoader = draco;
+
+        const loader = new GLTFLoader(manager);
+        loader.setDRACOLoader(draco);
+
+        const gltf = await loader.loadAsync(safeModelUrl);
+        if (disposed || !scene) {
+          disposeObject3D(gltf.scene);
+          return;
+        }
+
+        loadedRoot = gltf.scene;
+        const box = new THREEModule.Box3().setFromObject(loadedRoot);
+        const center = box.getCenter(new THREEModule.Vector3());
+        const size = box.getSize(new THREEModule.Vector3());
+        loadedRoot.position.sub(center);
+        scene.add(loadedRoot);
+
+        const maxDim = Math.max(size.x, size.y, size.z, 0.5);
+        const fovRad = (camera.fov * Math.PI) / 180;
+        const dist = (maxDim / (2 * Math.tan(fovRad / 2))) * 1.65;
+        camera.near = Math.max(maxDim / 1000, 0.01);
+        camera.far = Math.max(dist * 20, 500);
+        camera.updateProjectionMatrix();
+
+        initialCamPos = new THREEModule.Vector3(dist * 0.75, dist * 0.55, dist);
+        camera.position.copy(initialCamPos);
+        orbit.target.copy(initialTarget);
+        orbit.minDistance = maxDim * 0.35;
+        orbit.maxDistance = maxDim * 8;
+        orbit.update();
+
+        setIsLoading(false);
+        scheduleRender();
+      } catch {
+        if (!disposed) {
+          setIsLoading(false);
+          setLoadError(
+            'A 3D modell betöltése sikertelen. Ellenőrizd a GLB fájl érvényességét és a hálózati kapcsolatot.',
+          );
+        }
+      }
+    };
+
+    void initAndLoad();
+
+    return () => {
+      disposed = true;
+      resetViewRef.current = null;
+      controlsRef.current = null;
+      requestRenderRef.current = null;
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+      if (canvasEl) {
+        canvasEl.removeEventListener('webglcontextlost', onContextLost);
+        canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
+      }
+      if (controls) {
+        controls.dispose();
+      }
+      if (loadedRoot) {
+        disposeObject3D(loadedRoot);
+      }
+      if (dracoLoader) {
+        dracoLoader.dispose();
+      }
+      if (renderer) {
+        renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
+      }
+    };
+  }, [hasRequestedLoad, loadAttempt, safeModelUrl, cameraControls]);
+
+  const handleTriggerLoad = () => {
+    setHasRequestedLoad(true);
+    setLoadAttempt((prev) => prev + 1);
+  };
+
+  return (
+    <figure
+      ref={wrapperRef}
+      className={`my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] text-[#f8fafc] overflow-hidden shadow-lg ${
+        isFullscreen ? 'fixed inset-0 z-[1200] my-0 rounded-none flex flex-col' : ''
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-[#0b2a4a] border-b border-[#14b8a6]/25">
+        <div className="flex items-center gap-2 min-w-0">
+          <Box className="w-4 h-4 text-[#2dd4bf] shrink-0" />
+          <span className="text-xs font-bold tracking-wide text-[#f8fafc] truncate">
+            {title?.trim() || 'Interaktív 3D modell'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/35">
+            {(modelFormat || 'glb').toUpperCase()}
+          </span>
+          {hasRequestedLoad && !loadError && !isLoading && (
+            <>
+              <button
+                type="button"
+                onClick={() => resetViewRef.current?.()}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-[#081e36] text-[#e2e8f0] border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                title="Alapnézet visszaállítása"
+              >
+                <RotateCcw size={12} />
+                <span>Alapnézet</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAutoRotate((v) => !v)}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                  isAutoRotate
+                    ? 'bg-[#14b8a6] text-[#051a2e] border-[#2dd4bf]'
+                    : 'bg-[#081e36] text-[#e2e8f0] border-white/15 hover:border-[#2dd4bf]/60'
+                }`}
+                title="Automatikus forgatás"
+              >
+                {isAutoRotate ? <Pause size={12} /> : <Play size={12} />}
+                <span className="hidden sm:inline">Auto</span>
+              </button>
+              {cameraControls !== false && (
+                <button
+                  type="button"
+                  onClick={() => setIsRotateEnabled((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    isRotateEnabled
+                      ? 'bg-[#081e36] text-[#e2e8f0] border-white/15 hover:border-[#2dd4bf]/60'
+                      : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                  }`}
+                  title={isRotateEnabled ? 'Forgatás kikapcsolása' : 'Forgatás engedélyezése'}
+                >
+                  {isRotateEnabled ? <Unlock size={12} /> : <Lock size={12} />}
+                  <span className="hidden sm:inline">{isRotateEnabled ? 'Forgatható' : 'Zárolt'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleToggleFullscreen}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-[#081e36] text-[#e2e8f0] border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                title={isFullscreen ? 'Kilépés a teljes képernyőből' : 'Teljes képernyős nézet'}
+              >
+                {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div
+        className={`relative w-full bg-[#051424] ${
+          isFullscreen ? 'flex-1 min-h-0' : 'h-[320px] sm:h-[420px]'
+        }`}
+      >
+        {!safeModelUrl ? (
+          <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center gap-2">
+            <AlertTriangle className="w-7 h-7 text-amber-400" />
+            <p className="text-xs font-bold text-amber-200">
+              Érvénytelen vagy nem engedélyezett 3D modell URL.
+            </p>
+            <p className="text-[11px] text-[#94a3b8]">
+              Csak a biztonságos https://models.epitotudas.hu domainről származó GLB fájlok tölthetők be.
+            </p>
+          </div>
+        ) : !hasRequestedLoad ? (
+          <div className="relative h-full w-full flex flex-col items-center justify-center p-6 text-center gap-3">
+            {safePosterUrl && (
+              <img
+                src={safePosterUrl}
+                alt={title || '3D modell előnézet'}
+                className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
+              />
+            )}
+            <div className="relative z-10 flex flex-col items-center gap-3 max-w-sm">
+              <div className="w-12 h-12 rounded-2xl bg-[#0b2a4a]/90 border border-[#14b8a6]/40 flex items-center justify-center">
+                <Box className="w-6 h-6 text-[#2dd4bf]" />
+              </div>
+              <p className="text-xs text-[#cbd5e1]">
+                A 3D modell adatforgalom-kímélő módon csak kattintásra töltődik be.
+              </p>
+              <button
+                type="button"
+                onClick={handleTriggerLoad}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] transition-colors shadow-md cursor-pointer"
+              >
+                <Box size={15} />
+                <span>3D modell betöltése</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div ref={mountRef} className="w-full h-full touch-none" />
+            {isLoading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#051424]/85 gap-2 p-4">
+                <div className="w-7 h-7 rounded-full border-2 border-[#14b8a6] border-t-transparent animate-spin" />
+                <p className="text-xs font-semibold text-[#e2e8f0]">3D modell betöltése...</p>
+              </div>
+            )}
+            {loadError && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#051424]/95 gap-3 p-6 text-center">
+                <AlertTriangle className="w-7 h-7 text-red-400" />
+                <p className="text-xs font-semibold text-red-200 max-w-sm">{loadError}</p>
+                <button
+                  type="button"
+                  onClick={handleTriggerLoad}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                >
+                  <RefreshCw size={13} />
+                  <span>Újrapróbálkozás</span>
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {description?.trim() && (
+        <figcaption className="px-4 py-2.5 text-xs leading-relaxed text-[#cbd5e1] bg-[#0b2a4a]/70 border-t border-[#14b8a6]/20">
+          {description.trim()}
+        </figcaption>
+      )}
+    </figure>
+  );
+}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Component, Suspense, lazy, useState } from 'react';
 import { AlertTriangle, CheckSquare, Check, Lightbulb, ShieldCheck, ExternalLink, MapPin } from 'lucide-react';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
@@ -9,6 +9,33 @@ import {
   type ImageHotspot,
   clampHotspotCoord,
 } from './EditArticleModal';
+
+const Model3DViewer = lazy(() => import('./Model3DViewer'));
+
+class Model3DErrorBoundary extends Component<
+  { children: React.ReactNode },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="my-6 rounded-2xl border border-amber-500/30 bg-[#081e36] p-5 text-center text-xs text-amber-200">
+          A 3D modell megjelenítő betöltése közben hiba történt.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
   const safeImageUrl = sanitizeExternalUrl(block.imageUrl, {
@@ -617,6 +644,29 @@ export function ArticleContentRenderer({
               </div>
             );
           }
+
+          case 'model_3d':
+            return (
+              <Model3DErrorBoundary key={block.id || index}>
+                <Suspense
+                  fallback={
+                    <div className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] p-8 text-center text-xs text-[#cbd5e1]">
+                      3D megjelenítő előkészítése...
+                    </div>
+                  }
+                >
+                  <Model3DViewer
+                    modelUrl={block.modelUrl}
+                    modelFormat={block.modelFormat}
+                    title={block.title}
+                    description={block.description}
+                    posterUrl={block.posterUrl}
+                    cameraControls={block.cameraControls}
+                    autoRotate={block.autoRotate}
+                  />
+                </Suspense>
+              </Model3DErrorBoundary>
+            );
 
           case 'image_hotspot':
             return <InteractiveHotspotBlock key={block.id || index} block={block} />;
