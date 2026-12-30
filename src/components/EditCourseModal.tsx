@@ -26,6 +26,7 @@ import {
   Loader2,
   Image as ImageIcon,
   Video,
+  FolderOpen,
 } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
 import { saveCourse } from '../services/learningService';
@@ -51,6 +52,27 @@ type StudioTarget = 'course' | 'chapter' | 'key_terms';
 type MobileStudioTab = 'structure' | 'preview' | 'properties';
 type PreviewMode = 'editor' | 'student';
 type PreviewWidth = 'desktop' | 'mobile';
+type MediaPickerTarget =
+  | { kind: 'featured' }
+  | { kind: 'chapter'; chapterId: string }
+  | { kind: 'block'; chapterId: string; blockId: string }
+  | null;
+type VideoPickerTarget =
+  | { kind: 'course' }
+  | { kind: 'block'; chapterId: string; blockId: string }
+  | null;
+
+interface ReusableImageItem {
+  url: string;
+  sources: string[];
+}
+
+interface ReusableVideoItem {
+  rawUrl: string;
+  embedUrl: string;
+  provider: 'youtube' | 'vimeo';
+  sources: string[];
+}
 
 const MAX_STUDIO_HISTORY = 40;
 const TYPING_DEBOUNCE_MS = 450;
@@ -268,8 +290,26 @@ export default function EditCourseModal({
   const [chapterImagePreviewError, setChapterImagePreviewError] = useState(false);
   const [blockUploadingId, setBlockUploadingId] = useState<string | null>(null);
   const [blockUploadErrors, setBlockUploadErrors] = useState<Record<string, string>>({});
+  const [sessionUploadedImages, setSessionUploadedImages] = useState<string[]>([]);
+  const [imageDimensions, setImageDimensions] = useState<Record<string, { width: number; height: number }>>({});
+  const [mediaPickerTarget, setMediaPickerTarget] = useState<MediaPickerTarget>(null);
+  const [videoPickerTarget, setVideoPickerTarget] = useState<VideoPickerTarget>(null);
   const featuredImageInputRef = useRef<HTMLInputElement | null>(null);
   const chapterImageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const recordImageDimension = useCallback((url: string, imgEl: HTMLImageElement) => {
+    if (!url || imgEl.naturalWidth <= 0 || imgEl.naturalHeight <= 0) return;
+    setImageDimensions((prev) => {
+      const existing = prev[url];
+      if (existing && existing.width === imgEl.naturalWidth && existing.height === imgEl.naturalHeight) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [url]: { width: imgEl.naturalWidth, height: imgEl.naturalHeight },
+      };
+    });
+  }, []);
 
   useEffect(() => {
     setFeaturedImagePreviewError(false);
@@ -287,6 +327,9 @@ export default function EditCourseModal({
     setChapterImageUploadError(null);
     setBlockUploadingId(null);
     setBlockUploadErrors({});
+    setSessionUploadedImages([]);
+    setMediaPickerTarget(null);
+    setVideoPickerTarget(null);
     if (course) {
       const initTitle = course.title || '';
       const initExcerpt = course.excerpt || '';
@@ -749,6 +792,77 @@ export default function EditCourseModal({
     ? parseBlocksFromContent(activeChapter.content).blocks
     : [];
 
+  const reusableImages: ReusableImageItem[] = (() => {
+    const map = new Map<string, Set<string>>();
+    const addUrl = (rawUrl: string | undefined, sourceLabel: string) => {
+      const safe = sanitizeExternalUrl(rawUrl, { allowAutoHttps: true, allowRelative: true });
+      if (!safe) return;
+      if (!map.has(safe)) {
+        map.set(safe, new Set());
+      }
+      map.get(safe)!.add(sourceLabel);
+    };
+
+    addUrl(featuredImage, 'Borítókép');
+    chapters.forEach((chap, idx) => {
+      addUrl(chap.image_url, `${idx + 1}. fejezet képe`);
+      if (chap.content) {
+        const blocks = parseBlocksFromContent(chap.content).blocks;
+        blocks.forEach((blk) => {
+          if (blk.type === 'image') {
+            addUrl(blk.imageUrl, `${idx + 1}. fejezet • Kép–szöveg blokk`);
+          } else if (blk.type === 'gallery' && Array.isArray(blk.galleryImages)) {
+            blk.galleryImages.forEach((gImg) => {
+              addUrl(gImg.url, `${idx + 1}. fejezet • Galéria`);
+            });
+          }
+        });
+      }
+    });
+    sessionUploadedImages.forEach((url) => addUrl(url, 'Munkamenetben feltöltve'));
+
+    return Array.from(map.entries()).map(([url, sources]) => ({
+      url,
+      sources: Array.from(sources),
+    }));
+  })();
+
+  const reusableVideos: ReusableVideoItem[] = (() => {
+    const map = new Map<string, ReusableVideoItem>();
+    const addVideo = (raw: string | undefined, sourceLabel: string) => {
+      if (!raw?.trim()) return;
+      const parsed = parseAndSanitizeVideoInput(raw);
+      if (!parsed.isValid || !parsed.embedUrl || !parsed.provider) return;
+      const existing = map.get(parsed.embedUrl);
+      if (existing) {
+        if (!existing.sources.includes(sourceLabel)) {
+          existing.sources.push(sourceLabel);
+        }
+      } else {
+        map.set(parsed.embedUrl, {
+          rawUrl: raw.trim(),
+          embedUrl: parsed.embedUrl,
+          provider: parsed.provider,
+          sources: [sourceLabel],
+        });
+      }
+    };
+
+    addVideo(videoUrl, 'Tananyag borítóvideó');
+    chapters.forEach((chap, idx) => {
+      if (chap.content) {
+        const blocks = parseBlocksFromContent(chap.content).blocks;
+        blocks.forEach((blk) => {
+          if (blk.type === 'video') {
+            addVideo(blk.videoUrl || blk.videoEmbedCode, `${idx + 1}. fejezet • Videó blokk`);
+          }
+        });
+      }
+    });
+
+    return Array.from(map.values());
+  })();
+
   const handleAddChapter = () => {
     flushPendingHistory();
     immediateHistoryRef.current = true;
@@ -803,6 +917,7 @@ export default function EditCourseModal({
     setFeaturedImageUploading(true);
     try {
       const uploaded = await uploadLearningImage(file, { partnerId });
+      setSessionUploadedImages((prev) => (prev.includes(uploaded.url) ? prev : [...prev, uploaded.url]));
       immediateHistoryRef.current = true;
       setFeaturedImage(uploaded.url);
     } catch (err) {
@@ -824,6 +939,7 @@ export default function EditCourseModal({
     setChapterImageUploading(true);
     try {
       const uploaded = await uploadLearningImage(file, { partnerId });
+      setSessionUploadedImages((prev) => (prev.includes(uploaded.url) ? prev : [...prev, uploaded.url]));
       immediateHistoryRef.current = true;
       setChapters((prev) =>
         prev.map((c) => (c.id === targetChapterId ? { ...c, image_url: uploaded.url } : c))
@@ -966,6 +1082,7 @@ export default function EditCourseModal({
 
     try {
       const uploaded = await uploadLearningImage(file, { partnerId });
+      setSessionUploadedImages((prev) => (prev.includes(uploaded.url) ? prev : [...prev, uploaded.url]));
       immediateHistoryRef.current = true;
       setChapters((prev) =>
         prev.map((c) => {
@@ -985,6 +1102,66 @@ export default function EditCourseModal({
     } finally {
       setBlockUploadingId((curr) => (curr === blockId ? null : curr));
     }
+  };
+
+  const handleSelectReusableImage = (url: string) => {
+    if (!mediaPickerTarget) return;
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
+    if (mediaPickerTarget.kind === 'featured') {
+      setFeaturedImageUploadError(null);
+      setFeaturedImage(url);
+    } else if (mediaPickerTarget.kind === 'chapter') {
+      setChapterImageUploadError(null);
+      setChapters((prev) =>
+        prev.map((c) => (c.id === mediaPickerTarget.chapterId ? { ...c, image_url: url } : c))
+      );
+    } else if (mediaPickerTarget.kind === 'block') {
+      const { chapterId, blockId } = mediaPickerTarget;
+      setBlockUploadErrors((prev) => {
+        const next = { ...prev };
+        delete next[blockId];
+        return next;
+      });
+      setChapters((prev) =>
+        prev.map((c) => {
+          if (c.id !== chapterId) return c;
+          const blocks = parseBlocksFromContent(c.content || '').blocks;
+          const nextBlocks = blocks.map((b) => (b.id === blockId ? { ...b, imageUrl: url } : b));
+          return { ...c, content: serializeCourseBlocks(nextBlocks) };
+        })
+      );
+    }
+    setMediaPickerTarget(null);
+  };
+
+  const handleSelectReusableVideo = (item: ReusableVideoItem) => {
+    if (!videoPickerTarget) return;
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
+    if (videoPickerTarget.kind === 'course') {
+      setVideoUrl(item.rawUrl);
+    } else if (videoPickerTarget.kind === 'block') {
+      const { chapterId, blockId } = videoPickerTarget;
+      setChapters((prev) =>
+        prev.map((c) => {
+          if (c.id !== chapterId) return c;
+          const blocks = parseBlocksFromContent(c.content || '').blocks;
+          const nextBlocks = blocks.map((b) =>
+            b.id === blockId
+              ? {
+                  ...b,
+                  videoUrl: item.rawUrl,
+                  videoEmbedCode: item.rawUrl,
+                  videoProvider: item.provider,
+                }
+              : b
+          );
+          return { ...c, content: serializeCourseBlocks(nextBlocks) };
+        })
+      );
+    }
+    setVideoPickerTarget(null);
   };
 
   const handleAddKeyTerm = () => {
@@ -1872,7 +2049,7 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                       <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
                         Borítókép URL
                       </label>
@@ -1883,20 +2060,49 @@ export default function EditCourseModal({
                         onChange={handleFeaturedImageUpload}
                         className="hidden"
                       />
-                      <button
-                        type="button"
-                        disabled={featuredImageUploading}
-                        onClick={() => featuredImageInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
-                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
-                      >
-                        {featuredImageUploading ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : (
-                          <Upload size={12} />
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerTarget({ kind: 'featured' })}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                          style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                        >
+                          <FolderOpen size={11} />
+                          <span>Korábbi kép ({reusableImages.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={featuredImageUploading}
+                          onClick={() => featuredImageInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                        >
+                          {featuredImageUploading ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Upload size={12} />
+                          )}
+                          {featuredImageUploading
+                            ? 'Feltöltés...'
+                            : featuredImage.trim()
+                            ? 'Kép cseréje'
+                            : 'Kép feltöltése'}
+                        </button>
+                        {featuredImage.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              flushPendingHistory();
+                              immediateHistoryRef.current = true;
+                              setFeaturedImageUploadError(null);
+                              setFeaturedImage('');
+                            }}
+                            className="text-[11px] font-bold text-red-400 hover:underline px-1 cursor-pointer"
+                          >
+                            Eltávolítás
+                          </button>
                         )}
-                        {featuredImageUploading ? 'Feltöltés...' : 'Kép feltöltése'}
-                      </button>
+                      </div>
                     </div>
                     <input
                       type="url"
@@ -1921,6 +2127,7 @@ export default function EditCourseModal({
                         allowRelative: true,
                       });
                       if (!safeFeaturedUrl) return null;
+                      const dims = imageDimensions[safeFeaturedUrl];
                       return (
                         <div className="mt-2 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
                           {featuredImagePreviewError ? (
@@ -1929,12 +2136,26 @@ export default function EditCourseModal({
                               <span>A borítókép előnézete nem tölthető be.</span>
                             </div>
                           ) : (
-                            <img
-                              src={safeFeaturedUrl}
-                              alt={title || 'Borítókép előnézet'}
-                              onError={() => setFeaturedImagePreviewError(true)}
-                              className="w-full h-28 object-cover block"
-                            />
+                            <>
+                              <img
+                                src={safeFeaturedUrl}
+                                alt={title || 'Borítókép előnézet'}
+                                onLoad={(e) => recordImageDimension(safeFeaturedUrl, e.currentTarget)}
+                                onError={() => setFeaturedImagePreviewError(true)}
+                                className="w-full h-28 object-cover block"
+                              />
+                              <div
+                                className="px-2.5 py-1.5 border-t flex items-center justify-between gap-2 text-[10px]"
+                                style={{ borderColor: cardBorder, backgroundColor: innerCardBg, color: mutedTextColor }}
+                              >
+                                <span className="truncate">{safeFeaturedUrl}</span>
+                                {dims && (
+                                  <span className="shrink-0 font-bold" style={{ color: textColor }}>
+                                    {dims.width} × {dims.height} px
+                                  </span>
+                                )}
+                              </div>
+                            </>
                           )}
                         </div>
                       );
@@ -1942,22 +2163,35 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                       <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
                         Tananyag borítóvideó URL (YouTube / Vimeo)
                       </label>
-                      {videoUrl.trim() && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            immediateHistoryRef.current = true;
-                            setVideoUrl('');
-                          }}
-                          className="text-[11px] font-bold text-red-400 hover:underline cursor-pointer"
-                        >
-                          Eltávolítás
-                        </button>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {reusableVideos.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setVideoPickerTarget({ kind: 'course' })}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                            style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                          >
+                            <FolderOpen size={11} />
+                            <span>Korábbi ({reusableVideos.length})</span>
+                          </button>
+                        )}
+                        {videoUrl.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              immediateHistoryRef.current = true;
+                              setVideoUrl('');
+                            }}
+                            className="text-[11px] font-bold text-red-400 hover:underline cursor-pointer"
+                          >
+                            Eltávolítás
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <input
                       type="url"
@@ -2062,7 +2296,7 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-1">
+                    <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                       <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
                         Fejezetkép URL
                       </label>
@@ -2073,20 +2307,49 @@ export default function EditCourseModal({
                         onChange={handleChapterImageUpload}
                         className="hidden"
                       />
-                      <button
-                        type="button"
-                        disabled={chapterImageUploading}
-                        onClick={() => chapterImageInputRef.current?.click()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50"
-                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
-                      >
-                        {chapterImageUploading ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : (
-                          <Upload size={12} />
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setMediaPickerTarget({ kind: 'chapter', chapterId: activeChapter.id })}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                          style={{ backgroundColor: innerCardBg, borderColor: cardBorder, color: textColor }}
+                        >
+                          <FolderOpen size={11} />
+                          <span>Korábbi kép ({reusableImages.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={chapterImageUploading}
+                          onClick={() => chapterImageInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                        >
+                          {chapterImageUploading ? (
+                            <Loader2 size={12} className="animate-spin" />
+                          ) : (
+                            <Upload size={12} />
+                          )}
+                          {chapterImageUploading
+                            ? 'Feltöltés...'
+                            : activeChapter.image_url
+                            ? 'Kép cseréje'
+                            : 'Kép feltöltése'}
+                        </button>
+                        {activeChapter.image_url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              flushPendingHistory();
+                              immediateHistoryRef.current = true;
+                              setChapterImageUploadError(null);
+                              handleChapterChange(activeChapter.id, 'image_url', '');
+                            }}
+                            className="text-[11px] font-bold text-red-400 hover:underline px-1 cursor-pointer"
+                          >
+                            Eltávolítás
+                          </button>
                         )}
-                        {chapterImageUploading ? 'Feltöltés...' : 'Kép feltöltése'}
-                      </button>
+                      </div>
                     </div>
                     <input
                       type="url"
@@ -2111,6 +2374,7 @@ export default function EditCourseModal({
                         allowRelative: true,
                       });
                       if (!safeChapterUrl) return null;
+                      const dims = imageDimensions[safeChapterUrl];
                       return (
                         <div className="mt-2 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
                           {chapterImagePreviewError ? (
@@ -2119,12 +2383,26 @@ export default function EditCourseModal({
                               <span>A fejezetkép előnézete nem tölthető be.</span>
                             </div>
                           ) : (
-                            <img
-                              src={safeChapterUrl}
-                              alt={activeChapter.title || 'Fejezetkép előnézet'}
-                              onError={() => setChapterImagePreviewError(true)}
-                              className="w-full h-28 object-cover block"
-                            />
+                            <>
+                              <img
+                                src={safeChapterUrl}
+                                alt={activeChapter.title || 'Fejezetkép előnézet'}
+                                onLoad={(e) => recordImageDimension(safeChapterUrl, e.currentTarget)}
+                                onError={() => setChapterImagePreviewError(true)}
+                                className="w-full h-28 object-cover block"
+                              />
+                              <div
+                                className="px-2.5 py-1.5 border-t flex items-center justify-between gap-2 text-[10px]"
+                                style={{ borderColor: cardBorder, backgroundColor: innerCardBg, color: mutedTextColor }}
+                              >
+                                <span className="truncate">{safeChapterUrl}</span>
+                                {dims && (
+                                  <span className="shrink-0 font-bold" style={{ color: textColor }}>
+                                    {dims.width} × {dims.height} px
+                                  </span>
+                                )}
+                              </div>
+                            </>
                           )}
                         </div>
                       );
@@ -2287,34 +2565,67 @@ export default function EditCourseModal({
                             {block.type === 'image' && (
                               <div className="space-y-2.5">
                                 <div>
-                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                  <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
                                     <label className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
                                       Kép URL
                                     </label>
-                                    <label
-                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                                        isBlockUploading ? 'opacity-50 pointer-events-none' : ''
-                                      }`}
-                                      style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
-                                    >
-                                      {isBlockUploading ? (
-                                        <Loader2 size={12} className="animate-spin" />
-                                      ) : (
-                                        <Upload size={12} />
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setMediaPickerTarget({
+                                            kind: 'block',
+                                            chapterId: activeChapter.id,
+                                            blockId: block.id,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                                        style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
+                                      >
+                                        <FolderOpen size={11} />
+                                        <span>Korábbi ({reusableImages.length})</span>
+                                      </button>
+                                      <label
+                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                                          isBlockUploading ? 'opacity-50 pointer-events-none' : ''
+                                        }`}
+                                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                                      >
+                                        {isBlockUploading ? (
+                                          <Loader2 size={12} className="animate-spin" />
+                                        ) : (
+                                          <Upload size={12} />
+                                        )}
+                                        {isBlockUploading
+                                          ? 'Feltöltés...'
+                                          : block.imageUrl
+                                          ? 'Kép cseréje'
+                                          : 'Kép feltöltése'}
+                                        <input
+                                          type="file"
+                                          accept="image/jpeg,image/png,image/webp"
+                                          disabled={isBlockUploading}
+                                          onChange={(e) => handleBlockImageUpload(block.id, e)}
+                                          className="hidden"
+                                        />
+                                      </label>
+                                      {block.imageUrl && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setBlockUploadErrors((prev) => {
+                                              const next = { ...prev };
+                                              delete next[block.id];
+                                              return next;
+                                            });
+                                            handleUpdateCourseBlock(block.id, { imageUrl: '' }, true);
+                                          }}
+                                          className="text-[11px] font-bold text-red-400 hover:underline px-1 cursor-pointer"
+                                        >
+                                          Eltávolítás
+                                        </button>
                                       )}
-                                      {isBlockUploading
-                                        ? 'Feltöltés...'
-                                        : block.imageUrl
-                                        ? 'Kép cseréje'
-                                        : 'Kép feltöltése'}
-                                      <input
-                                        type="file"
-                                        accept="image/jpeg,image/png,image/webp"
-                                        disabled={isBlockUploading}
-                                        onChange={(e) => handleBlockImageUpload(block.id, e)}
-                                        className="hidden"
-                                      />
-                                    </label>
+                                    </div>
                                   </div>
                                   <input
                                     type="url"
@@ -2337,15 +2648,30 @@ export default function EditCourseModal({
                                       <span>{blockUploadErr}</span>
                                     </div>
                                   )}
-                                  {safeBlockImgUrl && (
-                                    <div className="mt-1.5 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
-                                      <img
-                                        src={safeBlockImgUrl}
-                                        alt={block.imageAlt || 'Blokk kép előnézet'}
-                                        className="w-full h-24 object-cover block"
-                                      />
-                                    </div>
-                                  )}
+                                  {safeBlockImgUrl && (() => {
+                                    const dims = imageDimensions[safeBlockImgUrl];
+                                    return (
+                                      <div className="mt-1.5 rounded-xl overflow-hidden border" style={{ borderColor: cardBorder }}>
+                                        <img
+                                          src={safeBlockImgUrl}
+                                          alt={block.imageAlt || 'Blokk kép előnézet'}
+                                          onLoad={(e) => recordImageDimension(safeBlockImgUrl, e.currentTarget)}
+                                          className="w-full h-24 object-cover block"
+                                        />
+                                        <div
+                                          className="px-2.5 py-1 border-t flex items-center justify-between gap-2 text-[10px]"
+                                          style={{ borderColor: cardBorder, backgroundColor: cardBg, color: mutedTextColor }}
+                                        >
+                                          <span className="truncate">{safeBlockImgUrl}</span>
+                                          {dims && (
+                                            <span className="shrink-0 font-bold" style={{ color: textColor }}>
+                                              {dims.width} × {dims.height} px
+                                            </span>
+                                          )}
+                                        </div>
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2">
@@ -2473,9 +2799,28 @@ export default function EditCourseModal({
                               return (
                                 <div className="space-y-2.5">
                                   <div>
-                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
-                                      Videó URL (YouTube, Shorts vagy Vimeo)
-                                    </label>
+                                    <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                                      <label className="block text-[11px] font-bold" style={{ color: mutedTextColor }}>
+                                        Videó URL (YouTube, Shorts vagy Vimeo)
+                                      </label>
+                                      {reusableVideos.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setVideoPickerTarget({
+                                              kind: 'block',
+                                              chapterId: activeChapter.id,
+                                              blockId: block.id,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                                          style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
+                                        >
+                                          <FolderOpen size={11} />
+                                          <span>Korábbi ({reusableVideos.length})</span>
+                                        </button>
+                                      )}
+                                    </div>
                                     <input
                                       type="url"
                                       placeholder="https://www.youtube.com/watch?v=... vagy https://vimeo.com/..."
@@ -2681,6 +3026,155 @@ export default function EditCourseModal({
         </div>
       </form>
       </div>
+      {mediaPickerTarget && (
+        <div
+          className="fixed inset-0 z-[10000] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setMediaPickerTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-3xl max-h-[85vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+            style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
+          >
+            <div className="px-5 py-4 border-b flex items-center justify-between gap-3" style={{ borderColor: cardBorder }}>
+              <div>
+                <h3 className="text-sm font-black">Korábban használt képek kiválasztása</h3>
+                <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                  Válassz a jelenlegi tananyagban már szereplő vagy ebben a munkamenetben feltöltött képek közül újrafeltöltés nélkül.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMediaPickerTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                style={{ color: mutedTextColor }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              {reusableImages.length === 0 ? (
+                <div className="py-10 text-center text-xs" style={{ color: mutedTextColor }}>
+                  Még nincs korábban használt kép ebben a tananyagban. Tölts fel egy képet, vagy adj meg egy érvényes kép URL-t.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                  {reusableImages.map((item) => {
+                    const dims = imageDimensions[item.url];
+                    return (
+                      <button
+                        key={item.url}
+                        type="button"
+                        onClick={() => handleSelectReusableImage(item.url)}
+                        className="text-left rounded-xl border overflow-hidden transition-all hover:ring-2 cursor-pointer flex flex-col"
+                        style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                      >
+                        <img
+                          src={item.url}
+                          alt={item.sources.join(', ')}
+                          onLoad={(e) => recordImageDimension(item.url, e.currentTarget)}
+                          className="w-full h-28 object-cover block bg-black/20"
+                        />
+                        <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between">
+                          <div className="flex flex-wrap gap-1">
+                            {item.sources.map((src) => (
+                              <span
+                                key={src}
+                                className="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                              >
+                                {src}
+                              </span>
+                            ))}
+                          </div>
+                          <div className="text-[10px] truncate" style={{ color: mutedTextColor }}>
+                            {item.url}
+                          </div>
+                          {dims && (
+                            <div className="text-[10px] font-bold" style={{ color: textColor }}>
+                              {dims.width} × {dims.height} px
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {videoPickerTarget && (
+        <div
+          className="fixed inset-0 z-[10000] bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setVideoPickerTarget(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[80vh] rounded-2xl border shadow-2xl flex flex-col overflow-hidden"
+            style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textColor }}
+          >
+            <div className="px-5 py-4 border-b flex items-center justify-between gap-3" style={{ borderColor: cardBorder }}>
+              <div>
+                <h3 className="text-sm font-black">Korábban használt videók kiválasztása</h3>
+                <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                  Válassz a jelenlegi tananyagban már szereplő YouTube vagy Vimeo videók közül.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVideoPickerTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                style={{ color: mutedTextColor }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 space-y-2.5">
+              {reusableVideos.length === 0 ? (
+                <div className="py-8 text-center text-xs" style={{ color: mutedTextColor }}>
+                  Még nincs korábban használt videó ebben a tananyagban.
+                </div>
+              ) : (
+                reusableVideos.map((item) => (
+                  <button
+                    key={item.embedUrl}
+                    type="button"
+                    onClick={() => handleSelectReusableVideo(item)}
+                    className="w-full text-left rounded-xl border p-3 transition-all hover:ring-2 cursor-pointer flex items-center justify-between gap-3"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
+                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                        >
+                          {item.provider}
+                        </span>
+                        {item.sources.map((src) => (
+                          <span key={src} className="text-[11px] font-bold" style={{ color: textColor }}>
+                            {src}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="text-xs truncate" style={{ color: mutedTextColor }}>
+                        {item.rawUrl}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs font-bold" style={{ color: badgeTextColor }}>
+                      Kiválasztás
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         open={confirmCloseOpen}
         title="Nem mentett módosítások"
