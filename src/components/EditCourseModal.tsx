@@ -37,6 +37,7 @@ import {
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus, Quiz } from '../lib/supabase';
 import { saveCourse, listQuizzes } from '../services/learningService';
 import { uploadLearningImage } from '../services/learningMediaService';
+import { uploadLearning3dModel } from '../services/learning3dModelService';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { useAdminTheme } from './admin/adminTheme';
@@ -1187,6 +1188,47 @@ export default function EditCourseModal({
       (blocks) => blocks.filter((b) => b.id !== blockId),
       true
     );
+  };
+
+  const handleBlock3dModelUpload = async (
+    blockId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const targetChapterId = activeChapter?.id;
+    if (!file || !targetChapterId) return;
+
+    setBlockUploadErrors((prev) => {
+      const next = { ...prev };
+      delete next[blockId];
+      return next;
+    });
+    setBlockUploadingId(blockId);
+
+    try {
+      const uploaded = await uploadLearning3dModel(file, { partnerId });
+      immediateHistoryRef.current = true;
+      setChapters((prev) =>
+        prev.map((c) => {
+          if (c.id !== targetChapterId) return c;
+          const blocks = parseBlocksFromContent(c.content || '').blocks;
+          const nextBlocks = blocks.map((b) =>
+            b.id === blockId
+              ? { ...b, modelUrl: uploaded.url, modelFormat: 'glb' as const }
+              : b
+          );
+          return { ...c, content: serializeCourseBlocks(nextBlocks) };
+        })
+      );
+    } catch (err) {
+      setBlockUploadErrors((prev) => ({
+        ...prev,
+        [blockId]: err instanceof Error ? err.message : 'A 3D modell feltöltése sikertelen.',
+      }));
+    } finally {
+      setBlockUploadingId((prev) => (prev === blockId ? null : prev));
+    }
   };
 
   const handleBlockImageUpload = async (
@@ -2963,9 +3005,33 @@ export default function EditCourseModal({
                                 </div>
 
                                 <div>
-                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
-                                    Modell URL (.glb)
-                                  </label>
+                                  <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
+                                    <label className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
+                                      Modell URL (.glb)
+                                    </label>
+                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30 hover:bg-[#14b8a6]/25 transition-colors cursor-pointer">
+                                      <Upload size={11} />
+                                      <span>
+                                        {isBlockUploading
+                                          ? 'Feltöltés...'
+                                          : block.modelUrl
+                                          ? 'GLB cseréje'
+                                          : 'GLB fájl feltöltése'}
+                                      </span>
+                                      <input
+                                        type="file"
+                                        accept=".glb,model/gltf-binary"
+                                        disabled={isBlockUploading}
+                                        onChange={(e) => handleBlock3dModelUpload(block.id, e)}
+                                        className="hidden"
+                                      />
+                                    </label>
+                                  </div>
+                                  {blockUploadErr && (
+                                    <p className="text-[11px] text-red-400 font-medium mb-1.5">
+                                      {blockUploadErr}
+                                    </p>
+                                  )}
                                   <input
                                     type="text"
                                     value={block.modelUrl || ''}
@@ -2975,7 +3041,7 @@ export default function EditCourseModal({
                                         modelFormat: 'glb',
                                       })
                                     }
-                                    placeholder="https://media.epitotudas.hu/learning/.../modell.glb"
+                                    placeholder="https://models.epitotudas.hu/models/.../modell.glb"
                                     className="w-full px-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-teal-500"
                                     style={{
                                       backgroundColor: innerCardBg,
