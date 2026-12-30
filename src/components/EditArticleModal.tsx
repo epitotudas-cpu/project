@@ -50,6 +50,7 @@ export type BlockType =
   | 'heading'
   | 'image'
   | 'image_hotspot'
+  | 'model_3d'
   | 'gallery'
   | 'video'
   | 'list'
@@ -394,6 +395,28 @@ export interface ContentBlock {
   calcProcess?: string;
   calcResult?: string;
   calcNote?: string;
+
+  // 3D Model properties (7B-1)
+  modelUrl?: string;
+  modelFormat?: 'glb';
+  title?: string;
+  description?: string;
+  posterUrl?: string;
+  cameraControls?: boolean;
+  autoRotate?: boolean;
+}
+
+function normalizeModel3DBlock(blk: ContentBlock): ContentBlock {
+  return {
+    ...blk,
+    modelUrl: typeof blk.modelUrl === 'string' ? blk.modelUrl : '',
+    modelFormat: 'glb',
+    title: typeof blk.title === 'string' ? blk.title : '',
+    description: typeof blk.description === 'string' ? blk.description : '',
+    posterUrl: typeof blk.posterUrl === 'string' ? blk.posterUrl : '',
+    cameraControls: typeof blk.cameraControls === 'boolean' ? blk.cameraControls : true,
+    autoRotate: typeof blk.autoRotate === 'boolean' ? blk.autoRotate : false,
+  };
 }
 
 export interface ParsedVideoInfo {
@@ -782,11 +805,15 @@ export function parseBlocksFromContent(content: string): { blocks: ContentBlock[
     try {
       const parsed = JSON.parse(blocksMatch[1]);
       const normalizedBlocks = Array.isArray(parsed.blocks)
-        ? (parsed.blocks as ContentBlock[]).map((blk) =>
-            blk && blk.type === 'image_hotspot'
-              ? { ...blk, hotspots: normalizeHotspots(blk.hotspots) }
-              : blk
-          )
+        ? (parsed.blocks as ContentBlock[]).map((blk) => {
+            if (blk && blk.type === 'image_hotspot') {
+              return { ...blk, hotspots: normalizeHotspots(blk.hotspots) };
+            }
+            if (blk && blk.type === 'model_3d') {
+              return normalizeModel3DBlock(blk);
+            }
+            return blk;
+          })
         : [];
       return {
         blocks: normalizedBlocks,

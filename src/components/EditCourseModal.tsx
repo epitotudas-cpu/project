@@ -32,6 +32,7 @@ import {
   Target,
   Award,
   MapPin,
+  Box,
 } from 'lucide-react';
 import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus, Quiz } from '../lib/supabase';
 import { saveCourse, listQuizzes } from '../services/learningService';
@@ -95,6 +96,18 @@ const STATUS_LABELS: Record<LearningStatus, string> = {
 function serializeCourseBlocks(blocks: ContentBlock[]): string {
   const markdownParts = blocks
     .map((block) => {
+      if (block.type === 'model_3d') {
+        const lines: string[] = [];
+        const modelTitle = block.title?.trim() || '3D modell';
+        lines.push(`### 3D modell: ${modelTitle}`);
+        if (block.description?.trim()) {
+          lines.push(block.description.trim());
+        }
+        if (block.modelUrl?.trim()) {
+          lines.push(`[GLB modell megnyitása](${block.modelUrl.trim()})`);
+        }
+        return lines.join('\n');
+      }
       if (block.type === 'image_hotspot') {
         const lines: string[] = [];
         if (block.imageUrl?.trim()) {
@@ -1039,7 +1052,7 @@ export default function EditCourseModal({
   };
 
   const handleAddCourseBlock = (
-    blockType: 'text' | 'image' | 'image_hotspot' | 'video' | 'highlight' | 'checklist' | 'warning'
+    blockType: 'text' | 'image' | 'image_hotspot' | 'model_3d' | 'video' | 'highlight' | 'checklist' | 'warning'
   ) => {
     if (!activeChapter) return;
     const chapterId = activeChapter.id;
@@ -1055,7 +1068,19 @@ export default function EditCourseModal({
           });
         }
         const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        if (blockType === 'image_hotspot') {
+        if (blockType === 'model_3d') {
+          base.push({
+            id: `blk-3d-${suffix}`,
+            type: 'model_3d',
+            modelUrl: '',
+            modelFormat: 'glb',
+            title: '',
+            description: '',
+            posterUrl: '',
+            cameraControls: true,
+            autoRotate: false,
+          });
+        } else if (blockType === 'image_hotspot') {
           base.push({
             id: `blk-hotspot-${suffix}`,
             type: 'image_hotspot',
@@ -2719,6 +2744,14 @@ export default function EditCourseModal({
                           >
                             <MapPin size={12} /> Interaktív képmagyarázó
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('model_3d')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Box size={12} /> 3D modell
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -2785,6 +2818,14 @@ export default function EditCourseModal({
                           >
                             <MapPin size={11} /> Képmagyarázó
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('model_3d')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Box size={11} /> 3D modell
+                          </button>
                         </div>
                       </div>
 
@@ -2808,7 +2849,9 @@ export default function EditCourseModal({
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-bold uppercase tracking-wider" style={{ color: badgeTextColor }}>
                                 {bIdx + 1}.{' '}
-                                {block.type === 'image_hotspot'
+                                {block.type === 'model_3d'
+                                  ? '3D modell (GLB)'
+                                  : block.type === 'image_hotspot'
                                   ? 'Interaktív képmagyarázó'
                                   : block.type === 'image'
                                   ? 'Kép–szöveg blokk'
@@ -2865,6 +2908,101 @@ export default function EditCourseModal({
                                 style={fieldStyle}
                                 className="et-admin-input w-full px-2.5 py-2 text-xs font-mono leading-relaxed"
                               />
+                            )}
+
+                            {block.type === 'model_3d' && (
+                              <div className="space-y-3">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30">
+                                    <Box size={12} />
+                                    Formátum: {(block.modelFormat || 'glb').toUpperCase()}
+                                  </span>
+                                  <span className="text-[11px]" style={{ color: mutedTextColor }}>
+                                    Tervezett limit: max. 20 MB · Csak GLB
+                                  </span>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Modell címe
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={block.title || ''}
+                                    onChange={(e) =>
+                                      handleUpdateCourseBlock(block.id, { title: e.target.value })
+                                    }
+                                    placeholder="pl. Vasbeton sarokcsomópont 3D modell"
+                                    className="w-full px-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                    style={{
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                      color: textColor,
+                                    }}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Rövid leírás
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={block.description || ''}
+                                    onChange={(e) =>
+                                      handleUpdateCourseBlock(block.id, { description: e.target.value })
+                                    }
+                                    placeholder="Mit mutat be a 3D modell, mire figyeljen a tanuló..."
+                                    className="w-full px-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-teal-500 resize-y"
+                                    style={{
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                      color: textColor,
+                                    }}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Modell URL (.glb)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={block.modelUrl || ''}
+                                    onChange={(e) =>
+                                      handleUpdateCourseBlock(block.id, {
+                                        modelUrl: e.target.value,
+                                        modelFormat: 'glb',
+                                      })
+                                    }
+                                    placeholder="https://media.epitotudas.hu/learning/.../modell.glb"
+                                    className="w-full px-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                    style={{
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                      color: textColor,
+                                    }}
+                                  />
+                                </div>
+
+                                <div
+                                  className="rounded-xl border border-dashed p-4 flex flex-col items-center justify-center text-center gap-1.5"
+                                  style={{
+                                    backgroundColor: innerCardBg,
+                                    borderColor: cardBorder,
+                                  }}
+                                >
+                                  <Box size={22} className="text-[#2dd4bf]" />
+                                  <p className="text-xs font-bold" style={{ color: textColor }}>
+                                    {block.title?.trim() || '3D modell előnézeti helyőrző'}
+                                  </p>
+                                  <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                                    {block.modelUrl?.trim()
+                                      ? `GLB forrás rögzítve: ${block.modelUrl.trim()}`
+                                      : 'A valós interaktív 3D megjelenítő a 7B-3 lépésben készül el.'}
+                                  </p>
+                                </div>
+                              </div>
                             )}
 
                             {block.type === 'image_hotspot' && (
