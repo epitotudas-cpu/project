@@ -122,10 +122,10 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       setCourse(data);
       if (data?.related_quiz_ids && data.related_quiz_ids.length > 0) {
         try {
-          const allQuizzes = await listQuizzes();
+          const allQuizzes = await listQuizzes({ status: 'published', scope: 'public' });
           const matched = data.related_quiz_ids
             .map((qid) => allQuizzes.find((q) => q.id === qid || q.slug === qid))
-            .filter((q): q is Quiz => Boolean(q && q.title?.trim()));
+            .filter((q): q is Quiz => Boolean(q && q.title?.trim() && q.status === 'published'));
           setResolvedRelatedQuizzes(matched);
         } catch {
           setResolvedRelatedQuizzes([]);
@@ -446,32 +446,41 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
 
               {/* Linked Quiz Callout */}
               {resolvedRelatedQuizzes.length > 0 && (
-                <div className="pt-3 border-t border-gray-100 space-y-2">
-                  {resolvedRelatedQuizzes.length === 1 ? (
-                    <button
-                      onClick={() => onNavigate('quiz-player', { quizId: resolvedRelatedQuizzes[0].id })}
-                      title={resolvedRelatedQuizzes[0].title}
-                      className="w-full py-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Zap size={16} /> Kapcsolódó Teszt Kitöltése
-                    </button>
-                  ) : (
-                    <>
-                      <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
-                        Kapcsolódó tesztek ({resolvedRelatedQuizzes.length})
-                      </div>
-                      {resolvedRelatedQuizzes.map((q) => (
+                <div className="pt-3 border-t border-gray-100 space-y-2.5">
+                  <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
+                    Kapcsolódó tudásellenőrzés
+                    {resolvedRelatedQuizzes.length > 1 ? ` (${resolvedRelatedQuizzes.length})` : ''}
+                  </div>
+                  <div className="space-y-2">
+                    {resolvedRelatedQuizzes.map((q) => (
+                      <div
+                        key={q.id}
+                        className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3 space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="text-xs font-extrabold text-gray-900 leading-snug">
+                            {q.title}
+                          </div>
+                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase tracking-wide">
+                            {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
+                          </span>
+                        </div>
+                        {q.description?.trim() && (
+                          <p className="text-[11px] text-gray-600 leading-relaxed line-clamp-2">
+                            {q.description.trim()}
+                          </p>
+                        )}
                         <button
-                          key={q.id}
+                          type="button"
                           onClick={() => onNavigate('quiz-player', { quizId: q.id })}
-                          className="w-full py-2.5 px-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-2xl shadow-sm transition-all flex items-center gap-2 text-left cursor-pointer"
+                          className="w-full py-2 px-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          <Zap size={15} className="shrink-0" />
-                          <span className="truncate">{q.title}</span>
+                          <Zap size={14} className="shrink-0" />
+                          <span>Teszt indítása</span>
                         </button>
-                      ))}
-                    </>
-                  )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -804,35 +813,49 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                     </div>
                   )}
 
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-emerald-200/80">
+                  <div className="pt-3 border-t border-emerald-200/80 space-y-3">
                     <div className="text-xs text-emerald-900 font-semibold">
                       Elsajátított fejezetek: {progress?.completed_chapter_ids.length ?? 0} / {course.chapters.length}
                       {(course.key_terms?.length || 0) > 0 && ` • Kulcsfogalmak: ${course.key_terms?.length} db`}
                     </div>
                     {resolvedRelatedQuizzes.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {resolvedRelatedQuizzes.length === 1 ? (
-                          <button
-                            type="button"
-                            onClick={() => onNavigate('quiz-player', { quizId: resolvedRelatedQuizzes[0].id })}
-                            title={resolvedRelatedQuizzes[0].title}
-                            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            <Zap size={15} /> Tudásellenőrző kvíz indítása
-                          </button>
-                        ) : (
-                          resolvedRelatedQuizzes.map((q) => (
-                            <button
+                      <div className="space-y-2.5">
+                        <div className="text-xs font-black text-emerald-950 uppercase tracking-wider">
+                          Kapcsolódó tudásellenőrzés
+                          {resolvedRelatedQuizzes.length > 1 ? ` (${resolvedRelatedQuizzes.length})` : ''}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {resolvedRelatedQuizzes.map((q) => (
+                            <div
                               key={q.id}
-                              type="button"
-                              onClick={() => onNavigate('quiz-player', { quizId: q.id })}
-                              className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer max-w-full"
+                              className="bg-white/90 border border-emerald-200 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-2xs"
                             >
-                              <Zap size={14} className="shrink-0" />
-                              <span className="truncate">{q.title}</span>
-                            </button>
-                          ))
-                        )}
+                              <div className="space-y-1.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="text-sm font-extrabold text-gray-900 leading-snug">
+                                    {q.title}
+                                  </div>
+                                  <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black uppercase tracking-wide">
+                                    {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
+                                  </span>
+                                </div>
+                                {q.description?.trim() && (
+                                  <p className="text-xs text-gray-600 leading-relaxed line-clamp-2">
+                                    {q.description.trim()}
+                                  </p>
+                                )}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('quiz-player', { quizId: q.id })}
+                                className="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                              >
+                                <Zap size={15} className="shrink-0" />
+                                <span>Teszt indítása</span>
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
                   </div>
