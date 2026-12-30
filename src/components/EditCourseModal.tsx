@@ -803,9 +803,9 @@ export default function EditCourseModal({
         {/* TOP STUDIO TOOLBAR */}
         <header
           style={{ backgroundColor: isPartnerContext ? '#0f172a' : '#111827', borderColor: cardBorder }}
-          className="h-14 shrink-0 border-b px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3"
+          className="min-h-14 lg:h-14 shrink-0 border-b px-3 sm:px-5 py-2 lg:py-0 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 sm:gap-3"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 lg:flex-initial">
             <button
               type="button"
               onClick={requestClose}
@@ -843,7 +843,10 @@ export default function EditCourseModal({
           </div>
 
           {/* PREVIEW MODE & VIEWPORT CONTROLS */}
-          <div className="hidden md:flex items-center gap-2 shrink-0">
+          <div
+            style={{ borderColor: cardBorder }}
+            className="hidden md:flex items-center gap-2 shrink-0 order-3 lg:order-2 w-full lg:w-auto justify-center border-t lg:border-t-0 pt-2 lg:pt-0"
+          >
             <div
               style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
               className="inline-flex items-center rounded-xl border p-0.5"
@@ -907,7 +910,7 @@ export default function EditCourseModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 order-2 lg:order-3">
             <div
               style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
               className="inline-flex items-center rounded-xl border p-0.5"
