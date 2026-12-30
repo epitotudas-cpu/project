@@ -12,12 +12,14 @@ import {
   Check,
   AlertCircle,
   Video,
+  Target,
+  Award,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { ArticleContentRenderer } from '../components/ArticleContentRenderer';
 import { parseAndSanitizeVideoInput } from '../components/EditArticleModal';
-import type { LearningCourse, CourseProgress, KeyTermItem, Flashcard } from '../lib/supabase';
+import type { LearningCourse, CourseProgress, KeyTermItem, Flashcard, Quiz } from '../lib/supabase';
 import {
   getCourseBySlug,
   getCourseProgress,
@@ -25,6 +27,7 @@ import {
   toggleChapterCompletion,
   fetchFlashcardsFromCloud,
   saveFlashcardsLocal,
+  listQuizzes,
 } from '../services/learningService';
 
 interface CourseDetailPageProps {
@@ -37,6 +40,7 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   const userId = user?.id || 'anon_guest';
 
   const [course, setCourse] = useState<LearningCourse | null>(null);
+  const [resolvedRelatedQuizzes, setResolvedRelatedQuizzes] = useState<Quiz[]>([]);
   const [progress, setProgress] = useState<CourseProgress | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string>('');
   const [savedTerms, setSavedTerms] = useState<Set<string>>(new Set());
@@ -53,6 +57,19 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       setActionError(null);
       const data = await getCourseBySlug(slug);
       setCourse(data);
+      if (data?.related_quiz_ids && data.related_quiz_ids.length > 0) {
+        try {
+          const allQuizzes = await listQuizzes();
+          const matched = data.related_quiz_ids
+            .map((qid) => allQuizzes.find((q) => q.id === qid || q.slug === qid))
+            .filter((q): q is Quiz => Boolean(q && q.title?.trim()));
+          setResolvedRelatedQuizzes(matched);
+        } catch {
+          setResolvedRelatedQuizzes([]);
+        }
+      } else {
+        setResolvedRelatedQuizzes([]);
+      }
       if (data) {
         let prog = getCourseProgress(userId, data.id);
         if (userId && userId !== 'anon_guest' && !userId.startsWith('guest_')) {
@@ -270,14 +287,33 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
               </div>
 
               {/* Linked Quiz Callout */}
-              {course.related_quiz_ids && course.related_quiz_ids.length > 0 && (
-                <div className="pt-3 border-t border-gray-100">
-                  <button
-                    onClick={() => onNavigate('quiz-player', { quizId: course.related_quiz_ids![0] })}
-                    className="w-full py-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Zap size={16} /> Kapcsolódó Teszt Kitöltése
-                  </button>
+              {resolvedRelatedQuizzes.length > 0 && (
+                <div className="pt-3 border-t border-gray-100 space-y-2">
+                  {resolvedRelatedQuizzes.length === 1 ? (
+                    <button
+                      onClick={() => onNavigate('quiz-player', { quizId: resolvedRelatedQuizzes[0].id })}
+                      title={resolvedRelatedQuizzes[0].title}
+                      className="w-full py-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Zap size={16} /> Kapcsolódó Teszt Kitöltése
+                    </button>
+                  ) : (
+                    <>
+                      <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
+                        Kapcsolódó tesztek ({resolvedRelatedQuizzes.length})
+                      </div>
+                      {resolvedRelatedQuizzes.map((q) => (
+                        <button
+                          key={q.id}
+                          onClick={() => onNavigate('quiz-player', { quizId: q.id })}
+                          className="w-full py-2.5 px-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-2xl shadow-sm transition-all flex items-center gap-2 text-left cursor-pointer"
+                        >
+                          <Zap size={15} className="shrink-0" />
+                          <span className="truncate">{q.title}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -285,6 +321,16 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
 
           {/* MAIN COLUMN: CHAPTER READING CONTENT */}
           <div className="lg:col-span-3 space-y-8">
+            {course.content?.trim() && (
+              <div className="bg-sky-50/70 border border-sky-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-3">
+                <div className="flex items-center gap-2 text-xs font-black text-sky-900 uppercase tracking-wider">
+                  <Target size={16} className="text-sky-600" />
+                  <span>Tanulási célok • Mit fogsz megtanulni?</span>
+                </div>
+                <ArticleContentRenderer content={course.content} />
+              </div>
+            )}
+
             {(() => {
               const parsedCourseVideo = parseAndSanitizeVideoInput(course.video_url);
               if (!parsedCourseVideo.isValid || !parsedCourseVideo.embedUrl) return null;
@@ -348,6 +394,18 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                   >
                     <AlertCircle size={16} className="shrink-0 mt-0.5 text-red-600" />
                     <span>{actionError}</span>
+                  </div>
+                )}
+
+                {/* Chapter Summary */}
+                {activeChapter.summary?.trim() && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-1.5">
+                    <div className="text-[11px] font-black text-slate-600 uppercase tracking-wider">
+                      Fejezet összefoglalója
+                    </div>
+                    <p className="text-sm text-slate-700 leading-relaxed font-medium">
+                      {activeChapter.summary}
+                    </p>
                   </div>
                 )}
 
@@ -463,6 +521,72 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
 
               </div>
             ) : null}
+
+            {/* END-OF-COURSE STRUCTURED SUMMARY (shown on last chapter) */}
+            {activeChapter &&
+              course.chapters &&
+              course.chapters.length > 0 &&
+              course.chapters[course.chapters.length - 1]?.id === activeChapter.id && (
+                <div className="bg-emerald-50/60 border border-emerald-200 rounded-3xl p-6 sm:p-8 shadow-sm space-y-4">
+                  <div className="flex items-center gap-2 text-xs font-black text-emerald-950 uppercase tracking-wider">
+                    <Award size={18} className="text-emerald-600" />
+                    <span>Tananyag végi összefoglaló</span>
+                  </div>
+
+                  {course.chapters.some((c) => c.summary?.trim()) && (
+                    <div className="space-y-2">
+                      <div className="text-xs font-bold text-emerald-900">
+                        Legfontosabb szakmai tudnivalók fejezetenként:
+                      </div>
+                      <ul className="space-y-2 text-sm text-emerald-950/90">
+                        {course.chapters
+                          .filter((c) => c.summary?.trim())
+                          .map((c, idx) => (
+                            <li key={c.id} className="flex items-start gap-2.5">
+                              <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
+                              <span>
+                                <strong>{idx + 1}. {c.title}:</strong> {c.summary}
+                              </span>
+                            </li>
+                          ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-emerald-200/80">
+                    <div className="text-xs text-emerald-900 font-semibold">
+                      Elsajátított fejezetek: {progress?.completed_chapter_ids.length ?? 0} / {course.chapters.length}
+                      {(course.key_terms?.length || 0) > 0 && ` • Kulcsfogalmak: ${course.key_terms?.length} db`}
+                    </div>
+                    {resolvedRelatedQuizzes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {resolvedRelatedQuizzes.length === 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('quiz-player', { quizId: resolvedRelatedQuizzes[0].id })}
+                            title={resolvedRelatedQuizzes[0].title}
+                            className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            <Zap size={15} /> Tudásellenőrző kvíz indítása
+                          </button>
+                        ) : (
+                          resolvedRelatedQuizzes.map((q) => (
+                            <button
+                              key={q.id}
+                              type="button"
+                              onClick={() => onNavigate('quiz-player', { quizId: q.id })}
+                              className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer max-w-full"
+                            >
+                              <Zap size={14} className="shrink-0" />
+                              <span className="truncate">{q.title}</span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
           </div>
 
         </div>

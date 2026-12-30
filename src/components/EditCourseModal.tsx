@@ -27,9 +27,13 @@ import {
   Image as ImageIcon,
   Video,
   FolderOpen,
+  ShieldAlert,
+  CheckSquare,
+  Target,
+  Award,
 } from 'lucide-react';
-import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus } from '../lib/supabase';
-import { saveCourse } from '../services/learningService';
+import type { LearningCourse, LearningChapter, KeyTermItem, CourseDifficulty, TargetAudience, LearningStatus, Quiz } from '../lib/supabase';
+import { saveCourse, listQuizzes } from '../services/learningService';
 import { uploadLearningImage } from '../services/learningMediaService';
 import { getContrastTextColor } from '../services/siteSettingsService';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
@@ -114,6 +118,20 @@ function serializeCourseBlocks(blocks: ContentBlock[]): string {
         }
         return lines.join('\n\n');
       }
+      if (block.type === 'checklist') {
+        const items = (block.checkItems || [])
+          .map((item) => item.text?.trim())
+          .filter(Boolean)
+          .map((txt) => `- [ ] ${txt}`);
+        return items.join('\n');
+      }
+      if (block.type === 'highlight') {
+        const prefix = block.highlightTitle?.trim() || block.highlightType || 'Kiemelés';
+        return block.content?.trim() ? `**${prefix}:** ${block.content.trim()}` : '';
+      }
+      if (block.type === 'warning') {
+        return block.content?.trim() ? `**Figyelmeztetés:** ${block.content.trim()}` : '';
+      }
       return block.content?.trim() || '';
     })
     .filter(Boolean);
@@ -137,6 +155,7 @@ interface CourseStudioSnapshot {
   featuredImage: string;
   videoUrl: string;
   tags: string[];
+  relatedQuizIds: string[];
   status: LearningStatus;
   chapters: Array<{
     id: string;
@@ -169,6 +188,7 @@ function buildCourseStudioSnapshot(input: {
   featuredImage: string;
   videoUrl: string;
   tagsStr: string;
+  relatedQuizIds: string[];
   status: LearningStatus;
   chapters: LearningChapter[];
   keyTerms: KeyTermItem[];
@@ -187,6 +207,7 @@ function buildCourseStudioSnapshot(input: {
     featuredImage: input.featuredImage,
     videoUrl: input.videoUrl,
     tags: input.tagsStr.split(',').map((t) => t.trim()).filter(Boolean),
+    relatedQuizIds: [...input.relatedQuizIds],
     status: input.status,
     chapters: input.chapters.map((c) => ({
       id: c.id,
@@ -248,6 +269,8 @@ export default function EditCourseModal({
   const [featuredImage, setFeaturedImage] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [tagsStr, setTagsStr] = useState('');
+  const [relatedQuizIds, setRelatedQuizIds] = useState<string[]>([]);
+  const [availableQuizzes, setAvailableQuizzes] = useState<Quiz[]>([]);
   const [status, setStatus] = useState<LearningStatus>('published');
   const [chapters, setChapters] = useState<LearningChapter[]>([]);
   const [keyTerms, setKeyTerms] = useState<KeyTermItem[]>([]);
@@ -344,6 +367,7 @@ export default function EditCourseModal({
       const initFeaturedImage = course.featured_image || '';
       const initVideoUrl = course.video_url || '';
       const initTagsStr = course.tags?.join(', ') || '';
+      const initRelatedQuizIds = Array.isArray(course.related_quiz_ids) ? course.related_quiz_ids : [];
       const initStatus = course.status || 'published';
       const initChapters = course.chapters || [];
       const initKeyTerms = course.key_terms || [];
@@ -361,6 +385,7 @@ export default function EditCourseModal({
       setFeaturedImage(initFeaturedImage);
       setVideoUrl(initVideoUrl);
       setTagsStr(initTagsStr);
+      setRelatedQuizIds(initRelatedQuizIds);
       setStatus(initStatus);
       setChapters(initChapters);
       setKeyTerms(initKeyTerms);
@@ -381,6 +406,7 @@ export default function EditCourseModal({
           featuredImage: initFeaturedImage,
           videoUrl: initVideoUrl,
           tagsStr: initTagsStr,
+          relatedQuizIds: initRelatedQuizIds,
           status: initStatus,
           chapters: initChapters,
           keyTerms: initKeyTerms,
@@ -420,6 +446,7 @@ export default function EditCourseModal({
       setFeaturedImage(initFeaturedImage);
       setVideoUrl('');
       setTagsStr(initTagsStr);
+      setRelatedQuizIds([]);
       setStatus(initStatus);
       setChapters(initChapters);
       setKeyTerms([]);
@@ -440,6 +467,7 @@ export default function EditCourseModal({
           featuredImage: initFeaturedImage,
           videoUrl: '',
           tagsStr: initTagsStr,
+          relatedQuizIds: [],
           status: initStatus,
           chapters: initChapters,
           keyTerms: [],
@@ -470,6 +498,21 @@ export default function EditCourseModal({
     studioUrlRef.current = typeof window !== 'undefined' ? window.location.href : '';
   }, [course, partnerId, isOpen]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    listQuizzes({ partnerId: partnerId || undefined, includeAll: !partnerId })
+      .then((list) => {
+        if (active) setAvailableQuizzes(list);
+      })
+      .catch(() => {
+        if (active) setAvailableQuizzes([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, partnerId]);
+
   const currentSnapshotJson = useMemo(
     () =>
       JSON.stringify(
@@ -487,6 +530,7 @@ export default function EditCourseModal({
           featuredImage,
           videoUrl,
           tagsStr,
+          relatedQuizIds,
           status,
           chapters,
           keyTerms,
@@ -506,6 +550,7 @@ export default function EditCourseModal({
       featuredImage,
       videoUrl,
       tagsStr,
+      relatedQuizIds,
       status,
       chapters,
       keyTerms,
@@ -612,6 +657,7 @@ export default function EditCourseModal({
         setFeaturedImage(snap.featuredImage);
         setVideoUrl(snap.videoUrl || '');
         setTagsStr(snap.tags.join(', '));
+        setRelatedQuizIds(Array.isArray(snap.relatedQuizIds) ? snap.relatedQuizIds : []);
         setStatus(snap.status);
         const restoredChapters: LearningChapter[] = snap.chapters.map((c) => ({
           id: c.id,
@@ -974,7 +1020,9 @@ export default function EditCourseModal({
     );
   };
 
-  const handleAddCourseBlock = (blockType: 'text' | 'image' | 'video') => {
+  const handleAddCourseBlock = (
+    blockType: 'text' | 'image' | 'video' | 'highlight' | 'checklist' | 'warning'
+  ) => {
     if (!activeChapter) return;
     const chapterId = activeChapter.id;
     updateActiveChapterBlocks(
@@ -988,9 +1036,10 @@ export default function EditCourseModal({
             content: activeChapter.content.trim(),
           });
         }
+        const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         if (blockType === 'image') {
           base.push({
-            id: `blk-img-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: `blk-img-${suffix}`,
             type: 'image',
             imageUrl: '',
             imageAlt: '',
@@ -1003,7 +1052,7 @@ export default function EditCourseModal({
           });
         } else if (blockType === 'video') {
           base.push({
-            id: `blk-vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: `blk-vid-${suffix}`,
             type: 'video',
             videoUrl: '',
             videoEmbedCode: '',
@@ -1013,9 +1062,33 @@ export default function EditCourseModal({
             videoWidth: 'normal',
             videoAlign: 'center',
           });
+        } else if (blockType === 'highlight') {
+          base.push({
+            id: `blk-hl-${suffix}`,
+            type: 'highlight',
+            highlightType: 'Szakmai tipp',
+            highlightTitle: 'Gyakorlati feladat',
+            content: '',
+          });
+        } else if (blockType === 'checklist') {
+          base.push({
+            id: `blk-chk-${suffix}`,
+            type: 'checklist',
+            checkItems: [
+              { id: `ci-${suffix}-1`, text: '1. lépés: Szükséges eszközök és anyagok előkészítése' },
+              { id: `ci-${suffix}-2`, text: '2. lépés: Munkafolyamat elvégzése és ellenőrzése' },
+            ],
+          });
+        } else if (blockType === 'warning') {
+          base.push({
+            id: `blk-warn-${suffix}`,
+            type: 'warning',
+            warningType: 'safety',
+            content: '',
+          });
         } else {
           base.push({
-            id: `blk-text-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: `blk-text-${suffix}`,
             type: 'text',
             content: '',
           });
@@ -1220,6 +1293,7 @@ export default function EditCourseModal({
         featured_image: featuredImage.trim(),
         video_url: videoUrl.trim() || undefined,
         tags,
+        related_quiz_ids: relatedQuizIds,
         chapters,
         key_terms: keyTerms,
         status,
@@ -1736,6 +1810,31 @@ export default function EditCourseModal({
                   );
                 })()}
 
+                {/* Learning Objectives Preview (LearningCourse.content) */}
+                {content.trim() && (
+                  <div
+                    onClick={previewMode === 'editor' ? () => setSelectedTarget('course') : undefined}
+                    className={`bg-sky-50/70 border border-sky-200 rounded-3xl ${
+                      previewWidth === 'mobile' ? 'p-4 space-y-2' : 'p-6 space-y-3'
+                    } ${
+                      previewMode === 'editor'
+                        ? `cursor-pointer transition-all ${
+                            selectedTarget === 'course' ? 'ring-2 ring-accent/70' : 'hover:border-sky-300'
+                          }`
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 text-xs font-black text-sky-900 uppercase tracking-wider">
+                      <Target size={15} className="text-sky-600" />
+                      <span>Tanulási célok • Mit fogsz megtanulni?</span>
+                    </div>
+                    <ArticleContentRenderer
+                      content={content}
+                      forceMobileLayout={previewWidth === 'mobile'}
+                    />
+                  </div>
+                )}
+
                 {/* Mobile / Compact Chapter Switcher inside Preview */}
                 {chapters.length > 0 && (
                   <div className="bg-white rounded-2xl border border-gray-200 p-3 shadow-2xs space-y-2">
@@ -1831,6 +1930,46 @@ export default function EditCourseModal({
                   </div>
                 )}
 
+                {/* End-of-Course Structured Summary Preview (shown on last chapter) */}
+                {activeChapter &&
+                  chapters.length > 0 &&
+                  chapters[chapters.length - 1]?.id === activeChapter.id && (
+                    <div
+                      className={`bg-emerald-50/60 border border-emerald-200 rounded-3xl ${
+                        previewWidth === 'mobile' ? 'p-4 space-y-3' : 'p-6 space-y-4'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 text-xs font-black text-emerald-950 uppercase tracking-wider">
+                        <Award size={16} className="text-emerald-600" />
+                        <span>Tananyag végi összefoglaló</span>
+                      </div>
+                      {chapters.some((c) => c.summary?.trim()) && (
+                        <ul className="space-y-1.5 text-xs text-emerald-950/90">
+                          {chapters
+                            .filter((c) => c.summary?.trim())
+                            .map((c, idx) => (
+                              <li key={c.id} className="flex items-start gap-2">
+                                <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                                <span>
+                                  <strong>{idx + 1}. {c.title}:</strong> {c.summary}
+                                </span>
+                              </li>
+                            ))}
+                        </ul>
+                      )}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200/70 text-[11px] text-emerald-900 font-semibold">
+                        <span>
+                          Kulcsfogalmak: {keyTerms.length} db • Fejezetek: {chapters.length} db
+                        </span>
+                        {relatedQuizIds.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold">
+                            Tudásellenőrző kvíz kapcsolva ({relatedQuizIds.length})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                 {/* Key Terms Student Card */}
                 {keyTerms.length > 0 && (
                   <div
@@ -1916,15 +2055,36 @@ export default function EditCourseModal({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
-                      Bevezető Szöveg
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-bold" style={{ color: mutedTextColor }}>
+                        Tanulási célok és bevezető (Mit fog megtanulni?)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          flushPendingHistory();
+                          immediateHistoryRef.current = true;
+                          const template = [
+                            '- **Mit fogsz megtanulni:** ',
+                            '- **Elsajátított ismeretek:** ',
+                            '- **Gyakorlati feladat:** ',
+                            '- **Elvárt kompetencia:** ',
+                          ].join('\n');
+                          setContent((prev) => (prev.trim() ? `${prev.trim()}\n\n${template}` : template));
+                        }}
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-lg cursor-pointer"
+                        style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                      >
+                        + Célok sablon
+                      </button>
+                    </div>
                     <textarea
-                      rows={3}
+                      rows={5}
+                      placeholder="Rövid, mérhető tanulási célok és elvárt kompetenciák (Markdown támogatott)..."
                       value={content}
                       onChange={(e) => setContent(e.target.value)}
                       style={fieldStyle}
-                      className="et-admin-input w-full p-2.5 text-xs font-medium"
+                      className="et-admin-input w-full p-2.5 text-xs font-medium leading-relaxed"
                     />
                   </div>
 
@@ -2247,6 +2407,52 @@ export default function EditCourseModal({
                       className="w-full border rounded-xl px-3 py-2 text-xs font-medium"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-xs font-bold mb-1" style={{ color: mutedTextColor }}>
+                      Kapcsolódó tudásellenőrző kvízek ({relatedQuizIds.length})
+                    </label>
+                    {availableQuizzes.length === 0 ? (
+                      <div
+                        className="text-[11px] rounded-xl border px-3 py-2"
+                        style={{ borderColor: cardBorder, color: mutedTextColor }}
+                      >
+                        Nincs elérhető kvíz a rendszerben.
+                      </div>
+                    ) : (
+                      <div
+                        className="max-h-36 overflow-y-auto rounded-xl border p-2 space-y-1"
+                        style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                      >
+                        {availableQuizzes.map((q) => {
+                          const checked = relatedQuizIds.includes(q.id);
+                          return (
+                            <label
+                              key={q.id}
+                              className="flex items-center gap-2 text-xs cursor-pointer px-1.5 py-1 rounded hover:bg-white/5"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  flushPendingHistory();
+                                  immediateHistoryRef.current = true;
+                                  setRelatedQuizIds((prev) =>
+                                    e.target.checked
+                                      ? [...prev, q.id]
+                                      : prev.filter((id) => id !== q.id)
+                                  );
+                                }}
+                              />
+                              <span className="truncate font-medium" style={{ color: textColor }}>
+                                {q.title}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
 
@@ -2454,6 +2660,30 @@ export default function EditCourseModal({
                           >
                             <Video size={12} /> Videó blokk
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('highlight')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Sparkles size={12} /> Gyakorlati feladat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('checklist')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <CheckSquare size={12} /> Ellenőrzőlista
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('warning')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <ShieldAlert size={12} /> Figyelmeztetés
+                          </button>
                         </div>
                       </div>
                     </div>
@@ -2488,6 +2718,30 @@ export default function EditCourseModal({
                           >
                             <Video size={11} /> Videó
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('highlight')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <Sparkles size={11} /> Gyakorlat
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('checklist')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <CheckSquare size={11} /> Lista
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCourseBlock('warning')}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
+                            style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                          >
+                            <ShieldAlert size={11} /> Védelem
+                          </button>
                         </div>
                       </div>
 
@@ -2515,6 +2769,12 @@ export default function EditCourseModal({
                                   ? 'Kép–szöveg blokk'
                                   : block.type === 'video'
                                   ? 'Videó blokk'
+                                  : block.type === 'highlight'
+                                  ? 'Gyakorlati feladat / Kiemelés'
+                                  : block.type === 'checklist'
+                                  ? 'Munkafolyamat-ellenőrzőlista'
+                                  : block.type === 'warning'
+                                  ? 'Munkavédelmi figyelmeztetés'
                                   : block.type === 'text'
                                   ? 'Szöveg blokk'
                                   : `${block.type} blokk`}
@@ -2950,6 +3210,132 @@ export default function EditCourseModal({
                                 </div>
                               );
                             })()}
+
+                            {block.type === 'highlight' && (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Típus
+                                    </label>
+                                    <select
+                                      value={block.highlightType || 'Szakmai tipp'}
+                                      onChange={(e) =>
+                                        handleUpdateCourseBlock(
+                                          block.id,
+                                          { highlightType: e.target.value as ContentBlock['highlightType'] },
+                                          true
+                                        )
+                                      }
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                    >
+                                      <option value="Szakmai tipp" style={{ backgroundColor: cardBg, color: textColor }}>Szakmai tipp</option>
+                                      <option value="Fontos" style={{ backgroundColor: cardBg, color: textColor }}>Fontos</option>
+                                      <option value="Jó tudni" style={{ backgroundColor: cardBg, color: textColor }}>Jó tudni</option>
+                                      <option value="Figyelem" style={{ backgroundColor: cardBg, color: textColor }}>Figyelem</option>
+                                      <option value="Biztonság" style={{ backgroundColor: cardBg, color: textColor }}>Biztonság</option>
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                      Cím
+                                    </label>
+                                    <input
+                                      type="text"
+                                      placeholder="pl. Gyakorlati feladat"
+                                      value={block.highlightTitle || ''}
+                                      onChange={(e) => handleUpdateCourseBlock(block.id, { highlightTitle: e.target.value })}
+                                      style={fieldStyle}
+                                      className="w-full border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                  </div>
+                                </div>
+                                <textarea
+                                  rows={4}
+                                  placeholder="Gyakorlati feladat leírása, szükséges eszközök, lépések vagy önellenőrző kérdések..."
+                                  value={block.content || ''}
+                                  onChange={(e) => handleUpdateCourseBlock(block.id, { content: e.target.value })}
+                                  style={fieldStyle}
+                                  className="et-admin-input w-full px-2.5 py-2 text-xs leading-relaxed"
+                                />
+                              </div>
+                            )}
+
+                            {block.type === 'checklist' && (
+                              <div className="space-y-2">
+                                {(block.checkItems || []).map((item, cIdx) => (
+                                  <div key={item.id || cIdx} className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={item.text}
+                                      onChange={(e) => {
+                                        const nextItems = (block.checkItems || []).map((ci, i) =>
+                                          i === cIdx ? { ...ci, text: e.target.value } : ci
+                                        );
+                                        handleUpdateCourseBlock(block.id, { checkItems: nextItems });
+                                      }}
+                                      style={fieldStyle}
+                                      className="flex-1 border rounded-xl px-2.5 py-1.5 text-xs font-medium"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextItems = (block.checkItems || []).filter((_, i) => i !== cIdx);
+                                        handleUpdateCourseBlock(block.id, { checkItems: nextItems }, true);
+                                      }}
+                                      className="p-1.5 rounded-lg text-red-400 hover:bg-red-500/15 cursor-pointer"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </div>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextItems = [
+                                      ...(block.checkItems || []),
+                                      { id: `ci-${Date.now()}`, text: `${(block.checkItems || []).length + 1}. lépés...` },
+                                    ];
+                                    handleUpdateCourseBlock(block.id, { checkItems: nextItems }, true);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer"
+                                  style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                                >
+                                  <Plus size={11} /> Lépés hozzáadása
+                                </button>
+                              </div>
+                            )}
+
+                            {block.type === 'warning' && (
+                              <div className="space-y-2">
+                                <select
+                                  value={block.warningType || 'safety'}
+                                  onChange={(e) =>
+                                    handleUpdateCourseBlock(
+                                      block.id,
+                                      { warningType: e.target.value as ContentBlock['warningType'] },
+                                      true
+                                    )
+                                  }
+                                  style={fieldStyle}
+                                  className="w-full border rounded-xl px-2 py-1.5 text-xs font-bold"
+                                >
+                                  <option value="safety" style={{ backgroundColor: cardBg, color: textColor }}>Munkavédelmi figyelmeztetés</option>
+                                  <option value="warning" style={{ backgroundColor: cardBg, color: textColor }}>Általános figyelmeztetés</option>
+                                  <option value="technical" style={{ backgroundColor: cardBg, color: textColor }}>Műszaki előírás</option>
+                                  <option value="specialist" style={{ backgroundColor: cardBg, color: textColor }}>Szakember bevonása szükséges</option>
+                                </select>
+                                <textarea
+                                  rows={3}
+                                  placeholder="Munkavédelmi vagy műszaki figyelmeztetés szövege..."
+                                  value={block.content || ''}
+                                  onChange={(e) => handleUpdateCourseBlock(block.id, { content: e.target.value })}
+                                  style={fieldStyle}
+                                  className="et-admin-input w-full px-2.5 py-2 text-xs leading-relaxed"
+                                />
+                              </div>
+                            )}
                           </div>
                         );
                       })}
