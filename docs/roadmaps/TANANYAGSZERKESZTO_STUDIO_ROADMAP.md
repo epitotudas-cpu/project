@@ -1,335 +1,430 @@
 # ÉpítőTudás – Tananyagszerkesztő Stúdió
-## Fejlesztési térkép és megvalósítási terv
+## Teljes fejlesztési roadmap és megvalósítási terv
 
-**Dokumentum státusza:** tervezési alap  
-**Dátum:** 2026. december 29.  
-**Érintett termék:** ÉpítőTudás  
-**Cél:** a jelenlegi tananyagszerkesztő továbbfejlesztése egy teljes képernyős, élő előnézetes digitális szakmai tankönyv-stúdióvá.
+**Dokumentum státusza:** élő fejlesztési roadmap  
+**Utolsó frissítés:** 2026. december 30.  
+**Repository:** `epitotudas-cpu/project`  
+**Fő ág:** `main`  
+**Projekt:** ÉpítőTudás – Tanulási Rendszer és Tananyagszerkesztő Stúdió
 
 ---
 
-## 1. Vízió és alapelvek
+## 1. Vízió
 
-A Tananyagszerkesztő Stúdió ne egy kis felugró ablak legyen, hanem egy teljes oldalas munkafelület. A szerkesztő a tananyag elkészítése közben ugyanazt a megjelenést lássa, amit a tanuló a nyilvános oldalon.
+A Tananyagszerkesztő Stúdió célja, hogy az ÉpítőTudás oktatói modern, jól strukturált, látványos és interaktív szakmai tananyagokat készíthessenek. A tananyag ne egyszerű szöveges cikk legyen képekkel, hanem digitális szakmai oktatóanyag: képekkel, videókkal, interaktív jelölésekkel, 3D modellekkel, animált folyamatokkal és tudásellenőrzéssel.
 
-A cél nem egy új, párhuzamos oktatási rendszer létrehozása. A meglévő Tanulási Rendszerre, annak tananyagaira és fejezeteire építünk, a meglévő működés megőrzésével.
+A hosszú távú cél egy olyan egységes szerkesztői munkakörnyezet, amelyben az oktató:
+- hagyományos szöveges és strukturált tananyagot készít;
+- képet, videót és dokumentumot használ;
+- képeken nyilakat, számozásokat és kattintható magyarázatokat helyez el;
+- meglévő 3D modelleket tölt fel és tesz interaktívvá;
+- egyszerű 3D szerkezeteket közvetlenül a szerkesztőben állít össze;
+- rétegeket, metszeteket és robbantott ábrákat készít;
+- lépésenkénti, animált szakmai folyamatokat állít össze;
+- interaktív feladatokat kapcsol a tananyaghoz.
 
-### Alapelvek
+A tanuló mindezt a tananyagoldalon, külön alkalmazás telepítése nélkül, asztali és mobil böngészőből használhatja.
 
-- **Digitális szakmai tankönyv:** visszafogott, jól olvasható, gyakorlatközpontú megjelenés.
-- **Teljes képernyős stúdió:** ne a jelenlegi kis modalban történjen a teljes szerkesztés.
-- **Élő előnézet:** a szerkesztő folyamatosan lássa a tanulói nézetet.
-- **Jobb oldali beállítássáv:** a kiválasztott tananyag, fejezet vagy tartalmi elem beállításai itt jelenjenek meg.
-- **Médiatár:** a képek és fájlok központi R2-tárhelyen legyenek, jogosultságokkal és eredetinformációval.
-- **Újrafelhasználhatóság:** ugyanaz az engedélyezett gyártói média több tananyagban is felhasználható legyen, felesleges újrafeltöltés nélkül.
-- **Jogosultság és licenc:** a feltöltés önmagában nem jelent szabad felhasználási engedélyt.
-- **Mobilos olvashatóság:** a szerkesztő elsősorban nagy képernyőn legyen hatékony, a tanulói oldal viszont mobilon is legyen jól használható.
-- **Fokozatos fejlesztés:** minden lépés előtt ellenőrzés, kis módosítási kör és teszt.
+## 2. Alapelvek és korlátok
 
-## 2. A stúdió tervezett munkafelülete
+### 2.1. Meglévő rendszer megőrzése
 
-### Fő elrendezés
+- A fejlesztés a jelenlegi Tanulási Rendszerre, tananyagokra, fejezetekre és tartalomrendererre épül.
+- Nem készül párhuzamos tananyag- vagy szerkesztőrendszer.
+- A meglévő mentési, jogosultsági és megjelenítési működést meg kell őrizni.
+- A meglévő tananyagoknak változtatás nélkül továbbra is működniük kell.
+- Új adatbázis-séma vagy router/navigáció módosítás nem része az alapértelmezett megoldásnak.
+- Ha egy új képességhez séma-, router- vagy több fájlt érintő változás szükséges, előbb hatásvizsgálat és külön jóváhagyás kell.
 
-1. **Központi munkaterület:** a tananyag élő, tanulói megjelenése.
-2. **Jobb oldali tulajdonságpanel:** a kijelölt elem beállításai – például cím, szöveg, kép, képaláírás, videó, forrás és megjelenési mód.
-3. **Felső eszközsáv:** tananyag címe, mentési állapot, előnézeti mód, visszavonás/újra, mentés és publikálási műveletek – csak a meglévő jogosultságokkal összhangban.
-4. **Opcionális tartalomvázlat:** fejezetek és blokkok gyors áttekintése. Ez csak akkor kerüljön be, ha a használhatósági terv indokolja; nem veheti el a helyet az élő előnézettől.
+### 2.2. Fejlesztési munkamódszer
 
-### Szerkesztési élmény
+- Minden szakasz előtt read-only technikai audit.
+- A legkisebb biztonságos módosítási kör.
+- Nincs automatikus refaktor, cleanup vagy architektúraváltás.
+- A tesztelés különítse el a kódellenőrzést, a mockolt böngészős tesztet és az éles integrációs tesztet.
+- Nem igazolt működés nem jelölhető késznek.
+- Élesítés és Git-művelet csak külön engedéllyel.
+- Netlify preview/deploy nem használható.
 
-- A tananyag megnyitásakor a teljes oldalas stúdió jelenjen meg.
-- A szerkesztő a központi előnézetben kiválaszthasson egy fejezetet vagy tartalmi elemet.
-- A jobb oldali panel mindig a kiválasztott elemhez tartozó beállításokat mutassa.
-- A változtatások előnézete mentés előtt is frissüljön.
-- Legyen egyértelmű a különbség a még nem mentett, a mentett és a publikált állapot között.
-- A kilépés vagy bezárás ne veszítse el észrevétlenül a módosításokat; legyen egyértelmű figyelmeztetés a nem mentett változásokról.
+### 2.3. Biztonság és jogosultság
 
-## 3. Tartalmi elemek – a digitális tankönyv építőkockái
+- A fájlfeltöltés önmagában nem jelent nyilvános felhasználási engedélyt.
+- A tanári, partneri és adminisztrátori hozzáférés a meglévő jogosultsági rendszerhez igazodjon.
+- A privát fájlok hozzáférése nem alapulhat pusztán publikus URL-en.
+- A 3D modellek és egyéb fájlok szerveroldali típus-, méret- és jogosultságellenőrzést igényelnek.
+- Külső 3D modell vagy beágyazott tartalom nem kaphat korlátlan hozzáférést az alkalmazás környezetéhez.
 
-A tartalom ne kizárólag hosszú szövegből álljon. A szerkesztő fokozatosan támogassa az alábbi elemeket:
+---
 
-| Elem | Elvárt működés |
-|---|---|
-| Cím és bekezdés | Tagolt, jól olvasható szakmai szöveg |
-| Kép | Feltöltés vagy médiatárból kiválasztás, képaláírás és forrás |
-| Kép és szöveg | Kétoszlopos vagy egymás alatti elrendezés, mobilon megfelelő tördeléssel |
-| Képgaléria | Több kép rendezett bemutatása |
-| YouTube-videó | Link beillesztése, ellenőrzött beágyazás és rövid magyarázat |
-| Szakmai tipp | Elkülönített, visszafogott kiemelés |
-| Figyelmeztetés | Veszély, munkavédelmi vagy technológiai kockázat jól felismerhető jelzése |
-| Munkafolyamat | Számozott, lépésenkénti bemutatás |
-| Ellenőrzőlista | Gyakorlati ellenőrzési pontok |
-| Tudásellenőrzés | A meglévő kvízrendszerrel összehangolt kérdések |
-| Letölthető dokumentum | Engedélyezett PDF vagy más dokumentum hivatkozása |
-| 3D szemléltetés | Csak a támogatott fájlformátumok és biztonságos megjelenítés ellenőrzése után |
+## 3. Jelenlegi rendszer és elkészült képességek
 
-| Interaktív képmagyarázat | Képen elhelyezhető, szerkeszthető nyilak, vonalak, pontok és számozások |
-| Kattintható magyarázópont | A tanuló a jelölésre kattintva vagy koppintva részletes magyarázatot kap |
+Az alábbi állapot a korábbi fejlesztési és tesztelési jelentések alapján készült. A státuszok a dokumentum frissítésekor ismert állapotot tükrözik; a külön jelölt blokkolt éles teszteket nem szabad teljes éles igazolásként értelmezni.
 
-### 3.1. Interaktív képmagyarázatok és jelölések
+### 3.1. Tananyag- és szerkesztőrendszer
 
-A tanár a médiatárból kiválasztott vagy saját maga által feltöltött képen szerkeszthető jelöléseket helyezhessen el.
+| Terület | Megvalósult képesség | Állapot |
+|---|---|---|
+| Tananyag- és fejezetkezelés | Meglévő LearningCourse / LearningChapter rendszer | Kész |
+| Tartalomrenderer | Markdown és strukturált tartalomblokkok megjelenítése | Kész |
+| Tananyagszerkesztő Stúdió | Teljes képernyős szerkesztési munkafelület | Kész |
+| Előnézet és szerkesztési állapot | Élő előnézet, mentési állapot és kilépésvédelem | Kész |
+| Visszavonás / újra | Undo/Redo, szerkesztési előzmények | Kész |
+| Képfeltöltés | Meglévő learning-media Edge Function és R2-feltöltési útvonal | Kész |
+| Kép–szöveg blokkok | Képigazítás, méret, képaláírás, forrás, több bekezdés | Kész |
+| Videóblokkok | YouTube és Vimeo videóblokkok | Kész |
+| Média újrafelhasználása | Aktuális tananyag és munkamenet képeinek/videóinak újrafelhasználása | Kész, korlátozott médiakör |
+| Oktatásmódszertani blokkok | Célok, összefoglalók, kiemelések, figyelmeztetések, checklist | Kész |
+| Kapcsolódó kvízek | Tananyaghoz kapcsolt publikált kvízek megjelenítése és indítása | Kész |
+| Kérdésszintű diagnosztika | Kérdésenkénti eredmény és magyarázat a támogatott láthatósági szabályokkal | Kész |
+
+### 3.2. Tanulói funkciók és tudásmegtartás
+
+| Terület | Megvalósult képesség | Állapot |
+|---|---|---|
+| Tanulási folytatás | Utoljára megnyitott fejezet visszaállítása | Kész |
+| Interaktív checklist | Fejezetenkénti, felhasználóhoz kötött állapot | Kész |
+| Kvízeredmények | Próbálkozások és tananyagvégi összesítés | Kész |
+| Ismétlési javaslatok | Sikertelen, gyengébb vagy régebbi eredmények alapján | Kész |
+| Kérdésszintű eredménytárolás | `learning_quiz_question_outcomes` és szerveroldali mentés | Implementálva; éles hitelesített teszt hiányos |
+| Kérdésstatisztikák | Korábbi próbálkozások összehasonlítása | Implementálva; éles integrációs teszt hiányos |
+| Intelligens ismétlőlista | Kérdésenkénti prioritások | Implementálva; éles integrációs teszt hiányos |
+| Célzott ismétlés | Kiválasztott hibás kérdések célzott gyakorlása | Implementálva; éles integrációs teszt hiányos |
+
+### 3.3. 6D-2B éles ellenőrzési korlát
+
+A korábbi ellenőrzések szerint:
+- TypeScript, ESLint, diff-check és build sikeres.
+- Vitest: 46 tesztfájl, 402/402 teszt sikeres.
+- A `learning-quiz` Edge Function v5 ACTIVE.
+- A szerveroldali RPC-jogosultságok és az anon hozzáférés tiltása ellenőrizve.
+- A célzott mód mockolt böngészős tesztjei sikeresek.
+- Az éles HTTP validációs hibatesztek sikeresek.
+
+**Még nem igazolt teljesen:** valódi bejelentkezett felhasználóval végzett célzott kvízbeküldés, a kérdésszintű rekordok éles mentése és visszaolvasása, valamint az élő vizsgamód / `score_only` regressziós teszt. Ezekhez biztonságos tesztfelhasználói munkamenet szükséges.
+
+### 3.4. Git-állapot megjegyzés
+
+A roadmap frissítésekor ismert fejlesztési állapot:
+- korábbi igazolt alap commit: `65b72a8`;
+- a 6D-2B fejlesztésekhez kapcsolódó helyi módosítások és migrációs fájlok a korábbi jelentések szerint még nem voltak commitolva/pusholva;
+- több, nem kapcsolódó helyi módosítás is jelen volt.
+
+Ezért a roadmapben leírt funkciók implementáltsága nem jelenti automatikusan azt, hogy minden kapcsolódó helyi változás már a GitHub `main` ágon is megtalálható. A Git-állapotot külön kell ellenőrizni a fejlesztés folytatásakor. A jelen dokumentum frissítése önálló dokumentációs commit.
+
+---
+
+## 4. A teljes fejlesztési roadmap
+
+A már elkészült 2A–6D fejlesztések után a következő nagy fejlesztési terület a 7. fázis: interaktív és vizuális tananyagkészítés.
+
+### 7A – Interaktív képmagyarázó és annotációs szerkesztő
+
+**Cél:** az oktató egy képen pontos, szerkeszthető szakmai jelöléseket és kattintható magyarázatokat tudjon elhelyezni.
 
 **Szerkesztői funkciók:**
-- Nyíl hozzáadása, húzása, forgatása, méretezése és törlése.
-- Vonal, kör/pont és számozott jelölés elhelyezése.
-- A jelöléshez cím és részletes szakmai magyarázat rendelése.
-- A jelölések sorrendjének és megjelenésének kezelése.
-- A jelölések pontos pozíciójának megőrzése eltérő képernyőméreteken is.
-- Élő előnézet a tanulói nézethez igazodva.
+- nyíl hozzáadása, mozgatása, forgatása, méretezése és törlése;
+- vonal, kör, pont, keret és számozott jelölés;
+- szín, vonalvastagság és jelölési stílus beállítása;
+- cím és részletes magyarázat hozzárendelése;
+- jelölések sorrendjének és láthatóságának kezelése;
+- visszavonás és újra, ha a meglévő szerkesztési mechanizmus biztonságosan kiterjeszthető.
 
-**Tanulói működés:**
-- A nyíl vagy jelölő vizuálisan mutassa a kép megfelelő részét.
-- Kattintásra vagy érintésre jelenjen meg a hozzá tartozó magyarázat.
-- A magyarázat legyen billentyűzettel is elérhető, és mobilon se igényeljen precíz egérmozdulatot.
-- A jelölések ne takarják el indokolatlanul a fontos képrészleteket.
+**Tanulói funkciók:**
+- kattintásra vagy érintésre megjelenő magyarázat;
+- mobilon is könnyen kiválasztható jelölések;
+- billentyűzettel használható interakciók;
+- reszponzív pozíciók, amelyek nem csúsznak el képméretezéskor.
 
-**Fontos különbség:** a nyíl önmagában lehet egyszerű vizuális jelölés, a magyarázópont pedig interaktív tartalmi elem. A stúdió mindkettőt támogassa, akár ugyanazon a képen együtt.
+**Elfogadási feltételek:**
+- a mentett jelölések a tanulói oldalon ugyanazon képrészletre mutatnak;
+- a jelölések méretezés és reszponzív tördelés mellett is helyesek;
+- a magyarázat kattintással, érintéssel és billentyűzettel is elérhető;
+- a régi képblokkok változatlanul működnek.
 
-**Elfogadási feltétel:** a tanár által elhelyezett és elmentett jelölések a tanulói oldalon ugyanazon a képrészleten jelenjenek meg; a magyarázat kattintással és érintéssel is megnyitható legyen.
+### 7B – GLB/GLTF modellfeltöltés és interaktív megjelenítő
 
-**Fontos:** a fenti lista célállapot, nem azt jelenti, hogy minden elem már létezik vagy azonnal megvalósítható a jelenlegi adatmodellben.
+**Cél:** meglévő 3D modellek feltöltése, ellenőrzött tárolása és tananyagba illesztése.
 
-## 4. Központi médiatár és R2
+**Tervezett formátumok:**
+- elsődlegesen GLB;
+- GLTF csak a kapcsolódó erőforrások és útvonalak biztonságos kezelésével.
 
-### 4.1. Tárolási elv
+**Funkciók:**
+- modellfeltöltés;
+- modell előnézete a szerkesztőben;
+- forgatás, nagyítás és mozgatás;
+- kamera alaphelyzetbe állítása;
+- teljes képernyős megjelenítés, ha a meglévő UI ezt támogatja;
+- háttér és megjelenítési beállítások;
+- modellhez tartozó cím, leírás és forrás;
+- tanulói oldali interaktív megjelenítés.
 
-A képek, videófájlok, dokumentumok és – ha a technikai vizsgálat igazolja – 3D fájlok az R2 tárhelyre kerüljenek. Az alkalmazás a fájlokhoz tartozó adatokat és jogosultságokat a meglévő adatkezelési megoldásokon keresztül kezelje.
+**Technikai vizsgálati pontok:**
+- Three.js és React Three Fiber alkalmassága;
+- GLB/GLTF parser és függőségek;
+- fájlméret- és MIME-ellenőrzés;
+- modellgeometria, textúra és memóriahasználat;
+- R2 hozzáférés és jogosultság;
+- külső erőforrások és nem megbízható modellek kockázatai.
 
-Az R2 önmagában nem jogosultságkezelő rendszer. A hozzáférést az ÉpítőTudás hitelesítési és jogosultsági logikájának kell ellenőriznie. Privát fájloknál nem szabad pusztán egy nyilvános URL-re hagyatkozni.
+**Elfogadási feltételek:**
+- támogatott modell feltölthető és mentés után is megjelenik;
+- a modell interaktívan forgatható és nagyítható;
+- jogosulatlan felhasználó nem fér hozzá privát modellhez;
+- gyengébb mobil eszközön is van használható fallback vagy érthető hibaállapot.
 
-### 4.2. Saját tanári fájlok
+### 7C – Saját egyszerű 3D szerkesztő
 
-- A tanár által feltöltött fájl alapértelmezés szerint a saját médiatárában jelenjen meg.
-- Más tanár ne lássa és ne használhassa automatikusan.
-- Megosztás csak külön, kifejezett engedéllyel történjen.
-- A tanár a saját tananyagaiban használhassa fel a saját fájljait.
+**Cél:** az oktató külső modellezőprogram nélkül is össze tudjon állítani egyszerű szakmai szerkezeteket.
 
-### 4.3. Gyártói fájlok
+**Elsőként támogatandó objektumok:**
+- doboz / téglatest;
+- henger;
+- gömb;
+- sík és egyszerű felület;
+- később profilok és egyéb építőipari formák, ha indokolt.
 
-A gyártó a partneri felületén tölthet fel például:
+**Szerkesztési műveletek:**
+- objektum létrehozása és törlése;
+- pozíció, forgatás és méretezés;
+- objektum kijelölése;
+- szín és alapanyag-jellegű megjelenés;
+- objektum duplikálása;
+- objektumok elrejtése és megjelenítése;
+- csoportosítás, ha a kezdeti modellstruktúra ezt biztonságosan támogatja;
+- pontos méretadatok megadása.
 
-- termékfotókat;
-- műszaki rajzokat;
-- PDF adatlapokat;
-- beépítési útmutatókat;
-- oktatóvideókat;
-- 3D modelleket és egyéb szakmai fájlokat.
+**Oktatási célú kimenet:**
+- egyszerű zsaluzat- és szerkezeti összeállítások;
+- réteges fal- és födémszerkezetek;
+- egyszerű csomópontok;
+- alkatrészek elhelyezése és egymáshoz viszonyított bemutatása.
 
-A gyártó fájlonként vagy jól körülhatárolt fájlcsoportonként adhassa meg a felhasználási feltételeket.
+**Elfogadási feltételek:**
+- a szerkesztőben létrehozott modell menthető és újranyitható;
+- a geometria és transzformációk nem változnak meg újranyitáskor;
+- a tanulói megjelenítő ugyanazt a modellt mutatja;
+- a szerkesztő használható marad a meglévő tananyagoknál.
 
-### 4.4. Tervezett engedélytípusok
+### 7D – 3D rétegek, robbantott ábrák és metszetek
 
-| Engedély | Jelentés |
-|---|---|
-| Privát | Csak a gyártó és az általa engedélyezett felhasználók férnek hozzá |
-| Oktatási felhasználás | Az engedélyezett tanárok beilleszthetik saját tananyagaikba |
-| Nyilvános megjelenítés | A tartalom a meghatározott feltételekkel nyilvános tananyagban is megjelenhet |
-| Letöltés engedélyezése | A fájl letölthető is, ha ezt a gyártó külön engedélyezi |
+**Cél:** összetett szerkezetek felépítésének és belső részeinek szemléltetése.
 
-Az engedélyek pontos hatályát, időtartamát, területi és felhasználási korlátait a gyártó által elfogadott feltételeknek kell meghatározniuk. A „nyilvánosan megjeleníthető” és a „letölthető” ne legyen automatikusan ugyanaz.
+**Funkciók:**
+- objektumok és rétegek csoportosítása;
+- rétegek ki- és bekapcsolása;
+- rétegek áttetszővé tétele;
+- robbantott nézet;
+- robbantási távolság szabályozása;
+- metszősík és metszetnézet;
+- rétegenkénti címke és magyarázat;
+- alaphelyzet és mentett nézetek.
 
-### 4.5. Felhasználás és visszavonás
+**Elfogadási feltételek:**
+- a tanuló önállóan be- és kikapcsolhatja a rétegeket;
+- a robbantott nézet nem módosítja az eredeti modell geometriáját;
+- a mentett nézetek reprodukálhatók;
+- a funkciók mobilon is vezérelhetők.
 
-- A tanár a médiatárban lássa a fájl forrását és felhasználási feltételeit.
-- Beillesztés előtt a rendszer ellenőrizze, hogy az adott tanár és tananyag jogosult-e a felhasználásra.
-- A rendszer tartsa nyilván, mely tananyagok hivatkoznak egy gyártói fájlra.
-- A gyártó visszavonási kérelme ne törölje észrevétlenül a fájlt vagy ne törje el csendben a tananyagokat.
-- Visszavonáskor legyen ellenőrizhető folyamat: érintett tananyagok listája, értesítés, felülvizsgálat és a licencfeltételek szerinti további megjelenítés kezelése.
-- A fájl cseréje vagy új verziója ne változtassa meg észrevétlenül a már felhasznált tartalmat.
+### 7E – Animált szakmai folyamatok
 
-**Jogi ellenőrzési pont:** a gyártó feltöltési nyilatkozatának és a tanárok felhasználási feltételeinek rendezniük kell a szerzői jogokat, a licenc terjedelmét, a visszavonást és a már publikált tananyagok kezelését. Ezt élesítés előtt jogilag ellenőrizni kell.
+**Cél:** a kivitelezési és szerelési folyamatok időben, lépésről lépésre legyenek bemutathatók.
 
-## 5. Fejlesztési útvonal – mérföldkövek
+**Funkciók:**
+- lépések és idővonal;
+- objektumok mozgatása, megjelenítése és elrejtése;
+- rétegek fokozatos hozzáadása;
+- lejátszás, szünet, előre- és visszalépés;
+- sebességszabályozás;
+- lépésenkénti magyarázat;
+- animációhoz kapcsolt ellenőrző kérdés.
 
-### 0. fázis – Kiinduló állapot és biztonsági audit
+**Példák:**
+- zsaluzat összeállítása;
+- vasalás elhelyezése;
+- betonozási folyamat;
+- falrétegek felépítése;
+- szerkezeti elemek szerelési sorrendje.
 
-**Cél:** pontosan tudjuk, mi van már készen, és mit szabad módosítani.
+**Elfogadási feltételek:**
+- az animáció ugyanúgy fut a szerkesztői előnézetben és a tanulói oldalon;
+- a lejátszás megállítható és visszaléptethető;
+- a lépésekhez tartozó magyarázat szinkronban marad;
+- a mozgás nem okoz használhatatlan teljesítményproblémát.
 
-Feladatok:
-- A jelenlegi Tanulási Rendszer és szerkesztő működésének ellenőrzése.
-- A tananyag- és fejezetadatok tényleges mezőinek ellenőrzése.
-- A tanulói megjelenítő működésének ellenőrzése.
-- A meglévő R2 feltöltési és hozzáférési folyamatok feltérképezése.
-- A gyártói és tanári szerepkörök, jogosultságok áttekintése.
-- A meglévő komponensek és szolgáltatások újrafelhasználhatóságának felmérése.
+### 7F – Interaktív 3D oktatási feladatok
 
-**Késznek tekinthető, ha:** van dokumentált jelenállapot, fájllista, kockázatlista és olyan terv, amely nem feltételez nem létező mezőket vagy funkciókat.
+**Cél:** a tanuló ne csak nézze, hanem aktívan használja és értelmezze a 3D modellt.
 
-### 1. fázis – A stúdió felületének megtervezése
+**Tervezett feladatok:**
+- szerkezeti elem felismerése;
+- megfelelő réteg kiválasztása;
+- hibás elhelyezés felismerése;
+- szerelési sorrend összeállítása;
+- hiányzó elem azonosítása;
+- kattintható 3D hotspotok;
+- modellhez kapcsolt kérdések és visszajelzések.
 
-**Cél:** a teljes képernyős munkafelület és az interakciók rögzítése a kód módosítása előtt.
+**Elfogadási feltételek:**
+- a feladat eredménye a meglévő tanulási és kvízrendszerrel összehangolt;
+- a tanulói válaszok nem fedik fel előre a megoldást;
+- a feladat mobilon és billentyűzettel is használható;
+- a meglévő eredmény- és jogosultsági logika nem sérül.
 
-Feladatok:
-- Teljes oldalas elrendezés megtervezése.
-- Központi élő előnézet meghatározása.
-- Jobb oldali beállítássáv megtervezése.
-- Felső eszközsáv és mentési állapot megtervezése.
-- Asztali és mobil tanulói megjelenés megtervezése.
-- Nem mentett módosítások és kilépési helyzetek megtervezése.
+### 7G – Közös vizuális tananyag-eszköztár és minőségbiztosítás
 
-**Késznek tekinthető, ha:** a fő képernyő és a legfontosabb szerkesztési folyamatok egyértelműen bemutathatók és jóváhagyhatók.
+**Cél:** a képes, 3D és animált tartalmak egységesen kezelhetők és újrafelhasználhatók legyenek.
 
-### 2. fázis – Teljes képernyős szerkesztő és élő előnézet
-
-**Cél:** a jelenlegi kis szerkesztőablak helyett használható stúdió legyen.
-
-Feladatok:
-- A meglévő tananyagszerkesztés teljes oldalas megjelenítése.
-- Jobb oldali beállítássáv.
-- Központi tanulói előnézet.
-- A meglévő tananyag- és fejezetmezők szerkesztése.
-- Mentési állapot és nem mentett változások kezelése.
-
-**Késznek tekinthető, ha:** a meglévő tananyag szerkeszthető a stúdióban, és az előnézet a tanulói megjelenítéssel egyezik.
-
-### 3. fázis – Képek és YouTube-videók
-
-**Cél:** a tananyag fejezetei ne csak szöveget tartalmazhassanak.
-
-Feladatok:
-- Fejezetenkénti kép hozzáadása és előnézete.
-- Képaláírás és forrás megadása, ha a meglévő tárolás ezt biztonságosan lehetővé teszi.
-- YouTube-link beillesztése és érvényességének ellenőrzése.
-- Biztonságos beágyazás.
-- A tanulói oldali megjelenítés ellenőrzése.
-- Mobilos megjelenés tesztelése.
-
-**Késznek tekinthető, ha:** a szerkesztőben hozzáadott kép és videó a tanulói oldalon is helyesen jelenik meg, és mentés után is megmarad.
-
-### 4. fázis – Tartalmi blokkok
-
-**Cél:** a tananyag valódi, jól tagolt digitális szakmai tankönyvvé váljon.
-
-Feladatok:
-- Kép és szöveg kombinációja.
-- Interaktív képmagyarázat: szerkeszthető nyilak, vonalak, pontok és számozások elhelyezése.
-- Kattintható magyarázópontok, amelyek a tanulói oldalon szakmai leírást nyitnak meg.
-- A jelölések pozíciójának és működésének ellenőrzése asztali és mobil nézetben.
-- Szakmai tipp és figyelmeztetés.
-- Számozott munkafolyamat.
-- Ellenőrzőlista.
-- Letölthető dokumentum.
-- A meglévő kvízekkel való összehangolás.
-
-**Késznek tekinthető, ha:** a tanár egy változatos, jól olvasható leckét tud létrehozni, és a tanulói oldal ugyanazt a tartalmat helyesen jeleníti meg.
-
-### 5. fázis – Központi médiatár
-
-**Cél:** a tanárok és gyártók fájljainak rendezett, jogosultságvezérelt kezelése.
-
-Feladatok:
-- Saját tanári médiatár.
-- Gyártói médiatár.
-- R2 feltöltés és fájlmegjelenítés.
-- Kategóriák, keresés és szűrés.
-- Forrás és licencinformáció megjelenítése.
-- Engedélyezett fájl beillesztése a tananyagba.
-- A felhasználások nyilvántartása.
-
-**Késznek tekinthető, ha:** a tanár csak a saját és számára engedélyezett fájlokat látja, és a gyártói fájl újrafeltöltés nélkül, szabályosan beilleszthető.
-
-### 6. fázis – 3D és fejlettebb szemléltetés
-
-**Cél:** összetett szerkezeti és termékbemutatók támogatása.
-
-Feladatok:
-- A gyártók által használt 3D fájlformátumok felmérése.
-- Böngészőben biztonságosan megjeleníthető formátumok kiválasztása.
-- 3D előnézet és tananyagba illesztés.
-- Nagy fájlok, teljesítmény és mobilos korlátok tesztelése.
-
-**Késznek tekinthető, ha:** a kiválasztott fájlformátumok megbízhatóan megjelennek, és a fájlok hozzáférése továbbra is jogosultságvezérelt.
-
-### 7. fázis – Próbaüzem és élesítés
-
-**Cél:** a rendszer valós tanárokkal és gyártói tartalmakkal is ellenőrzött legyen.
-
-Feladatok:
-- Próba egy saját tanári képpel.
-- Próba egy engedélyezett gyártói képpel.
-- Próba egy YouTube-videóval.
-- Próba egy PDF-fel.
-- Jogosultsági tesztek különböző szerepkörökkel.
-- Mentés, szerkesztés, előnézet és publikálás tesztelése.
-- Hibák javítása és csak ezután élesítés.
-
-**Késznek tekinthető, ha:** a tanár, a gyártó és a tanuló szerepkörében is sikeresek a tesztek, és nincs ismert jogosultsági vagy adatvesztési hiba.
+**Feladatok:**
+- képmagyarázatok és 3D tartalmak közös médiakezelési elve;
+- címek, leírások, források és alternatív szövegek;
+- betöltési állapotok és hibakezelés;
+- modell- és animációméret-korlátok;
+- teljesítménymérés;
+- hozzáférhetőségi ellenőrzés;
+- tanulói és szerkesztői előnézet egyezősége;
+- régi tananyagok regressziós tesztje.
 
 ---
 
-## 6. Szerepkörök és felelősségek
+## 5. Javasolt technológiai irány
 
-| Szerepkör | Fő jogosultság |
-|---|---|
-| Adminisztrátor | A platform működésének és jogosultságainak kezelése |
-| Gyártó / partner | Saját fájlok feltöltése, leírása és felhasználási engedélyeinek kezelése |
-| Tanár / oktató | Saját tananyagok szerkesztése, saját és engedélyezett médiák felhasználása |
-| Tanuló | Publikált tananyagok megtekintése és a kapcsolódó feladatok elvégzése |
+A technológiai döntés a 7. fázis read-only auditjának eredménye után véglegesíthető. Előzetes irány:
 
-A szerepkörök pontos jogosultságait a jelenlegi ÉpítőTudás jogosultsági rendszeréhez kell igazítani. Nem hozunk létre párhuzamos szerepkör- vagy hozzáféréskezelést.
+| Terület | Vizsgálandó megoldás | Megjegyzés |
+|---|---|---|
+| 3D renderelés | Three.js | WebGL-alapú 3D megjelenítés |
+| React integráció | React Three Fiber | React-kompatibilis 3D jelenet |
+| 3D segédeszközök | Drei | Kamera, vezérlés és gyakori 3D elemek |
+| Modellformátum | GLB / GLTF | Elsődleges csereformátum |
+| Modelloptimalizálás | glTF Transform és kapcsolódó eszközök | Csak audit és biztonsági vizsgálat után |
+| Képmagyarázat | meglévő rendererhez illeszkedő SVG/HTML annotációs réteg | A képpozíciók normalizált koordinátákkal tárolhatók, ha a meglévő blokkstruktúra támogatja |
+| Animáció | 3D jelenet idővonal- és állapotkezelése | A kezdeti körben egyszerű, determinisztikus animációk |
 
-## 7. Minőségi és elfogadási feltételek
+A technológiai táblázat javaslat, nem telepítési vagy architektúradöntés. Csomag telepítése előtt ellenőrizni kell a jelenlegi függőségeket, a buildet, a böngészőtámogatást és a bundle méretet.
 
-Minden mérföldkőnél ellenőrizni kell:
+---
 
-- A meglévő tananyagok továbbra is megnyithatók.
-- A régi tananyagok tartalma nem sérül.
-- A mentés és a kilépés kiszámítható.
-- Az előnézet és a tanulói megjelenítés egyezik.
-- A fájlok hozzáférése nem válik véletlenül nyilvánossá.
-- A tanár nem lát más tanár privát fájljaihoz hozzáférést.
-- A gyártói fájl csak a megadott engedéllyel használható.
-- A mobilos tanulói nézet olvasható.
-- A meglévő router és adatbázisséma változatlan marad, kivéve ha később külön, indokolt és jóváhagyott döntés születik.
+## 6. Adat- és tartalomkezelési elvek
 
-## 8. Módosítási és fejlesztési korlátok
+### 6.1. Meglévő tartalomblokkok elsődlegessége
 
-A projekt biztonságos továbbfejlesztéséhez:
+Elsőként azt kell megvizsgálni, hogy a meglévő `[EPITOTUDAS_BLOCKS_DATA:...]` tartalomformátum és a jelenlegi renderer képes-e az új elemek tárolására és megjelenítésére.
 
-- Elsőként mindig a meglévő kód és adatfolyam megértése történjen meg.
-- Ne legyen automatikus refaktor, takarítás vagy architektúraváltás.
-- A router és az adatbázisséma nem módosítható ebben a tervben.
-- Egy konkrét javítás lehetőleg legfeljebb egy-két fájlt érintsen.
-- Ha egy feladat kettőnél több fájlt, új adatmezőt, sémamódosítást vagy routerváltoztatást igényel, a munka álljon meg, készüljön hatásvizsgálat, és külön döntés szükséges.
-- Minden módosítás után célzott teszt, majd buildellenőrzés szükséges.
-- Élesítés előtt legyen ellenőrizhető commit és visszaállítási lehetőség.
+Lehetséges tartalmi típusok:
+- image annotation;
+- 3D model viewer;
+- 3D scene;
+- 3D layer/exploded view;
+- 3D animation;
+- interactive 3D task.
 
-**Fontos realitás:** a teljes stúdió és a jogosultságvezérelt médiatár várhatóan több, egymástól elkülönített fejlesztési lépésből áll. Nem szabad egyetlen nagy módosításként bevezetni. A fenti korlátok miatt minden fázist külön kell felmérni és jóváhagyni.
+Ezek csak tervezett logikai típusok; a konkrét mezők és tárolási forma az audit után határozható meg.
+
+### 6.2. Mentés és kompatibilitás
+
+- A meglévő mentési útvonalat kell újrahasználni, ha az biztonságosan támogatja az új tartalmat.
+- A régi blokkokat az új renderernek változtatás nélkül kell megjelenítenie.
+- Ismeretlen vagy hibás új blokk ne törje össze a teljes tananyagoldalt.
+- Nagy 3D bináris fájlt ne tároljunk közvetlenül a tananyag JSON-ban; a tananyag a biztonságosan elérhető fájlra és a szükséges megjelenítési adatokra hivatkozzon.
+- A modell szerkesztési leírását és a modellfájlt külön kell kezelni, ha ezt a meglévő infrastruktúra lehetővé teszi.
+
+### 6.3. Médiabiztonság
+
+- Fájlméret- és formátumkorlátozás.
+- MIME és fájlszerkezet ellenőrzése.
+- GLTF külső erőforrás-hivatkozásainak ellenőrzése.
+- Modellbetöltéskor idő- és memóriahatárok.
+- Jogosultságellenőrzés feltöltéskor és megjelenítéskor.
+- Privát és publikus média elválasztása a meglévő R2 biztonsági modell szerint.
+
+---
+
+## 7. Teljesítmény, reszponzivitás és hozzáférhetőség
+
+Minden új vizuális funkciónál kötelező ellenőrizni:
+
+- 390 × 844 mobil;
+- 768 × 1024 tablet;
+- 1440 × 900 desktop;
+- vízszintes túlcsordulás;
+- betöltési idő és bundle-növekedés;
+- WebGL hiánya vagy hibája;
+- memóriahasználat és nagy modell kezelése;
+- billentyűzetes vezérlés;
+- érintéses vezérlés;
+- szöveges alternatíva és magyarázat;
+- loading, empty és error állapotok.
+
+A 3D nem lehet az egyetlen információhordozó: a szerkezeti magyarázatnak szövegesen is elérhetőnek kell maradnia.
+
+---
+
+## 8. Fejlesztési és tesztelési kapuk
+
+Minden szakasz az alábbi kapukon haladjon át:
+
+1. **Read-only audit:** jelenlegi kód, adatfolyam, jogosultság és függőségek.
+2. **Hatókör:** pontosan mely fájlok és működések érintettek.
+3. **Kockázatvizsgálat:** mentés, adatkompatibilitás, hozzáférés, teljesítmény.
+4. **Jóváhagyás:** csak a felhasználó kifejezett engedélyével indulhat a módosítás.
+5. **Implementáció:** a legkisebb biztonságos változtatás.
+6. **Automatikus tesztek:** TypeScript, ESLint, Vitest, diff-check és build.
+7. **Böngészős teszt:** szerkesztő, előnézet, tanulói nézet, mobil és desktop.
+8. **Éles integrációs teszt:** csak biztonságos tesztadatokkal és megfelelő jogosultsággal.
+9. **Git és élesítés:** külön engedély alapján.
+
+Egy szakasz csak akkor jelölhető késznek, ha a hozzá tartozó elfogadási feltételeket ténylegesen ellenőrizték.
+
+---
 
 ## 9. Haladáskövető
 
-Ezt a táblázatot minden fejlesztési alkalommal frissíteni kell. A státusz csak ellenőrzött eredmény alapján változhat.
+| Azonosító | Fázis | Státusz | Megjegyzés |
+|---|---|---|---|
+| 2A–2C | Tananyag- és Stúdióalapok | Kész | Meglévő tananyag- és renderer-rendszer |
+| 3A | Képfeltöltés | Kész | learning-media és R2 |
+| 3B | Kép–szöveg blokkok | Kész | Reszponzív megjelenítés |
+| 3C | Videókezelés | Kész | YouTube és Vimeo |
+| 3D | Média újrafelhasználása | Kész, korlátozott | Aktuális tananyag és munkamenet |
+| 4 | Oktatásmódszertani elemek | Kész | Célok, összefoglalók és gyakorlati blokkok |
+| 5 | Rendszervalidáció | Kész | A korábbi validáció hatókörében |
+| 6A | Tanulási folytatás | Kész | Fejezetpozíció és navigáció |
+| 6B | Interaktív checklist | Kész | Felhasználó- és fejezetszintű állapot |
+| 6C-1 | Kapcsolódó tudásellenőrzés | Kész | Publikált kvízek |
+| 6C-2 | Tanulói eredmények | Kész | Kvízszintű statisztikák |
+| 6D-1 | Ismétlési javaslatok | Kész | Kvízszintű ajánlások |
+| 6D-2A | Kérdésszintű diagnosztika | Kész | Eredmények és szűrés |
+| 6D-2B-1 | Kérdésszintű tartós mentés | Implementálva | Éles hitelesített teszt hiányos |
+| 6D-2B-2 | Eredmények összehasonlítása | Implementálva | Éles visszaolvasási teszt hiányos |
+| 6D-2B-3 | Intelligens ismétlőlista | Implementálva | Mockolt E2E sikeres |
+| 6D-2B-4 | Célzott ismétlés | Implementálva | Éles hitelesített teszt hiányos |
+| 7.0 | Vizuális fejlesztések technikai auditja | Következő | READ-ONLY felmérés |
+| 7A | Interaktív képmagyarázó | Tervezett | Nyilak, jelölések, hotspotok |
+| 7B | GLB/GLTF feltöltés és megjelenítő | Tervezett | Meglévő modellek |
+| 7C | Saját 3D szerkesztő | Tervezett | Egyszerű szerkezeti modellek |
+| 7D | Rétegek, robbantott ábrák, metszetek | Tervezett | 3D oktatási nézetek |
+| 7E | Animált szakmai folyamatok | Tervezett | Idővonalas bemutatók |
+| 7F | Interaktív 3D feladatok | Tervezett | Tanulói interakciók |
+| 7G | Közös vizuális eszköztár és minőségbiztosítás | Tervezett | Integráció és regresszió |
 
-| Fázis | Állapot | Megjegyzés |
-|---|---|---|
-| 0. Kiinduló állapot és audit | Tervezett | A korábbi részleges auditot teljesíteni és frissíteni kell |
-| 1. Stúdió felületének terve | Tervezett | Elrendezés és működési terv jóváhagyása |
-| 2. Teljes képernyős szerkesztő | Tervezett | Élő előnézet és jobb oldali panel |
-| 3. Képek és YouTube | Tervezett | Fejezetenkénti média |
-| 4. Tartalmi blokkok | Tervezett | Tankönyvszerű leckeelemek |
-| 5. Központi médiatár | Tervezett | R2 és jogosultságok |
-| 6. 3D szemléltetés | Tervezett | Formátum- és teljesítményvizsgálat |
-| 7. Próbaüzem és élesítés | Tervezett | Szerepkörös tesztek |
-
-### Munkamenet-szabály
-
-Minden fejlesztési alkalom végén frissíteni kell:
-1. Melyik fázison dolgoztunk?
-2. Mi készült el ténylegesen?
-3. Mely fájlok változtak?
-4. Milyen tesztek futottak le, és mi lett az eredmény?
-5. Mi a következő konkrét lépés?
-6. Van-e nyitott döntés vagy kockázat?
-
-Így egy megszakadt beszélgetés után is ebből a dokumentumból folytatható a munka.
+**Státuszszabály:** a „Kész” a megvalósított és a korábbi jelentések szerint ellenőrzött funkciót jelöli. Az „Implementálva” nem jelent teljes éles integrációs igazolást. A „Tervezett” nem megvalósított funkció.
 
 ---
 
 ## 10. Következő konkrét lépés
 
-**Nem a kódolással kezdünk.** Először a 0. fázis auditját zárjuk le, majd elkészítjük és jóváhagyjuk a teljes képernyős stúdió képernyőtervét.
+**7.0 – Read-only technikai audit.**
 
-Az első fejlesztési cél a teljes képernyős szerkesztő és az élő előnézet legyen. A médiatár, a gyártói engedélyek, a videók és a 3D modellek ennek a stúdiónak a későbbi, egymásra épülő képességei.
+Az auditnak választ kell adnia:
+- hogyan bővíthető a meglévő `EditCourseModal` és `ArticleContentRenderer`;
+- a meglévő tartalomblokk-formátum alkalmas-e képmagyarázat és 3D tartalom tárolására;
+- milyen 3D csomagok vannak már a projektben;
+- a jelenlegi `learning-media` és R2 megoldás alkalmas-e GLB/GLTF fájlokra;
+- hogyan valósítható meg a feltöltött modell és a saját 3D szerkesztő közös tananyagba illesztése;
+- milyen fájlokat érintene az első fejlesztés;
+- milyen kockázatok és teljesítménykorlátok vannak.
 
-**A dokumentum a projekt közös fejlesztési térképe.** A státuszokat csak ténylegesen elvégzett és ellenőrzött munka után szabad frissíteni.
+Az audit után a javasolt első implementációs egység a 7A vagy – ha a technikai függőségek ezt indokolják – a 7B legyen. A végleges sorrendet az audit tényei alapján kell meghatározni.
+
+**A roadmap nem jelent automatikus fejlesztési engedélyt.** Minden implementációs szakasz külön jóváhagyást igényel.
