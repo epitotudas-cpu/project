@@ -3,6 +3,15 @@ import { AlertTriangle, CheckSquare, Check, Lightbulb, ShieldCheck, ExternalLink
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { parseBlocksFromContent, parseAndSanitizeVideoInput, SOURCE_TYPE_MAP } from './EditArticleModal';
 
+function hashChecklistText(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
 function renderImageSourceLine(source?: string, sourceUrl?: string, compact = false) {
   const trimmedSource = source?.trim() || '';
   const label = trimmedSource
@@ -326,11 +335,17 @@ export function ArticleContentRenderer({
   showSources = false,
   emptyText = 'A cikk tartalma hamarosan elérhető...',
   forceMobileLayout = false,
+  interactiveChecklist = false,
+  checklistCheckedMap,
+  onToggleChecklistItem,
 }: {
   content: string;
   showSources?: boolean;
   emptyText?: string;
   forceMobileLayout?: boolean;
+  interactiveChecklist?: boolean;
+  checklistCheckedMap?: Record<string, string>;
+  onToggleChecklistItem?: (itemKey: string, itemText: string) => void;
 }) {
   const { blocks, sources } = parseBlocksFromContent(content);
   const [activeLightboxImg, setActiveLightboxImg] = useState<{ url: string; alt: string; caption?: string } | null>(null);
@@ -784,19 +799,90 @@ export function ArticleContentRenderer({
               ? block.checkItems.filter((item) => item && typeof item.text === 'string' && item.text.trim())
               : [];
             if (checkItems.length === 0) return null;
-            return (
-              <div key={block.id || index} className="my-8 bg-gray-50 p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
-                <div className="font-bold text-gray-900 text-base flex items-center gap-2">
-                  <CheckSquare size={18} className="text-accent" /> Minőségellenőrző Ellenőrzőlista
-                </div>
-                <div className="space-y-2.5">
-                  {checkItems.map((item) => (
-                    <div key={item.id} className="flex items-center gap-3 text-sm md:text-base text-gray-800 font-medium">
-                      <div className="w-5 h-5 rounded-md border border-accent/40 bg-accent/10 flex items-center justify-center text-accent shrink-0">
-                        <Check size={14} strokeWidth={3} />
+
+            if (!interactiveChecklist) {
+              return (
+                <div key={block.id || index} className="my-8 bg-gray-50 p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
+                  <div className="font-bold text-gray-900 text-base flex items-center gap-2">
+                    <CheckSquare size={18} className="text-accent" /> Minőségellenőrző Ellenőrzőlista
+                  </div>
+                  <div className="space-y-2.5">
+                    {checkItems.map((item, itemIdx) => (
+                      <div key={item.id || `static-${itemIdx}`} className="flex items-center gap-3 text-sm md:text-base text-gray-800 font-medium">
+                        <div className="w-5 h-5 rounded-md border border-accent/40 bg-accent/10 flex items-center justify-center text-accent shrink-0">
+                          <Check size={14} strokeWidth={3} />
+                        </div>
+                        <span>{item.text}</span>
                       </div>
-                      <span>{item.text}</span>
-                    </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            }
+
+            const blockKey =
+              typeof block.id === 'string' && block.id.trim()
+                ? block.id.trim()
+                : `chk-pos-${index}-${hashChecklistText(checkItems.map((i) => i.text.trim()).join('\u001f'))}`;
+            const seenItemKeys = new Set<string>();
+            const resolvedItems = checkItems.map((item, itemIdx) => {
+              const trimmedText = item.text.trim();
+              const baseItemId =
+                typeof item.id === 'string' && item.id.trim()
+                  ? item.id.trim()
+                  : `idx-${itemIdx}`;
+              let itemKey = `${blockKey}::${baseItemId}`;
+              if (seenItemKeys.has(itemKey)) {
+                itemKey = `${blockKey}::${baseItemId}::${itemIdx}`;
+              }
+              seenItemKeys.add(itemKey);
+              const isChecked = checklistCheckedMap?.[itemKey] === trimmedText;
+              return { item, itemKey, trimmedText, isChecked };
+            });
+
+            const completedCount = resolvedItems.filter((entry) => entry.isChecked).length;
+
+            return (
+              <div key={blockKey} className="my-8 bg-gray-50 p-5 sm:p-6 rounded-3xl border border-gray-200 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="font-bold text-gray-900 text-base flex items-center gap-2">
+                    <CheckSquare size={18} className="text-accent" /> Minőségellenőrző Ellenőrzőlista
+                  </div>
+                  <span className="text-xs font-extrabold px-2.5 py-1 rounded-full bg-white border border-gray-200 text-gray-700">
+                    {completedCount} / {resolvedItems.length} kész
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {resolvedItems.map(({ item, itemKey, trimmedText, isChecked }) => (
+                    <button
+                      key={itemKey}
+                      type="button"
+                      role="checkbox"
+                      aria-checked={isChecked}
+                      onClick={() => onToggleChecklistItem?.(itemKey, trimmedText)}
+                      className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-2xl border text-left transition-all flex items-center gap-3 cursor-pointer ${
+                        isChecked
+                          ? 'bg-emerald-50/80 border-emerald-200 text-gray-500'
+                          : 'bg-white border-gray-200 hover:border-accent/50 text-gray-800'
+                      }`}
+                    >
+                      <span
+                        className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                          isChecked
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-gray-300 bg-white text-transparent'
+                        }`}
+                      >
+                        <Check size={14} strokeWidth={3} />
+                      </span>
+                      <span
+                        className={`text-sm md:text-base font-medium leading-snug ${
+                          isChecked ? 'line-through text-gray-500' : 'text-gray-800'
+                        }`}
+                      >
+                        {item.text}
+                      </span>
+                    </button>
                   ))}
                 </div>
               </div>

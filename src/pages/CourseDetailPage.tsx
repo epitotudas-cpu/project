@@ -61,6 +61,38 @@ function writeSavedChapterId(userId: string, courseId: string, chapterId: string
   }
 }
 
+function getChecklistStorageKey(userId: string, courseId: string, chapterId: string): string {
+  return `course_checklist_${userId}_${courseId}_${chapterId}`;
+}
+
+function readChecklistMap(storageKey: string): Record<string, string> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage || !storageKey) return {};
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof key === 'string' && key && typeof value === 'string' && value.trim()) {
+        result[key] = value.trim();
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function writeChecklistMap(storageKey: string, map: Record<string, string>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage || !storageKey) return;
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
+  } catch {
+    // ignore storage quota/security errors
+  }
+}
+
 export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
@@ -74,6 +106,10 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   const [actionError, setActionError] = useState<string | null>(null);
   const [togglingChapter, setTogglingChapter] = useState(false);
   const [savingTermId, setSavingTermId] = useState<string | null>(null);
+  const [checklistState, setChecklistState] = useState<{
+    key: string;
+    items: Record<string, string>;
+  }>({ key: '', items: {} });
   const togglingRef = useRef(false);
   const savingTermRef = useRef(false);
   const chapterTopRef = useRef<HTMLDivElement | null>(null);
@@ -144,6 +180,41 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       writeSavedChapterId(userId, course.id, activeChapterId);
     }
   }, [userId, course?.id, activeChapterId]);
+
+  const currentChecklistKey =
+    course?.id && activeChapterId
+      ? getChecklistStorageKey(userId, course.id, activeChapterId)
+      : '';
+
+  useEffect(() => {
+    if (!currentChecklistKey) {
+      setChecklistState({ key: '', items: {} });
+      return;
+    }
+    setChecklistState({
+      key: currentChecklistKey,
+      items: readChecklistMap(currentChecklistKey),
+    });
+  }, [currentChecklistKey]);
+
+  const handleToggleChecklistItem = useCallback(
+    (itemKey: string, itemText: string) => {
+      if (!currentChecklistKey || !itemKey || !itemText.trim()) return;
+      const trimmed = itemText.trim();
+      setChecklistState((prev) => {
+        if (prev.key !== currentChecklistKey) return prev;
+        const nextItems = { ...prev.items };
+        if (nextItems[itemKey] === trimmed) {
+          delete nextItems[itemKey];
+        } else {
+          nextItems[itemKey] = trimmed;
+        }
+        writeChecklistMap(currentChecklistKey, nextItems);
+        return { key: currentChecklistKey, items: nextItems };
+      });
+    },
+    [currentChecklistKey]
+  );
 
   const scrollToChapterTop = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -260,6 +331,7 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
     activeChapter && progress?.completed_chapter_ids.includes(activeChapter.id)
   );
   const clampedProgressPercent = Math.min(100, Math.max(0, Number(progress?.progress_percent || 0)));
+  const isChecklistReady = Boolean(currentChecklistKey && checklistState.key === currentChecklistKey);
 
   return (
     <div className="bg-[#f8fafc] text-[#1e293b] min-h-screen pb-20">
@@ -522,6 +594,9 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                 <ArticleContentRenderer
                   content={activeChapter.content || ''}
                   emptyText="A fejezet tartalma hamarosan elérhető..."
+                  interactiveChecklist={isChecklistReady}
+                  checklistCheckedMap={isChecklistReady ? checklistState.items : undefined}
+                  onToggleChecklistItem={handleToggleChecklistItem}
                 />
 
                 {/* KEY TERMS IN CHAPTER */}
