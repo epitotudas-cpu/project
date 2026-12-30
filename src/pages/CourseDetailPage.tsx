@@ -183,6 +183,114 @@ function buildQuizPerformanceStats(
   };
 }
 
+const LOW_SCORE_THRESHOLD_PERCENT = 75;
+const REFRESH_AGE_DAYS = 14;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+type QuizRecommendationType = 'retry_low_or_failed' | 'performance_drop' | 'knowledge_refresh';
+
+interface QuizRecommendationItem {
+  type: QuizRecommendationType;
+  message: string;
+  detail: string;
+}
+
+interface QuizReviewRecommendation {
+  needsRetry: boolean;
+  failedLatest: boolean;
+  lowScoreLatest: boolean;
+  hasPerformanceDrop: boolean;
+  dropPoints: number | null;
+  needsKnowledgeRefresh: boolean;
+  daysSinceLastAttempt: number | null;
+  items: QuizRecommendationItem[];
+}
+
+function buildQuizReviewRecommendation(
+  stats: QuizPerformanceStats,
+  nowMs: number = Date.now()
+): QuizReviewRecommendation {
+  if (stats.attemptCount === 0 || !stats.latestAttempt) {
+    return {
+      needsRetry: false,
+      failedLatest: false,
+      lowScoreLatest: false,
+      hasPerformanceDrop: false,
+      dropPoints: null,
+      needsKnowledgeRefresh: false,
+      daysSinceLastAttempt: null,
+      items: [],
+    };
+  }
+
+  const failedLatest = stats.latestAttempt.passed === false;
+  const lowScoreLatest =
+    stats.latestPercentage !== null && stats.latestPercentage < LOW_SCORE_THRESHOLD_PERCENT;
+  const needsRetry = failedLatest || lowScoreLatest;
+
+  const hasPerformanceDrop =
+    stats.attemptCount >= 2 && stats.deltaFromFirst !== null && stats.deltaFromFirst < 0;
+  const dropPoints =
+    hasPerformanceDrop && stats.deltaFromFirst !== null ? Math.abs(stats.deltaFromFirst) : null;
+
+  const rawCompletedAt = stats.latestAttempt.completed_at;
+  const completedAtMs =
+    typeof rawCompletedAt === 'string' && rawCompletedAt.trim()
+      ? new Date(rawCompletedAt).getTime()
+      : Number.NaN;
+  const isValidPastDate =
+    Number.isFinite(completedAtMs) && completedAtMs > 0 && completedAtMs <= nowMs;
+  const daysSinceLastAttempt = isValidPastDate
+    ? Math.floor((nowMs - completedAtMs) / MS_PER_DAY)
+    : null;
+  const needsKnowledgeRefresh =
+    daysSinceLastAttempt !== null && daysSinceLastAttempt >= REFRESH_AGE_DAYS;
+
+  const items: QuizRecommendationItem[] = [];
+
+  if (needsRetry) {
+    const detail =
+      failedLatest && lowScoreLatest && stats.latestPercentage !== null
+        ? `Legutóbbi eredmény: ${stats.latestPercentage}% (sikertelen)`
+        : failedLatest
+        ? 'A legutóbbi próbálkozás sikertelen lett'
+        : `Legutóbbi eredmény: ${stats.latestPercentage}% (75% alatti)`;
+
+    items.push({
+      type: 'retry_low_or_failed',
+      message: 'Ezt a tesztet érdemes újra átismételned.',
+      detail,
+    });
+  }
+
+  if (hasPerformanceDrop && dropPoints !== null) {
+    items.push({
+      type: 'performance_drop',
+      message: 'A legutóbbi eredményed gyengébb lett. Érdemes újra átnézned ezt a témát.',
+      detail: `Visszaesés: -${dropPoints} százalékpont (${stats.firstPercentage}% → ${stats.latestPercentage}%)`,
+    });
+  }
+
+  if (needsKnowledgeRefresh && daysSinceLastAttempt !== null) {
+    items.push({
+      type: 'knowledge_refresh',
+      message: 'Régebben ellenőrizted ezt a tudást. Frissítsd fel egy újabb teszttel.',
+      detail: `Utolsó kitöltés: ${daysSinceLastAttempt} napja`,
+    });
+  }
+
+  return {
+    needsRetry,
+    failedLatest,
+    lowScoreLatest,
+    hasPerformanceDrop,
+    dropPoints,
+    needsKnowledgeRefresh,
+    daysSinceLastAttempt,
+    items,
+  };
+}
+
 export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
@@ -334,10 +442,25 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
     return map;
   }, [resolvedRelatedQuizzes, quizAttempts, userId]);
 
+  const quizReviewMap = useMemo(() => {
+    const nowMs = Date.now();
+    const map = new Map<string, QuizReviewRecommendation>();
+    for (const q of resolvedRelatedQuizzes) {
+      const stats = quizStatsMap.get(q.id);
+      if (stats) {
+        map.set(q.id, buildQuizReviewRecommendation(stats, nowMs));
+      }
+    }
+    return map;
+  }, [resolvedRelatedQuizzes, quizStatsMap]);
+
   const courseQuizSummary = useMemo(() => {
     const totalQuizzes = resolvedRelatedQuizzes.length;
     let completedQuizzes = 0;
     let passedQuizzes = 0;
+    let retryRecommendedCount = 0;
+    let performanceDropCount = 0;
+    let knowledgeRefreshCount = 0;
     const bestScores: number[] = [];
 
     for (const q of resolvedRelatedQuizzes) {
@@ -346,6 +469,13 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       completedQuizzes += 1;
       if (stats.everPassed) passedQuizzes += 1;
       if (stats.bestPercentage !== null) bestScores.push(stats.bestPercentage);
+
+      const review = quizReviewMap.get(q.id);
+      if (review) {
+        if (review.needsRetry) retryRecommendedCount += 1;
+        if (review.hasPerformanceDrop) performanceDropCount += 1;
+        if (review.needsKnowledgeRefresh) knowledgeRefreshCount += 1;
+      }
     }
 
     const unattemptedQuizzes = Math.max(0, totalQuizzes - completedQuizzes);
@@ -353,6 +483,8 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       bestScores.length > 0
         ? Math.round(bestScores.reduce((sum, val) => sum + val, 0) / bestScores.length)
         : null;
+    const hasAnyRecommendation =
+      retryRecommendedCount > 0 || performanceDropCount > 0 || knowledgeRefreshCount > 0;
 
     return {
       totalQuizzes,
@@ -360,8 +492,12 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       unattemptedQuizzes,
       passedQuizzes,
       averageBestPercentage,
+      retryRecommendedCount,
+      performanceDropCount,
+      knowledgeRefreshCount,
+      hasAnyRecommendation,
     };
-  }, [resolvedRelatedQuizzes, quizStatsMap]);
+  }, [resolvedRelatedQuizzes, quizStatsMap, quizReviewMap]);
 
   useEffect(() => {
     if (course?.id && activeChapterId) {
@@ -749,6 +885,33 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                               Még nem próbálta (0 próbálkozás)
                             </div>
                           )}
+
+                          {!quizAttemptsLoading &&
+                            hasAttempts &&
+                            (() => {
+                              const review = quizReviewMap.get(q.id);
+                              if (!review || review.items.length === 0) return null;
+                              const primary = review.items[0];
+                              const secondary = review.items.slice(1);
+                              return (
+                                <div className="rounded-xl bg-sky-50/90 border border-sky-200 p-2.5 space-y-1 text-[11px] text-slate-800">
+                                  <div className="font-extrabold text-primary leading-snug">
+                                    {primary.message}
+                                  </div>
+                                  <div className="text-[10px] font-semibold text-slate-600">
+                                    {primary.detail}
+                                  </div>
+                                  {secondary.map((extra) => (
+                                    <div
+                                      key={extra.type}
+                                      className="pt-1 border-t border-sky-200/70 text-[10px] font-semibold text-teal-900"
+                                    >
+                                      {extra.message} ({extra.detail})
+                                    </div>
+                                  ))}
+                                </div>
+                              );
+                            })()}
 
                           <button
                             type="button"
@@ -1160,9 +1323,39 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                                 </div>
                               </div>
                             </div>
-                            {courseQuizSummary.completedQuizzes === 0 && (
+                            {courseQuizSummary.completedQuizzes === 0 ? (
                               <div className="text-xs font-semibold text-emerald-900/80 pt-1">
                                 Még egyik kapcsolódó tudásellenőrző kvízt sem végezted el.
+                              </div>
+                            ) : !courseQuizSummary.hasAnyRecommendation ? (
+                              <div className="rounded-xl bg-teal-50/80 border border-teal-200 px-3 py-2 text-xs font-bold text-teal-900">
+                                Jelenleg nincs szükség ismétlésre.
+                              </div>
+                            ) : (
+                              <div className="rounded-xl bg-sky-50/80 border border-sky-200 px-3 py-2.5 space-y-1.5 text-xs">
+                                <div className="text-[11px] font-black text-primary uppercase tracking-wider">
+                                  Ismétlési áttekintés
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-semibold text-slate-800">
+                                  <span>
+                                    Ismétlést igényel:{' '}
+                                    <strong className="text-primary">
+                                      {courseQuizSummary.retryRecommendedCount} db
+                                    </strong>
+                                  </span>
+                                  <span>
+                                    Teljesítményromlás:{' '}
+                                    <strong className="text-primary">
+                                      {courseQuizSummary.performanceDropCount} db
+                                    </strong>
+                                  </span>
+                                  <span>
+                                    Tudásfrissítés javasolt:{' '}
+                                    <strong className="text-teal-800">
+                                      {courseQuizSummary.knowledgeRefreshCount} db
+                                    </strong>
+                                  </span>
+                                </div>
                               </div>
                             )}
                           </div>
@@ -1171,6 +1364,7 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           {resolvedRelatedQuizzes.map((q) => {
                             const stats = quizStatsMap.get(q.id);
+                            const review = quizReviewMap.get(q.id);
                             const hasAttempts = Boolean(stats && stats.attemptCount > 0);
                             const latestScoreText =
                               stats?.latestAttempt &&
@@ -1279,6 +1473,28 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                                       Még nem próbálta (0 próbálkozás)
                                     </div>
                                   )}
+
+                                  {!quizAttemptsLoading &&
+                                    hasAttempts &&
+                                    review &&
+                                    review.items.length > 0 && (
+                                      <div className="rounded-xl bg-sky-50/85 border border-sky-200 p-3 space-y-1.5 text-xs text-slate-800">
+                                        <div className="font-extrabold text-primary leading-snug">
+                                          {review.items[0].message}
+                                        </div>
+                                        <div className="text-[11px] font-semibold text-slate-600">
+                                          {review.items[0].detail}
+                                        </div>
+                                        {review.items.slice(1).map((extra) => (
+                                          <div
+                                            key={extra.type}
+                                            className="pt-1 border-t border-sky-200/70 text-[11px] font-semibold text-teal-900"
+                                          >
+                                            {extra.message} ({extra.detail})
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
                                 </div>
                                 <button
                                   type="button"
