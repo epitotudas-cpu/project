@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -65,6 +65,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   const [examExpired, setExamExpired] = useState(false);
   const [isStartingExam, setIsStartingExam] = useState(false);
   const [detailedResults, setDetailedResults] = useState<QuizEvaluationQuestionResult[] | null>(null);
+  const [diagnosticFilter, setDiagnosticFilter] = useState<'all' | 'incorrect'>('all');
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
@@ -78,6 +79,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       setExamAuthRequired(false);
       setExamExpired(false);
       setIsStartingExam(false);
+      setDiagnosticFilter('all');
 
       const data = await getQuizBySlug(quizId);
       if (data?.assessment_mode === 'exam') {
@@ -324,6 +326,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
 
       setPendingAttempt(null);
       setResultAttempt(attempt);
+      setDiagnosticFilter('all');
       setIsFinished(true);
     } catch (e) {
       const msg = e instanceof Error && e.message ? e.message : 'Ismeretlen hiba történt a mentés során.';
@@ -341,10 +344,72 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
     setIsFinished(false);
     setResultAttempt(null);
     setDetailedResults(null);
+    setDiagnosticFilter('all');
     setExamExpired(false);
     setSaveError(null);
     setPendingAttempt(null);
   };
+
+  const questions = useMemo(() => quiz?.questions || [], [quiz?.questions]);
+
+  const canShowDetailedDiagnostics = Boolean(
+    quiz &&
+      detailedResults &&
+      detailedResults.length > 0 &&
+      !(quiz.assessment_mode === 'exam' && quiz.result_visibility === 'score_only')
+  );
+
+  const diagnosticEntries = useMemo(() => {
+    if (!canShowDetailedDiagnostics || !resultAttempt) return [];
+    const resultMap = new Map<string, QuizEvaluationQuestionResult>(
+      (detailedResults || []).map((item) => [item.question_id, item])
+    );
+
+    return questions.map((q, qIdx) => {
+      const serverResult = resultMap.get(q.id);
+      const userSelected = resultAttempt.user_answers?.[q.id] || [];
+      const correct = serverResult?.correct_options || q.correct_options || [];
+      const isCorrect =
+        typeof serverResult?.is_correct === 'boolean'
+          ? serverResult.is_correct
+          : userSelected.length === correct.length &&
+            userSelected.every((val) => correct.includes(val));
+
+      const earnedPoints =
+        typeof serverResult?.points_earned === 'number' && Number.isFinite(serverResult.points_earned)
+          ? serverResult.points_earned
+          : null;
+      const maxPoints =
+        typeof q.points === 'number' && Number.isFinite(q.points) && q.points > 0
+          ? q.points
+          : null;
+
+      return {
+        question: q,
+        originalIndex: qIdx,
+        serverResult,
+        userSelected,
+        correct,
+        isCorrect,
+        earnedPoints,
+        maxPoints,
+      };
+    });
+  }, [canShowDetailedDiagnostics, resultAttempt, detailedResults, questions]);
+
+  const totalDiagnosedCount = diagnosticEntries.length;
+  const correctDiagnosedCount = useMemo(
+    () => diagnosticEntries.filter((entry) => entry.isCorrect).length,
+    [diagnosticEntries]
+  );
+  const incorrectDiagnosedCount = totalDiagnosedCount - correctDiagnosedCount;
+  const filteredDiagnosticEntries = useMemo(
+    () =>
+      diagnosticFilter === 'incorrect'
+        ? diagnosticEntries.filter((entry) => !entry.isCorrect)
+        : diagnosticEntries,
+    [diagnosticEntries, diagnosticFilter]
+  );
 
   if (loading) {
     return (
@@ -374,7 +439,6 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
     );
   }
 
-  const questions = quiz.questions || [];
   const currentQuestion = questions[currentIndex];
   const remainingLabel = remainingSeconds === null
     ? ''
@@ -582,7 +646,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
             {/* Question Text */}
             {currentQuestion && (
               <div className="space-y-6">
-                <h2 className="text-xl sm:text-2xl font-black text-gray-900 leading-snug">
+                <h2 className="text-xl sm:text-2xl font-black text-gray-900 leading-snug [overflow-wrap:anywhere]">
                   {currentQuestion.question}
                 </h2>
 
@@ -613,7 +677,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                             : 'bg-gray-50 border-gray-200 text-gray-800 hover:bg-gray-100'
                         }`}
                       >
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <span
                             className={`w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black shrink-0 border ${
                               isSelected
@@ -623,7 +687,7 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                           >
                             {String.fromCharCode(65 + optIdx)}
                           </span>
-                          <span>{opt}</span>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{opt}</span>
                         </div>
                         {isSelected && <CheckCircle2 size={18} className="text-accent shrink-0" />}
                       </button>
@@ -728,95 +792,168 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                 </div>
               </div>
 
-              {quiz.assessment_mode === 'exam' && detailedResults?.length === 0 && (
-                <div className="bg-white rounded-2xl border border-gray-200 p-5 text-sm text-gray-700">
-                  A vizsga eredménye rögzítve. A részletes megoldások megtekintését az adminisztrátor nem engedélyezte.
-                </div>
-              )}
+              {quiz.assessment_mode === 'exam' &&
+                (!detailedResults ||
+                  detailedResults.length === 0 ||
+                  quiz.result_visibility === 'score_only') && (
+                  <div className="bg-white rounded-2xl border border-gray-200 p-5 text-sm text-gray-700">
+                    A vizsga eredménye rögzítve. A részletes megoldások megtekintését az adminisztrátor nem engedélyezte.
+                  </div>
+                )}
 
               {/* DETAILED EDUCATIONAL ANSWERS & EXPLANATIONS */}
-              {Boolean(detailedResults?.length) && (
+              {canShowDetailedDiagnostics && (
                 <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-sm space-y-6">
-                <h3 className="text-lg font-black text-gray-900 flex items-center gap-2 border-b border-gray-100 pb-3">
-                  <BookOpen size={20} className="text-accent" /> Részletes Kiértékelés &amp; Magyarázatok
-                </h3>
+                  <div className="border-b border-gray-100 pb-4 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <h3 className="text-lg font-black text-gray-900 flex items-center gap-2">
+                        <BookOpen size={20} className="text-accent" /> Részletes Kiértékelés &amp; Magyarázatok
+                      </h3>
+                      <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold">
+                        <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-800">
+                          Összes: {totalDiagnosedCount}
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                          Helyes: {correctDiagnosedCount}
+                        </span>
+                        <span className="px-3 py-1 rounded-full bg-red-100 text-red-800">
+                          Hibás: {incorrectDiagnosedCount}
+                        </span>
+                      </div>
+                    </div>
 
-                <div className="space-y-6">
-                  {questions.map((q, qIdx) => {
-                    const userSelected = resultAttempt.user_answers[q.id] || [];
-                    const correct = q.correct_options || [];
-                    const isCorrect =
-                      userSelected.length === correct.length &&
-                      userSelected.every((val) => correct.includes(val));
-
-                    return (
-                      <div
-                        key={q.id}
-                        className={`p-6 rounded-3xl border space-y-4 ${
-                          isCorrect ? 'bg-emerald-50/50 border-emerald-200' : 'bg-red-50/50 border-red-200'
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDiagnosticFilter('all')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border ${
+                          diagnosticFilter === 'all'
+                            ? 'bg-primary text-white border-primary shadow-xs'
+                            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
                         }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="space-y-1">
-                            <span className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
-                              {qIdx + 1}. Kérdés
-                            </span>
-                            <h4 className="text-base font-bold text-gray-900">{q.question}</h4>
-                          </div>
+                        Összes kérdés ({totalDiagnosedCount})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={incorrectDiagnosedCount === 0}
+                        onClick={() => setDiagnosticFilter('incorrect')}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer border disabled:opacity-50 disabled:cursor-not-allowed ${
+                          diagnosticFilter === 'incorrect'
+                            ? 'bg-red-600 text-white border-red-600 shadow-xs'
+                            : 'bg-gray-50 text-gray-700 border-gray-200 hover:bg-gray-100'
+                        }`}
+                      >
+                        Csak a hibás kérdések ({incorrectDiagnosedCount})
+                      </button>
+                    </div>
+                  </div>
 
-                          <span
-                            className={`px-3 py-1 rounded-full text-xs font-black flex items-center gap-1 shrink-0 ${
-                              isCorrect
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-red-600 text-white'
+                  {filteredDiagnosticEntries.length === 0 ? (
+                    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs font-bold text-emerald-900">
+                      Nincs hibás válasz ebben a tesztben.
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      {filteredDiagnosticEntries.map((entry) => {
+                        const {
+                          question: q,
+                          originalIndex: qIdx,
+                          serverResult,
+                          userSelected,
+                          correct,
+                          isCorrect,
+                          earnedPoints,
+                          maxPoints,
+                        } = entry;
+                        const explanationText = serverResult?.explanation ?? q.explanation;
+                        const pointsLabel =
+                          earnedPoints !== null && maxPoints !== null
+                            ? `${earnedPoints} / ${maxPoints} pont`
+                            : earnedPoints !== null
+                            ? `${earnedPoints} pont`
+                            : maxPoints !== null
+                            ? `Max: ${maxPoints} pont`
+                            : null;
+
+                        return (
+                          <div
+                            key={q.id}
+                            className={`p-6 rounded-3xl border space-y-4 ${
+                              isCorrect ? 'bg-emerald-50/50 border-emerald-200' : 'bg-red-50/50 border-red-200'
                             }`}
                           >
-                            {isCorrect ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-                            {isCorrect ? 'Helyes' : 'Hibás'}
-                          </span>
-                        </div>
-
-                        {/* Options breakdown */}
-                        <div className="space-y-2">
-                          {(q.options || q.options_json || []).map((opt, oIdx) => {
-                            const wasChosen = userSelected.includes(oIdx);
-                            const isRight = correct.includes(oIdx);
-
-                            return (
-                              <div
-                                key={oIdx}
-                                className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between ${
-                                  isRight
-                                    ? 'bg-emerald-100 border-emerald-300 text-emerald-950 font-black'
-                                    : wasChosen
-                                    ? 'bg-red-100 border-red-300 text-red-950'
-                                    : 'bg-white border-gray-200 text-gray-600'
-                                }`}
-                              >
-                                <span>
-                                  {String.fromCharCode(65 + oIdx)}. {opt}
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                              <div className="space-y-1 min-w-0">
+                                <span className="text-[10px] font-extrabold uppercase tracking-wider text-gray-500">
+                                  {qIdx + 1}. Kérdés
                                 </span>
-                                <span className="text-[10px] font-semibold">
-                                  {isRight ? '✓ Helyes Válasz' : wasChosen ? '✗ A te válaszod' : ''}
+                                <h4 className="text-base font-bold text-gray-900 [overflow-wrap:anywhere]">{q.question}</h4>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                {pointsLabel && (
+                                  <span className="px-3 py-1 rounded-full text-xs font-extrabold bg-white border border-gray-200 text-gray-800">
+                                    {pointsLabel}
+                                  </span>
+                                )}
+                                <span
+                                  className={`px-3 py-1 rounded-full text-xs font-black flex items-center gap-1 shrink-0 ${
+                                    isCorrect
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-red-600 text-white'
+                                  }`}
+                                >
+                                  {isCorrect ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                                  {isCorrect ? 'Helyes' : 'Hibás'}
                                 </span>
                               </div>
-                            );
-                          })}
-                        </div>
+                            </div>
 
-                        {/* Educational Explanation Box */}
-                        {q.explanation && (
-                          <div className="bg-white p-4 rounded-2xl border border-amber-200 text-xs font-medium text-amber-950 space-y-1 shadow-2xs">
-                            <span className="font-extrabold text-amber-800 flex items-center gap-1">
-                              💡 Oktatási Magyarázat:
-                            </span>
-                            <p className="leading-relaxed">{q.explanation}</p>
+                            {/* Options breakdown */}
+                            <div className="space-y-2">
+                              {(q.options || q.options_json || []).map((opt, oIdx) => {
+                                const wasChosen = userSelected.includes(oIdx);
+                                const isRight = correct.includes(oIdx);
+
+                                return (
+                                  <div
+                                    key={oIdx}
+                                    className={`p-3 rounded-xl border text-xs font-bold flex items-start sm:items-center justify-between gap-2 ${
+                                      isRight
+                                        ? 'bg-emerald-100 border-emerald-300 text-emerald-950 font-black'
+                                        : wasChosen
+                                        ? 'bg-red-100 border-red-300 text-red-950'
+                                        : 'bg-white border-gray-200 text-gray-600'
+                                    }`}
+                                  >
+                                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                                      {String.fromCharCode(65 + oIdx)}. {opt}
+                                    </span>
+                                    {(isRight || wasChosen) && (
+                                      <span className="text-[10px] font-semibold shrink-0">
+                                        {isRight ? '✓ Helyes Válasz' : '✗ A te válaszod'}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {/* Educational Explanation Box */}
+                            {explanationText && (
+                              <div className="bg-white p-4 rounded-2xl border border-amber-200 text-xs font-medium text-amber-950 space-y-1 shadow-2xs">
+                                <span className="font-extrabold text-amber-800 flex items-center gap-1">
+                                  💡 Oktatási Magyarázat:
+                                </span>
+                                <p className="leading-relaxed [overflow-wrap:anywhere]">{explanationText}</p>
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
