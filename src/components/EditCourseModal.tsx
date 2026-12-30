@@ -1945,16 +1945,16 @@ export default function EditCourseModal({
                       </div>
                       {chapters.some((c) => c.summary?.trim()) && (
                         <ul className="space-y-1.5 text-xs text-emerald-950/90">
-                          {chapters
-                            .filter((c) => c.summary?.trim())
-                            .map((c, idx) => (
+                          {chapters.map((c, idx) =>
+                            c.summary?.trim() ? (
                               <li key={c.id} className="flex items-start gap-2">
                                 <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
                                 <span>
                                   <strong>{idx + 1}. {c.title}:</strong> {c.summary}
                                 </span>
                               </li>
-                            ))}
+                            ) : null
+                          )}
                         </ul>
                       )}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200/70 text-[11px] text-emerald-900 font-semibold">

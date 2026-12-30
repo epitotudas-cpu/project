@@ -539,16 +539,16 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                         Legfontosabb szakmai tudnivalók fejezetenként:
                       </div>
                       <ul className="space-y-2 text-sm text-emerald-950/90">
-                        {course.chapters
-                          .filter((c) => c.summary?.trim())
-                          .map((c, idx) => (
+                        {course.chapters.map((c, idx) =>
+                          c.summary?.trim() ? (
                             <li key={c.id} className="flex items-start gap-2.5">
                               <CheckCircle2 size={16} className="text-emerald-600 shrink-0 mt-0.5" />
                               <span>
                                 <strong>{idx + 1}. {c.title}:</strong> {c.summary}
                               </span>
                             </li>
-                          ))}
+                          ) : null
+                        )}
                       </ul>
                     </div>
                   )}
