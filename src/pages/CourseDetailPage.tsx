@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -14,12 +14,23 @@ import {
   Video,
   Target,
   Award,
+  RotateCcw,
+  TrendingUp,
+  TrendingDown,
+  Minus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import { ArticleContentRenderer } from '../components/ArticleContentRenderer';
 import { parseAndSanitizeVideoInput } from '../components/EditArticleModal';
-import type { LearningCourse, CourseProgress, KeyTermItem, Flashcard, Quiz } from '../lib/supabase';
+import type {
+  LearningCourse,
+  CourseProgress,
+  KeyTermItem,
+  Flashcard,
+  Quiz,
+  QuizAttempt,
+} from '../lib/supabase';
 import {
   getCourseBySlug,
   getCourseProgress,
@@ -28,6 +39,8 @@ import {
   fetchFlashcardsFromCloud,
   saveFlashcardsLocal,
   listQuizzes,
+  fetchQuizAttemptsFromCloud,
+  getQuizAttempts,
 } from '../services/learningService';
 
 interface CourseDetailPageProps {
@@ -93,12 +106,92 @@ function writeChecklistMap(storageKey: string, map: Record<string, string>): voi
   }
 }
 
+interface QuizPerformanceStats {
+  attemptCount: number;
+  latestAttempt: QuizAttempt | null;
+  latestPercentage: number | null;
+  bestPercentage: number | null;
+  firstPercentage: number | null;
+  deltaFromFirst: number | null;
+  latestPassed: boolean;
+  everPassed: boolean;
+}
+
+function toSafePercentage(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function toSafeTimestamp(value: unknown): number {
+  if (typeof value !== 'string' || !value.trim()) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function buildQuizPerformanceStats(
+  quiz: Quiz,
+  allAttempts: QuizAttempt[],
+  currentUserId: string
+): QuizPerformanceStats {
+  const matched = allAttempts
+    .filter((attempt) => {
+      if (!attempt || attempt.user_id !== currentUserId) return false;
+      const matchesId = attempt.quiz_id === quiz.id;
+      const matchesSlug = Boolean(quiz.slug) && attempt.quiz_id === quiz.slug;
+      return matchesId || matchesSlug;
+    })
+    .sort((a, b) => toSafeTimestamp(b.completed_at) - toSafeTimestamp(a.completed_at));
+
+  const attemptCount = matched.length;
+  if (attemptCount === 0) {
+    return {
+      attemptCount: 0,
+      latestAttempt: null,
+      latestPercentage: null,
+      bestPercentage: null,
+      firstPercentage: null,
+      deltaFromFirst: null,
+      latestPassed: false,
+      everPassed: false,
+    };
+  }
+
+  const latestAttempt = matched[0];
+  const firstAttempt = matched[attemptCount - 1];
+  const latestPercentage = toSafePercentage(latestAttempt.percentage);
+  const firstPercentage = toSafePercentage(firstAttempt.percentage);
+
+  const validPercentages = matched
+    .map((a) => toSafePercentage(a.percentage))
+    .filter((p): p is number => p !== null);
+
+  const bestPercentage = validPercentages.length > 0 ? Math.max(...validPercentages) : null;
+  const deltaFromFirst =
+    attemptCount >= 2 && latestPercentage !== null && firstPercentage !== null
+      ? latestPercentage - firstPercentage
+      : null;
+
+  return {
+    attemptCount,
+    latestAttempt,
+    latestPercentage,
+    bestPercentage,
+    firstPercentage,
+    deltaFromFirst,
+    latestPassed: latestAttempt.passed === true,
+    everPassed: matched.some((a) => a.passed === true),
+  };
+}
+
 export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
 
   const [course, setCourse] = useState<LearningCourse | null>(null);
   const [resolvedRelatedQuizzes, setResolvedRelatedQuizzes] = useState<Quiz[]>([]);
+  const [quizAttempts, setQuizAttempts] = useState<QuizAttempt[]>([]);
+  const [quizAttemptsLoading, setQuizAttemptsLoading] = useState(true);
+  const [quizAttemptsError, setQuizAttemptsError] = useState<string | null>(null);
   const [progress, setProgress] = useState<CourseProgress | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string>('');
   const [savedTerms, setSavedTerms] = useState<Set<string>>(new Set());
@@ -174,6 +267,101 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const isGuest =
+      !userId || userId === 'guest' || userId === 'anon_guest' || userId.startsWith('guest_');
+
+    setQuizAttempts([]);
+    setQuizAttemptsLoading(true);
+    setQuizAttemptsError(null);
+
+    if (isGuest) {
+      try {
+        const localAttempts = getQuizAttempts('anon_guest');
+        if (!cancelled) {
+          setQuizAttempts(localAttempts);
+        }
+      } catch {
+        if (!cancelled) {
+          setQuizAttempts([]);
+          setQuizAttemptsError('A helyi kvízeredmények betöltése sikertelen volt.');
+        }
+      } finally {
+        if (!cancelled) {
+          setQuizAttemptsLoading(false);
+        }
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    (async () => {
+      try {
+        const cloudAttempts = await fetchQuizAttemptsFromCloud(userId);
+        if (!cancelled) {
+          setQuizAttempts(cloudAttempts);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          const fallback = getQuizAttempts(userId);
+          setQuizAttempts(fallback);
+          setQuizAttemptsError(
+            err instanceof Error && err.message
+              ? `A kvízeredmények betöltése részben sikertelen volt: ${err.message}`
+              : 'A kvízeredmények betöltése sikertelen volt.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setQuizAttemptsLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
+  const quizStatsMap = useMemo(() => {
+    const map = new Map<string, QuizPerformanceStats>();
+    for (const q of resolvedRelatedQuizzes) {
+      map.set(q.id, buildQuizPerformanceStats(q, quizAttempts, userId));
+    }
+    return map;
+  }, [resolvedRelatedQuizzes, quizAttempts, userId]);
+
+  const courseQuizSummary = useMemo(() => {
+    const totalQuizzes = resolvedRelatedQuizzes.length;
+    let completedQuizzes = 0;
+    let passedQuizzes = 0;
+    const bestScores: number[] = [];
+
+    for (const q of resolvedRelatedQuizzes) {
+      const stats = quizStatsMap.get(q.id);
+      if (!stats || stats.attemptCount === 0) continue;
+      completedQuizzes += 1;
+      if (stats.everPassed) passedQuizzes += 1;
+      if (stats.bestPercentage !== null) bestScores.push(stats.bestPercentage);
+    }
+
+    const unattemptedQuizzes = Math.max(0, totalQuizzes - completedQuizzes);
+    const averageBestPercentage =
+      bestScores.length > 0
+        ? Math.round(bestScores.reduce((sum, val) => sum + val, 0) / bestScores.length)
+        : null;
+
+    return {
+      totalQuizzes,
+      completedQuizzes,
+      unattemptedQuizzes,
+      passedQuizzes,
+      averageBestPercentage,
+    };
+  }, [resolvedRelatedQuizzes, quizStatsMap]);
 
   useEffect(() => {
     if (course?.id && activeChapterId) {
@@ -447,39 +635,136 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
               {/* Linked Quiz Callout */}
               {resolvedRelatedQuizzes.length > 0 && (
                 <div className="pt-3 border-t border-gray-100 space-y-2.5">
-                  <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
-                    Kapcsolódó tudásellenőrzés
-                    {resolvedRelatedQuizzes.length > 1 ? ` (${resolvedRelatedQuizzes.length})` : ''}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-black text-gray-500 uppercase tracking-wider">
+                      Kapcsolódó tudásellenőrzés
+                      {resolvedRelatedQuizzes.length > 1 ? ` (${resolvedRelatedQuizzes.length})` : ''}
+                    </div>
                   </div>
+                  {quizAttemptsError && (
+                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">
+                      {quizAttemptsError}
+                    </div>
+                  )}
                   <div className="space-y-2">
-                    {resolvedRelatedQuizzes.map((q) => (
-                      <div
-                        key={q.id}
-                        className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3 space-y-2"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="text-xs font-extrabold text-gray-900 leading-snug">
-                            {q.title}
-                          </div>
-                          <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase tracking-wide">
-                            {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
-                          </span>
-                        </div>
-                        {q.description?.trim() && (
-                          <p className="text-[11px] text-gray-600 leading-relaxed line-clamp-2">
-                            {q.description.trim()}
-                          </p>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onNavigate('quiz-player', { quizId: q.id })}
-                          className="w-full py-2 px-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    {resolvedRelatedQuizzes.map((q) => {
+                      const stats = quizStatsMap.get(q.id);
+                      const hasAttempts = Boolean(stats && stats.attemptCount > 0);
+                      const latestScoreText =
+                        stats?.latestAttempt &&
+                        typeof stats.latestAttempt.score === 'number' &&
+                        Number.isFinite(stats.latestAttempt.score) &&
+                        typeof stats.latestAttempt.max_score === 'number' &&
+                        Number.isFinite(stats.latestAttempt.max_score)
+                          ? `${stats.latestAttempt.score}/${stats.latestAttempt.max_score}`
+                          : null;
+
+                      return (
+                        <div
+                          key={q.id}
+                          className="rounded-2xl border border-amber-200/80 bg-amber-50/50 p-3 space-y-2"
                         >
-                          <Zap size={14} className="shrink-0" />
-                          <span>Teszt indítása</span>
-                        </button>
-                      </div>
-                    ))}
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="text-xs font-extrabold text-gray-900 leading-snug">
+                              {q.title}
+                            </div>
+                            <span className="shrink-0 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black uppercase tracking-wide">
+                              {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
+                            </span>
+                          </div>
+                          {q.description?.trim() && (
+                            <p className="text-[11px] text-gray-600 leading-relaxed line-clamp-2">
+                              {q.description.trim()}
+                            </p>
+                          )}
+
+                          {quizAttemptsLoading ? (
+                            <div className="text-[11px] font-semibold text-gray-500">
+                              Eredmények betöltése...
+                            </div>
+                          ) : hasAttempts && stats ? (
+                            <div className="rounded-xl bg-white/85 border border-amber-200/70 p-2.5 space-y-1.5 text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-gray-600">
+                                  Próbálkozások: {stats.attemptCount}×
+                                </span>
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-black text-[10px] uppercase ${
+                                    stats.latestPassed
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-rose-100 text-rose-800'
+                                  }`}
+                                >
+                                  {stats.latestPassed ? 'Sikeres' : 'Sikertelen'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-gray-800">
+                                <span>
+                                  Utolsó:{' '}
+                                  <strong>
+                                    {stats.latestPercentage !== null ? `${stats.latestPercentage}%` : '–'}
+                                  </strong>
+                                  {latestScoreText ? ` (${latestScoreText})` : ''}
+                                </span>
+                                <span>
+                                  Legjobb:{' '}
+                                  <strong>
+                                    {stats.bestPercentage !== null ? `${stats.bestPercentage}%` : '–'}
+                                  </strong>
+                                </span>
+                              </div>
+                              {stats.attemptCount >= 2 && stats.deltaFromFirst !== null && (
+                                <div className="pt-1 border-t border-amber-100 flex items-center justify-between gap-1 text-[10px] font-bold">
+                                  <span className="text-gray-500">
+                                    Első: {stats.firstPercentage}% → {stats.latestPercentage}%
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center gap-0.5 ${
+                                      stats.deltaFromFirst > 0
+                                        ? 'text-emerald-700'
+                                        : stats.deltaFromFirst < 0
+                                        ? 'text-rose-700'
+                                        : 'text-gray-600'
+                                    }`}
+                                  >
+                                    {stats.deltaFromFirst > 0 ? (
+                                      <>
+                                        <TrendingUp size={11} /> +{stats.deltaFromFirst} pp
+                                      </>
+                                    ) : stats.deltaFromFirst < 0 ? (
+                                      <>
+                                        <TrendingDown size={11} /> {stats.deltaFromFirst} pp
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Minus size={11} /> 0 pp
+                                      </>
+                                    )}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] font-semibold text-gray-500">
+                              Még nem próbálta (0 próbálkozás)
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => onNavigate('quiz-player', { quizId: q.id })}
+                            className="w-full py-2 px-3 bg-accent hover:bg-accent-hover text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            {hasAttempts ? (
+                              <RotateCcw size={14} className="shrink-0" />
+                            ) : (
+                              <Zap size={14} className="shrink-0" />
+                            )}
+                            <span>{hasAttempts ? 'Teszt újrapróbálása' : 'Teszt indítása'}</span>
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -819,42 +1104,199 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                       {(course.key_terms?.length || 0) > 0 && ` • Kulcsfogalmak: ${course.key_terms?.length} db`}
                     </div>
                     {resolvedRelatedQuizzes.length > 0 && (
-                      <div className="space-y-2.5">
+                      <div className="space-y-3">
                         <div className="text-xs font-black text-emerald-950 uppercase tracking-wider">
                           Kapcsolódó tudásellenőrzés
                           {resolvedRelatedQuizzes.length > 1 ? ` (${resolvedRelatedQuizzes.length})` : ''}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          {resolvedRelatedQuizzes.map((q) => (
-                            <div
-                              key={q.id}
-                              className="bg-white/90 border border-emerald-200 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-2xs"
-                            >
-                              <div className="space-y-1.5">
-                                <div className="flex items-start justify-between gap-2">
-                                  <div className="text-sm font-extrabold text-gray-900 leading-snug">
-                                    {q.title}
-                                  </div>
-                                  <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black uppercase tracking-wide">
-                                    {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
-                                  </span>
+
+                        {quizAttemptsLoading ? (
+                          <div className="bg-white/80 border border-emerald-200 rounded-2xl p-3.5 text-xs font-semibold text-emerald-900">
+                            Kvízeredmények betöltése...
+                          </div>
+                        ) : (
+                          <div className="bg-white/85 border border-emerald-200 rounded-2xl p-4 space-y-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                              <div className="bg-emerald-50/70 rounded-xl px-3 py-2">
+                                <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                  Kapcsolódó kvíz
                                 </div>
-                                {q.description?.trim() && (
-                                  <p className="text-xs text-gray-600 leading-relaxed line-clamp-2">
-                                    {q.description.trim()}
-                                  </p>
-                                )}
+                                <div className="text-sm font-black text-emerald-950">
+                                  {courseQuizSummary.totalQuizzes} db
+                                </div>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => onNavigate('quiz-player', { quizId: q.id })}
-                                className="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-                              >
-                                <Zap size={15} className="shrink-0" />
-                                <span>Teszt indítása</span>
-                              </button>
+                              <div className="bg-emerald-50/70 rounded-xl px-3 py-2">
+                                <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                  Elvégzett
+                                </div>
+                                <div className="text-sm font-black text-emerald-950">
+                                  {courseQuizSummary.completedQuizzes} db
+                                </div>
+                              </div>
+                              <div className="bg-emerald-50/70 rounded-xl px-3 py-2">
+                                <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                  Ki nem próbált
+                                </div>
+                                <div className="text-sm font-black text-emerald-950">
+                                  {courseQuizSummary.unattemptedQuizzes} db
+                                </div>
+                              </div>
+                              <div className="bg-emerald-50/70 rounded-xl px-3 py-2">
+                                <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                  Sikeres
+                                </div>
+                                <div className="text-sm font-black text-emerald-950">
+                                  {courseQuizSummary.passedQuizzes} db
+                                </div>
+                              </div>
+                              <div className="bg-emerald-50/70 rounded-xl px-3 py-2 col-span-2 sm:col-span-1">
+                                <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                  Legjobbak átlaga
+                                </div>
+                                <div className="text-sm font-black text-emerald-950">
+                                  {courseQuizSummary.averageBestPercentage !== null
+                                    ? `${courseQuizSummary.averageBestPercentage}%`
+                                    : '–'}
+                                </div>
+                              </div>
                             </div>
-                          ))}
+                            {courseQuizSummary.completedQuizzes === 0 && (
+                              <div className="text-xs font-semibold text-emerald-900/80 pt-1">
+                                Még egyik kapcsolódó tudásellenőrző kvízt sem végezted el.
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {resolvedRelatedQuizzes.map((q) => {
+                            const stats = quizStatsMap.get(q.id);
+                            const hasAttempts = Boolean(stats && stats.attemptCount > 0);
+                            const latestScoreText =
+                              stats?.latestAttempt &&
+                              typeof stats.latestAttempt.score === 'number' &&
+                              Number.isFinite(stats.latestAttempt.score) &&
+                              typeof stats.latestAttempt.max_score === 'number' &&
+                              Number.isFinite(stats.latestAttempt.max_score)
+                                ? `${stats.latestAttempt.score} / ${stats.latestAttempt.max_score} pont`
+                                : null;
+
+                            return (
+                              <div
+                                key={q.id}
+                                className="bg-white/90 border border-emerald-200 rounded-2xl p-4 flex flex-col justify-between gap-3 shadow-2xs"
+                              >
+                                <div className="space-y-2">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="text-sm font-extrabold text-gray-900 leading-snug">
+                                      {q.title}
+                                    </div>
+                                    <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black uppercase tracking-wide">
+                                      {q.assessment_mode === 'exam' ? 'Időkorlátos vizsga' : 'Gyakorló teszt'}
+                                    </span>
+                                  </div>
+                                  {q.description?.trim() && (
+                                    <p className="text-xs text-gray-600 leading-relaxed line-clamp-2">
+                                      {q.description.trim()}
+                                    </p>
+                                  )}
+
+                                  {quizAttemptsLoading ? (
+                                    <div className="text-xs font-semibold text-gray-500">
+                                      Eredmények betöltése...
+                                    </div>
+                                  ) : hasAttempts && stats ? (
+                                    <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/80 p-3 space-y-1.5 text-xs">
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-bold text-gray-700">
+                                          Próbálkozások: {stats.attemptCount}×
+                                        </span>
+                                        <span
+                                          className={`px-2 py-0.5 rounded-full font-black text-[10px] uppercase ${
+                                            stats.latestPassed
+                                              ? 'bg-emerald-600 text-white'
+                                              : 'bg-rose-600 text-white'
+                                          }`}
+                                        >
+                                          {stats.latestPassed ? 'Sikeres' : 'Sikertelen'}
+                                        </span>
+                                      </div>
+                                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-gray-800">
+                                        <span>
+                                          Utolsó eredmény:{' '}
+                                          <strong>
+                                            {stats.latestPercentage !== null
+                                              ? `${stats.latestPercentage}%`
+                                              : '–'}
+                                          </strong>
+                                          {latestScoreText ? ` (${latestScoreText})` : ''}
+                                        </span>
+                                        <span>
+                                          Legjobb:{' '}
+                                          <strong>
+                                            {stats.bestPercentage !== null
+                                              ? `${stats.bestPercentage}%`
+                                              : '–'}
+                                          </strong>
+                                        </span>
+                                      </div>
+                                      {stats.attemptCount >= 2 && stats.deltaFromFirst !== null && (
+                                        <div className="pt-1.5 border-t border-emerald-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                                          <span className="text-gray-600">
+                                            Első: {stats.firstPercentage}% • Legutóbbi:{' '}
+                                            {stats.latestPercentage}%
+                                          </span>
+                                          <span
+                                            className={`inline-flex items-center gap-1 ${
+                                              stats.deltaFromFirst > 0
+                                                ? 'text-emerald-700'
+                                                : stats.deltaFromFirst < 0
+                                                ? 'text-rose-700'
+                                                : 'text-gray-600'
+                                            }`}
+                                          >
+                                            {stats.deltaFromFirst > 0 ? (
+                                              <>
+                                                <TrendingUp size={13} /> Fejlődés: +{stats.deltaFromFirst}{' '}
+                                                százalékpont
+                                              </>
+                                            ) : stats.deltaFromFirst < 0 ? (
+                                              <>
+                                                <TrendingDown size={13} /> Változás: {stats.deltaFromFirst}{' '}
+                                                százalékpont
+                                              </>
+                                            ) : (
+                                              <>
+                                                <Minus size={13} /> Változás: 0 százalékpont
+                                              </>
+                                            )}
+                                          </span>
+                                        </div>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="text-xs font-semibold text-gray-500">
+                                      Még nem próbálta (0 próbálkozás)
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate('quiz-player', { quizId: q.id })}
+                                  className="w-full px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                                >
+                                  {hasAttempts ? (
+                                    <RotateCcw size={15} className="shrink-0" />
+                                  ) : (
+                                    <Zap size={15} className="shrink-0" />
+                                  )}
+                                  <span>
+                                    {hasAttempts ? 'Teszt újrapróbálása' : 'Teszt indítása'}
+                                  </span>
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}
