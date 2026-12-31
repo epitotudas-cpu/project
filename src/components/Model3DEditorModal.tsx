@@ -39,25 +39,29 @@ import {
   Expand,
   Scissors,
   ArrowLeftRight,
+  Camera,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
-import Model3DEditorCanvas from './Model3DEditorCanvas';
+import Model3DEditorCanvas, { type Model3DEditorCameraApi } from './Model3DEditorCanvas';
 import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
 import { uploadLearning3dModel } from '../services/learning3dModelService';
 import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
   MAX_CLIPPING_PLANES,
+  MAX_EDUCATIONAL_VIEWS,
   DEFAULT_EXPLODE_CONFIG,
   applyObjectTransformMeters,
   assignObjectToLayer,
   assignObjectsToLayer,
   createClippingPlaneConfig,
   createDefaultSceneObject,
+  createEducationalView,
   createEmptySceneProject,
   createSceneGroupFromSelection,
   createSceneLayer,
   deleteClippingPlane,
+  deleteEducationalView,
   deleteSceneLayer,
   deserializeSceneProject,
   dissolveSceneGroup,
@@ -66,12 +70,14 @@ import {
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
   getObjectIdsInLayer,
+  moveEducationalViewOrder,
   moveSceneLayerOrder,
   normalizeHexColor,
   radiansToDegrees,
   removeObjectFromGroup,
   removeSceneObject,
   renameClippingPlane,
+  renameEducationalView,
   renameSceneLayer,
   renameSceneObject,
   serializeSceneProject,
@@ -83,6 +89,8 @@ import {
   toggleSceneObjectVisibility,
   toMeters,
   updateClippingPlane,
+  updateEducationalViewDescription,
+  updateEducationalViewState,
   updateObjectMaterialField,
   updateObjectPositionField,
   updateObjectRotationField,
@@ -263,11 +271,13 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
-  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping'>('properties');
+  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping' | 'views'>('properties');
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
   const [clipRenameDraft, setClipRenameDraft] = useState('');
+  const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
+  const [viewRenameDraft, setViewRenameDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isUploadingGlb, setIsUploadingGlb] = useState(false);
@@ -277,9 +287,11 @@ export default function Model3DEditorModal({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const lastClickedIdRef = useRef<string | null>(null);
+  const cameraApiRef = useRef<Model3DEditorCameraApi | null>(null);
   const escapeCancelRef = useRef(false);
   const layerEscapeCancelRef = useRef(false);
   const clipEscapeCancelRef = useRef(false);
+  const viewEscapeCancelRef = useRef(false);
   const lastSavedJsonRef = useRef<string>('');
 
   useEffect(() => {
@@ -307,6 +319,7 @@ export default function Model3DEditorModal({
     setRenamingId(null);
     setRenamingLayerId(null);
     setRenamingClipId(null);
+    setRenamingViewId(null);
     setLeftPanelTab('objects');
     setRightPanelTab('properties');
     setPendingDeleteId(null);
@@ -325,6 +338,10 @@ export default function Model3DEditorModal({
   const sortedLayers = useMemo(
     () => [...(project.layers ?? [])].sort((a, b) => a.order - b.order),
     [project.layers],
+  );
+  const sortedViews = useMemo(
+    () => [...(project.educationalViews ?? [])].sort((a, b) => a.order - b.order),
+    [project.educationalViews],
   );
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
 
@@ -367,6 +384,11 @@ export default function Model3DEditorModal({
         setRenamingClipId(null);
         return;
       }
+      if (renamingViewId !== null) {
+        viewEscapeCancelRef.current = true;
+        setRenamingViewId(null);
+        return;
+      }
       if (pendingDeleteId !== null) {
         setPendingDeleteId(null);
         return;
@@ -379,7 +401,7 @@ export default function Model3DEditorModal({
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, renamingId, renamingLayerId, renamingClipId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
+  }, [isOpen, renamingId, renamingLayerId, renamingClipId, renamingViewId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -508,6 +530,21 @@ export default function Model3DEditorModal({
         prev.clippingPlanes,
     }));
     setRenamingClipId(null);
+  };
+
+  const handleCommitViewRename = (viewId: string) => {
+    if (viewEscapeCancelRef.current) {
+      viewEscapeCancelRef.current = false;
+      setRenamingViewId(null);
+      return;
+    }
+    setProject((prev) => ({
+      ...prev,
+      educationalViews:
+        renameEducationalView(prev.educationalViews ?? [], viewId, viewRenameDraft) ??
+        prev.educationalViews,
+    }));
+    setRenamingViewId(null);
   };
 
   const handleCreateGroup = () => {
@@ -1478,6 +1515,7 @@ export default function Model3DEditorModal({
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
             onObjectTransform={handleObjectTransform}
+            cameraApiRef={cameraApiRef}
             showGrid={project.settings.showGrid}
             showAxes={project.settings.showAxes}
             gridSizeMeters={project.settings.gridSizeMeters}
@@ -1488,7 +1526,7 @@ export default function Model3DEditorModal({
 
         {/* Right Panel: Numeric & Material Inspector / Exploded View */}
         <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0b1324] p-3 flex flex-col gap-3 lg:overflow-y-auto">
-          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Jobb oldali nézet">
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Jobb oldali nézet">
             <button
               type="button"
               role="tab"
@@ -1535,9 +1573,256 @@ export default function Model3DEditorModal({
                   : ''}
               </span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'views'}
+              onClick={() => setRightPanelTab('views')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'views'
+                  ? 'bg-[#8b5cf6] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Camera size={11} />
+              <span>Nézetek{sortedViews.length > 0 ? ` (${sortedViews.length})` : ''}</span>
+            </button>
           </div>
 
-          {rightPanelTab === 'clipping' ? (
+          {rightPanelTab === 'views' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[#ddd6fe]">Oktatási nézetek</p>
+                  <p className="text-[10px] text-slate-400">
+                    Kamera, robbantás és metszet ({sortedViews.length}/{MAX_EDUCATIONAL_VIEWS})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  title="Aktuális kameraállás mentése új nézetként"
+                  disabled={sortedViews.length >= MAX_EDUCATIONAL_VIEWS}
+                  onClick={() => {
+                    const pose = cameraApiRef.current?.getCameraPose() ?? {
+                      position: { x: 5.5, y: 4.2, z: 6.5 },
+                      target: { x: 0, y: 0.5, z: 0 },
+                    };
+                    setProject((prev) => {
+                      const current = prev.educationalViews ?? [];
+                      if (current.length >= MAX_EDUCATIONAL_VIEWS) return prev;
+                      const newView = createEducationalView(current.length, pose, {
+                        explodeConfig: prev.explodeConfig,
+                        clippingPlanes: prev.clippingPlanes,
+                      });
+                      return {
+                        ...prev,
+                        educationalViews: [...current, newView],
+                      };
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#8b5cf6] hover:bg-[#7c3aed] text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Új nézet</span>
+                </button>
+              </div>
+
+              {sortedViews.length === 0 ? (
+                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                  Még nincs mentett oktatási nézet. Állítsd be a kamerát, a robbantást vagy a metszetet, majd kattints az &bdquo;Új nézet&rdquo; gombra!
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {sortedViews.map((view, idx) => {
+                    const isRenamingView = renamingViewId === view.id;
+                    const activateView = () => {
+                      cameraApiRef.current?.setCameraPose(view.camera, true);
+                      setProject((prev) => ({
+                        ...prev,
+                        explodeConfig: view.explodeConfig
+                          ? { ...view.explodeConfig }
+                          : { ...DEFAULT_EXPLODE_CONFIG },
+                        clippingPlanes: view.clippingPlanes
+                          ? view.clippingPlanes.map((p) => ({ ...p }))
+                          : [],
+                      }));
+                    };
+
+                    return (
+                      <li
+                        key={view.id}
+                        className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          {isRenamingView ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label="Nézet átnevezése"
+                              value={viewRenameDraft}
+                              onFocus={() => {
+                                viewEscapeCancelRef.current = false;
+                              }}
+                              onChange={(e) => setViewRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
+                                  handleCommitViewRename(view.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
+                                  viewEscapeCancelRef.current = true;
+                                  setRenamingViewId(null);
+                                }
+                              }}
+                              onBlur={() => handleCommitViewRename(view.id)}
+                              className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#8b5cf6] text-xs text-white focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={activateView}
+                              onDoubleClick={() => {
+                                setRenamingViewId(view.id);
+                                setViewRenameDraft(view.name);
+                              }}
+                              title="Kattintás: nézet aktiválása · Dupla kattintás: átnevezés"
+                              className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#ddd6fe]"
+                            >
+                              {idx + 1}. {view.name}
+                            </button>
+                          )}
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title="Feljebb a sorrendben"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  educationalViews: moveEducationalViewOrder(
+                                    prev.educationalViews ?? [],
+                                    view.id,
+                                    'up',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Lejjebb a sorrendben"
+                              disabled={idx === sortedViews.length - 1}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  educationalViews: moveEducationalViewOrder(
+                                    prev.educationalViews ?? [],
+                                    view.id,
+                                    'down',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Nézet átnevezése"
+                              onClick={() => {
+                                setRenamingViewId(view.id);
+                                setViewRenameDraft(view.name);
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Nézet törlése"
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  educationalViews: deleteEducationalView(
+                                    prev.educationalViews ?? [],
+                                    view.id,
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <textarea
+                          rows={2}
+                          aria-label={`Nézet leírása: ${view.name}`}
+                          placeholder="Rövid magyarázat a tanulónak (opcionális)..."
+                          value={view.description ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setProject((prev) => ({
+                              ...prev,
+                              educationalViews: updateEducationalViewDescription(
+                                prev.educationalViews ?? [],
+                                view.id,
+                                val,
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2 py-1 rounded-lg border border-white/10 bg-[#020617] text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:outline-none focus:ring-1 focus:ring-[#8b5cf6]"
+                        />
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={activateView}
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#0b2a4a] text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/20 cursor-pointer"
+                          >
+                            <Eye size={11} />
+                            <span>Előnézet</span>
+                          </button>
+                          <button
+                            type="button"
+                            title="Nézet frissítése az aktuális kamera-, robbantás- és metszetállapottal"
+                            onClick={() => {
+                              const pose = cameraApiRef.current?.getCameraPose();
+                              if (!pose) return;
+                              setProject((prev) => ({
+                                ...prev,
+                                educationalViews: updateEducationalViewState(
+                                  prev.educationalViews ?? [],
+                                  view.id,
+                                  {
+                                    camera: pose,
+                                    explodeConfig: prev.explodeConfig,
+                                    clippingPlanes: prev.clippingPlanes,
+                                  },
+                                ),
+                              }));
+                            }}
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#020617] text-slate-300 border border-white/15 hover:border-[#8b5cf6]/60 hover:text-white cursor-pointer"
+                          >
+                            <RefreshCw size={11} />
+                            <span>Frissítés</span>
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : rightPanelTab === 'clipping' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>

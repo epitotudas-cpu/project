@@ -50,6 +50,16 @@ import {
   deleteClippingPlane,
   getClippingPlaneNormalAndConstant,
   sanitizeClippingPlanes,
+  MAX_EDUCATIONAL_VIEWS,
+  createEducationalView,
+  renameEducationalView,
+  updateEducationalViewDescription,
+  updateEducationalViewState,
+  deleteEducationalView,
+  moveEducationalViewOrder,
+  sanitizeCameraPose,
+  sanitizeEducationalViews,
+  applyCameraPoseOffset,
 } from './model3dScene';
 import { parseBlocksFromContent } from '../components/EditArticleModal';
 
@@ -690,5 +700,78 @@ describe('model3dScene (7C-0)', () => {
       inverted: false,
       enabled: true,
     });
+  });
+
+  it('supports educational view CRUD, ordering, camera pose validation/offset, corrupt data filtering, and round-trip persistence (7D-4)', () => {
+    const pose1 = { position: { x: 5, y: 4, z: 6 }, target: { x: 0, y: 0.5, z: 0 } };
+    const pose2 = { position: { x: -3, y: 2, z: 4 }, target: { x: 1, y: 0, z: -1 } };
+
+    // Offset applies consistently to both camera.position and camera.target
+    expect(applyCameraPoseOffset(pose1, { x: -1, y: -0.5, z: 2 })).toEqual({
+      position: { x: 4, y: 3.5, z: 8 },
+      target: { x: -1, y: 0, z: 2 },
+    });
+
+    expect(sanitizeCameraPose({ position: { x: Number.NaN, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 } })).toBeNull();
+
+    const clip = createClippingPlaneConfig(0, 'y', 'Födém');
+    const v1 = createEducationalView(0, pose1, {
+      name: 'Külső nézet',
+      description: 'Teljes szerkezet',
+      explodeConfig: { enabled: true, factor: 0.5, direction: 'y', distanceMeters: 2 },
+      clippingPlanes: [clip],
+    });
+    const v2 = createEducationalView(1, pose2, { name: 'Belső metszet' });
+
+    // Rename, description, state update, reorder, delete
+    expect(renameEducationalView([v1, v2], v1.id, '   ')).toBeNull();
+    let views = renameEducationalView([v1, v2], v1.id, 'Homlokzati nézet')!;
+    views = updateEducationalViewDescription(views, v1.id, 'Frissített magyarázat');
+    views = updateEducationalViewState(views, v2.id, { camera: pose1 });
+    views = moveEducationalViewOrder(views, v2.id, 'up');
+    expect(views[0].id).toBe(v2.id);
+    expect(views[0].order).toBe(0);
+    expect(views[1].order).toBe(1);
+
+    // Round-trip save & load
+    const project = createEmptySceneProject('cm');
+    project.objects.push(createDefaultSceneObject('box', 1, 0));
+    project.educationalViews = views;
+    const json = serializeSceneProjectToJson(project);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.educationalViews).toHaveLength(2);
+    expect(restored.value.educationalViews![1].name).toBe('Homlokzati nézet');
+    expect(restored.value.educationalViews![1].description).toBe('Frissített magyarázat');
+    expect(restored.value.educationalViews![1].explodeConfig?.factor).toBe(0.5);
+    expect(restored.value.educationalViews![1].clippingPlanes).toHaveLength(1);
+
+    // Delete re-indexes order
+    const afterDelete = deleteEducationalView(restored.value.educationalViews!, v2.id);
+    expect(afterDelete).toHaveLength(1);
+    expect(afterDelete[0].id).toBe(v1.id);
+    expect(afterDelete[0].order).toBe(0);
+
+    // Corrupt views filtered without crashing, capped at MAX_EDUCATIONAL_VIEWS
+    const validIds = new Set([project.objects[0].id]);
+    const sanitized = sanitizeEducationalViews(
+      [
+        null,
+        { id: 'bad-cam', name: 'Hibás', camera: { position: { x: Number.NaN, y: 0, z: 0 }, target: { x: 0, y: 0, z: 0 } } },
+        ...Array.from({ length: MAX_EDUCATIONAL_VIEWS + 2 }, (_, i) =>
+          createEducationalView(i, pose1, { name: `Nézet ${i + 1}` }),
+        ),
+      ],
+      validIds,
+    );
+    expect(sanitized).toHaveLength(MAX_EDUCATIONAL_VIEWS);
+
+    // Legacy sceneData without educationalViews
+    const legacy = deserializeSceneProject({ version: 1, unit: 'cm', objects: [project.objects[0]], groups: [] });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.value.educationalViews).toBeUndefined();
+    }
   });
 });

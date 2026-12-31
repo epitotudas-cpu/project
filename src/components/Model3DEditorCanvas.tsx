@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type * as THREE from 'three';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
@@ -9,6 +9,7 @@ import {
   getDisplayPosition,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
+  type Model3DCameraPose,
   type Model3DClippingPlaneConfig,
   type Model3DExplodeConfig,
   type Model3DLayer,
@@ -16,6 +17,11 @@ import {
   type Model3DTransformMode,
   type Model3DVec3,
 } from '../lib/model3dScene';
+
+export interface Model3DEditorCameraApi {
+  getCameraPose: () => Model3DCameraPose | null;
+  setCameraPose: (pose: Model3DCameraPose, animate?: boolean) => void;
+}
 
 export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
@@ -29,6 +35,7 @@ export interface Model3DEditorCanvasProps {
     id: string,
     transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
   ) => void;
+  cameraApiRef?: MutableRefObject<Model3DEditorCameraApi | null>;
   showGrid?: boolean;
   showAxes?: boolean;
   gridSizeMeters?: number;
@@ -114,6 +121,7 @@ export default function Model3DEditorCanvas({
   transformMode,
   onSelectObject,
   onObjectTransform,
+  cameraApiRef,
   showGrid = true,
   showAxes = true,
   gridSizeMeters = 10,
@@ -133,6 +141,9 @@ export default function Model3DEditorCanvas({
   const isGizmoDraggingRef = useRef(false);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const resetCameraRef = useRef<(() => void) | null>(null);
+  const cameraAnimRafRef = useRef<number | null>(null);
+  const cameraApiPropRef = useRef(cameraApiRef);
+  cameraApiPropRef.current = cameraApiRef;
 
   const objectsRef = useRef<Model3DSceneObject[]>(objects);
   objectsRef.current = objects;
@@ -522,7 +533,69 @@ export default function Model3DEditorCanvas({
       scheduleRenderRef.current = scheduleRender;
       orbit.addEventListener('change', scheduleRender);
 
+      const cancelCameraAnim = () => {
+        if (cameraAnimRafRef.current !== null) {
+          cancelAnimationFrame(cameraAnimRafRef.current);
+          cameraAnimRafRef.current = null;
+        }
+      };
+      orbit.addEventListener('start', cancelCameraAnim);
+      canvasEl.addEventListener('pointerdown', cancelCameraAnim);
+
+      const api: Model3DEditorCameraApi = {
+        getCameraPose: () => {
+          if (disposed) return null;
+          return {
+            position: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+            target: { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
+          };
+        },
+        setCameraPose: (pose: Model3DCameraPose, animate = true) => {
+          if (disposed) return;
+          cancelCameraAnim();
+          if (!animate) {
+            camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+            orbit.target.set(pose.target.x, pose.target.y, pose.target.z);
+            orbit.update();
+            scheduleRender();
+            return;
+          }
+          const startPos = camera.position.clone();
+          const startTarget = orbit.target.clone();
+          const endPos = new THREEModule.Vector3(pose.position.x, pose.position.y, pose.position.z);
+          const endTarget = new THREEModule.Vector3(pose.target.x, pose.target.y, pose.target.z);
+          const startTime = performance.now();
+          const durationMs = 320;
+          const step = (now: number) => {
+            if (disposed) {
+              cameraAnimRafRef.current = null;
+              return;
+            }
+            const t = Math.min(1, (now - startTime) / durationMs);
+            const eased = 1 - Math.pow(1 - t, 3);
+            camera.position.lerpVectors(startPos, endPos, eased);
+            orbit.target.lerpVectors(startTarget, endTarget, eased);
+            orbit.update();
+            scheduleRender();
+            if (t < 1) {
+              cameraAnimRafRef.current = requestAnimationFrame(step);
+            } else {
+              camera.position.copy(endPos);
+              orbit.target.copy(endTarget);
+              orbit.update();
+              scheduleRender();
+              cameraAnimRafRef.current = null;
+            }
+          };
+          cameraAnimRafRef.current = requestAnimationFrame(step);
+        },
+      };
+      if (cameraApiPropRef.current) {
+        cameraApiPropRef.current.current = api;
+      }
+
       resetCameraRef.current = () => {
+        cancelCameraAnim();
         camera.position.copy(defaultCamPos);
         orbit.target.copy(defaultTarget);
         orbit.update();
@@ -559,6 +632,13 @@ export default function Model3DEditorCanvas({
       threeRef.current = null;
       scheduleRenderRef.current = null;
       resetCameraRef.current = null;
+      if (cameraApiPropRef.current) {
+        cameraApiPropRef.current.current = null;
+      }
+      if (cameraAnimRafRef.current !== null) {
+        cancelAnimationFrame(cameraAnimRafRef.current);
+        cameraAnimRafRef.current = null;
+      }
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;

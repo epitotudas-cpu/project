@@ -39,6 +39,23 @@ export interface Model3DClippingPlaneConfig {
 
 export const MAX_CLIPPING_PLANES = 6;
 
+export interface Model3DCameraPose {
+  position: Model3DVec3;
+  target: Model3DVec3;
+}
+
+export interface Model3DEducationalView {
+  id: string;
+  name: string;
+  description?: string;
+  order: number;
+  camera: Model3DCameraPose;
+  explodeConfig?: Model3DExplodeConfig;
+  clippingPlanes?: Model3DClippingPlaneConfig[];
+}
+
+export const MAX_EDUCATIONAL_VIEWS = 20;
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -122,6 +139,7 @@ export interface Model3DSceneProject {
   layers?: Model3DLayer[];
   explodeConfig?: Model3DExplodeConfig;
   clippingPlanes?: Model3DClippingPlaneConfig[];
+  educationalViews?: Model3DEducationalView[];
   settings: Model3DSceneSettings;
 }
 
@@ -988,6 +1006,208 @@ export function getClippingPlaneNormalAndConstant(
   };
 }
 
+export function sanitizeCameraPose(raw: unknown): Model3DCameraPose | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (!isValidVec3(r.position) || !isValidVec3(r.target)) return null;
+  return {
+    position: { x: r.position.x, y: r.position.y, z: r.position.z },
+    target: { x: r.target.x, y: r.target.y, z: r.target.z },
+  };
+}
+
+export function applyCameraPoseOffset(
+  pose: Model3DCameraPose,
+  offset: Model3DVec3,
+): Model3DCameraPose {
+  const ox = finiteOr(offset.x, 0);
+  const oy = finiteOr(offset.y, 0);
+  const oz = finiteOr(offset.z, 0);
+  return {
+    position: {
+      x: pose.position.x + ox,
+      y: pose.position.y + oy,
+      z: pose.position.z + oz,
+    },
+    target: {
+      x: pose.target.x + ox,
+      y: pose.target.y + oy,
+      z: pose.target.z + oz,
+    },
+  };
+}
+
+export function sanitizeEducationalViews(
+  raw: unknown,
+  validObjectIds: Set<string>,
+): Model3DEducationalView[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const collected: Model3DEducationalView[] = [];
+  const sortedRaw = [...raw]
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v))
+    .sort((a, b) => finiteOr(a.order, 0) - finiteOr(b.order, 0));
+
+  for (let i = 0; i < sortedRaw.length && collected.length < MAX_EDUCATIONAL_VIEWS; i++) {
+    const r = sortedRaw[i];
+    const camera = sanitizeCameraPose(r.camera);
+    if (!camera) continue;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `view-${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const description =
+      typeof r.description === 'string' && r.description.trim()
+        ? r.description.trim()
+        : undefined;
+    const explodeConfig = sanitizeExplodeConfig(r.explodeConfig, validObjectIds);
+    const clippingPlanes = sanitizeClippingPlanes(r.clippingPlanes);
+
+    collected.push({
+      id,
+      name:
+        typeof r.name === 'string' && r.name.trim()
+          ? r.name.trim()
+          : `Nézet #${collected.length + 1}`,
+      ...(description ? { description } : {}),
+      order: collected.length,
+      camera,
+      ...(explodeConfig ? { explodeConfig } : {}),
+      ...(clippingPlanes ? { clippingPlanes } : {}),
+    });
+  }
+
+  return collected.length > 0 ? collected : undefined;
+}
+
+export function createEducationalView(
+  existingCount: number,
+  camera: Model3DCameraPose,
+  opts?: {
+    name?: string;
+    description?: string;
+    explodeConfig?: Model3DExplodeConfig;
+    clippingPlanes?: Model3DClippingPlaneConfig[];
+  },
+): Model3DEducationalView {
+  const trimmedName = typeof opts?.name === 'string' ? opts.name.trim() : '';
+  const trimmedDesc = typeof opts?.description === 'string' ? opts.description.trim() : '';
+  return {
+    id: `view-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName || `Nézet #${existingCount + 1}`,
+    ...(trimmedDesc ? { description: trimmedDesc } : {}),
+    order: existingCount,
+    camera: {
+      position: { ...camera.position },
+      target: { ...camera.target },
+    },
+    ...(opts?.explodeConfig
+      ? {
+          explodeConfig: {
+            ...opts.explodeConfig,
+            ...(opts.explodeConfig.customOffsets
+              ? { customOffsets: { ...opts.explodeConfig.customOffsets } }
+              : {}),
+          },
+        }
+      : {}),
+    ...(opts?.clippingPlanes && opts.clippingPlanes.length > 0
+      ? { clippingPlanes: opts.clippingPlanes.map((p) => ({ ...p })) }
+      : {}),
+  };
+}
+
+export function renameEducationalView(
+  views: Model3DEducationalView[],
+  viewId: string,
+  rawName: string,
+): Model3DEducationalView[] | null {
+  if (typeof rawName !== 'string') return null;
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  if (!views.some((v) => v.id === viewId)) return null;
+  return views.map((v) => (v.id === viewId ? { ...v, name: trimmed } : v));
+}
+
+export function updateEducationalViewDescription(
+  views: Model3DEducationalView[],
+  viewId: string,
+  description: string,
+): Model3DEducationalView[] {
+  const raw = typeof description === 'string' ? description : '';
+  return views.map((v) => {
+    if (v.id !== viewId) return v;
+    if (!raw.trim()) {
+      const rest = { ...v };
+      delete rest.description;
+      return rest;
+    }
+    return { ...v, description: raw };
+  });
+}
+
+export function updateEducationalViewState(
+  views: Model3DEducationalView[],
+  viewId: string,
+  patch: Partial<Pick<Model3DEducationalView, 'camera' | 'explodeConfig' | 'clippingPlanes'>>,
+): Model3DEducationalView[] {
+  return views.map((v) => {
+    if (v.id !== viewId) return v;
+    const next: Model3DEducationalView = {
+      ...v,
+      ...(patch.camera
+        ? {
+            camera: {
+              position: { ...patch.camera.position },
+              target: { ...patch.camera.target },
+            },
+          }
+        : {}),
+    };
+    if ('explodeConfig' in patch) {
+      if (patch.explodeConfig) {
+        next.explodeConfig = { ...patch.explodeConfig };
+      } else {
+        delete next.explodeConfig;
+      }
+    }
+    if ('clippingPlanes' in patch) {
+      if (patch.clippingPlanes && patch.clippingPlanes.length > 0) {
+        next.clippingPlanes = patch.clippingPlanes.map((p) => ({ ...p }));
+      } else {
+        delete next.clippingPlanes;
+      }
+    }
+    return next;
+  });
+}
+
+export function deleteEducationalView(
+  views: Model3DEducationalView[],
+  viewId: string,
+): Model3DEducationalView[] {
+  return views
+    .filter((v) => v.id !== viewId)
+    .sort((a, b) => a.order - b.order)
+    .map((v, idx) => ({ ...v, order: idx }));
+}
+
+export function moveEducationalViewOrder(
+  views: Model3DEducationalView[],
+  viewId: string,
+  direction: 'up' | 'down',
+): Model3DEducationalView[] {
+  const sorted = [...views].sort((a, b) => a.order - b.order);
+  const idx = sorted.findIndex((v) => v.id === viewId);
+  if (idx < 0) return views;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return views;
+  const tmp = sorted[idx];
+  sorted[idx] = sorted[swapIdx];
+  sorted[swapIdx] = tmp;
+  return sorted.map((v, order) => ({ ...v, order }));
+}
+
 export function serializeSceneProject(project: Model3DSceneProject): Model3DSceneProject {
   const unit: Model3DUnit = VALID_UNITS.has(project.unit) ? project.unit : 'cm';
   const rawObjects = Array.isArray(project.objects) ? project.objects.slice(0, MAX_SCENE_OBJECTS) : [];
@@ -1071,6 +1291,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
   const explodeConfig = sanitizeExplodeConfig(project.explodeConfig, seenObjIds);
   const clippingPlanes = sanitizeClippingPlanes(project.clippingPlanes);
+  const educationalViews = sanitizeEducationalViews(project.educationalViews, seenObjIds);
   return {
     version: 1,
     unit,
@@ -1079,6 +1300,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
     ...(explodeConfig ? { explodeConfig } : {}),
     ...(clippingPlanes ? { clippingPlanes } : {}),
+    ...(educationalViews ? { educationalViews } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -1264,6 +1486,7 @@ export function deserializeSceneProject(
   const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
   const explodeConfig = sanitizeExplodeConfig(proj.explodeConfig, seenIds);
   const clippingPlanes = sanitizeClippingPlanes(proj.clippingPlanes);
+  const educationalViews = sanitizeEducationalViews(proj.educationalViews, seenIds);
 
   return {
     ok: true,
@@ -1276,6 +1499,7 @@ export function deserializeSceneProject(
       ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
       ...(explodeConfig ? { explodeConfig } : {}),
       ...(clippingPlanes ? { clippingPlanes } : {}),
+      ...(educationalViews ? { educationalViews } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,

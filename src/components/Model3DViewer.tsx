@@ -11,12 +11,18 @@ import {
   AlertTriangle,
   RefreshCw,
   Scissors,
+  ChevronLeft,
+  ChevronRight,
+  Camera,
 } from 'lucide-react';
 import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
+  applyCameraPoseOffset,
   getClippingPlaneNormalAndConstant,
   sanitizeClippingPlanes,
+  sanitizeEducationalViews,
+  type Model3DCameraPose,
   type Model3DSceneProject,
 } from '../lib/model3dScene';
 
@@ -134,6 +140,12 @@ export default function Model3DViewer({
     () => (sanitizeClippingPlanes(sceneData?.clippingPlanes) ?? []).filter((p) => p.enabled),
     [sceneData],
   );
+  const savedViews = useMemo(() => {
+    const validIds = new Set(
+      Array.isArray(sceneData?.objects) ? sceneData.objects.map((o) => o.id) : [],
+    );
+    return sanitizeEducationalViews(sceneData?.educationalViews, validIds) ?? [];
+  }, [sceneData]);
 
   const [hasRequestedLoad, setHasRequestedLoad] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -142,30 +154,41 @@ export default function Model3DViewer({
   const [isAutoRotate, setIsAutoRotate] = useState(Boolean(autoRotate));
   const [isRotateEnabled, setIsRotateEnabled] = useState(cameraControls !== false);
   const [isClippingActive, setIsClippingActive] = useState(savedClippingPlanes.length > 0);
+  const [activeViewIndex, setActiveViewIndex] = useState<number | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [posterLoadError, setPosterLoadError] = useState(false);
+
+  const activeView = activeViewIndex !== null ? savedViews[activeViewIndex] ?? null : null;
+  const effectiveClippingPlanes = useMemo(() => {
+    if (activeView) {
+      return (sanitizeClippingPlanes(activeView.clippingPlanes) ?? []).filter((p) => p.enabled);
+    }
+    return savedClippingPlanes;
+  }, [activeView, savedClippingPlanes]);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+  const animateCameraToPoseRef = useRef<((pose: Model3DCameraPose) => void) | null>(null);
   const threeRef = useRef<typeof THREE | null>(null);
   const loadedRootRef = useRef<THREE.Object3D | null>(null);
   const modelOffsetRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
-  const savedClippingPlanesRef = useRef(savedClippingPlanes);
-  savedClippingPlanesRef.current = savedClippingPlanes;
+  const effectiveClippingPlanesRef = useRef(effectiveClippingPlanes);
+  effectiveClippingPlanesRef.current = effectiveClippingPlanes;
   const isClippingActiveRef = useRef(isClippingActive);
   isClippingActiveRef.current = isClippingActive;
 
   useEffect(() => {
+    setActiveViewIndex(null);
     setIsClippingActive(savedClippingPlanes.length > 0);
-  }, [savedClippingPlanes.length]);
+  }, [savedClippingPlanes.length, savedViews.length]);
 
   const applyViewerClipping = useCallback(() => {
     const THREEModule = threeRef.current;
     const root = loadedRootRef.current;
     if (!THREEModule || !root) return;
 
-    const activeConfigs = isClippingActiveRef.current ? savedClippingPlanesRef.current : [];
+    const activeConfigs = isClippingActiveRef.current ? effectiveClippingPlanesRef.current : [];
     const offset = modelOffsetRef.current;
     const offsetVec = new THREEModule.Vector3(offset.x, offset.y, offset.z);
 
@@ -202,7 +225,20 @@ export default function Model3DViewer({
 
   useEffect(() => {
     applyViewerClipping();
-  }, [isClippingActive, savedClippingPlanes, applyViewerClipping]);
+  }, [isClippingActive, effectiveClippingPlanes, applyViewerClipping]);
+
+  const selectEducationalView = useCallback(
+    (index: number) => {
+      const view = savedViews[index];
+      if (!view) return;
+      setActiveViewIndex(index);
+      const hasViewClipping = (view.clippingPlanes ?? []).some((p) => p.enabled);
+      setIsClippingActive(hasViewClipping);
+      const offsetPose = applyCameraPoseOffset(view.camera, modelOffsetRef.current);
+      animateCameraToPoseRef.current?.(offsetPose);
+    },
+    [savedViews],
+  );
   const controlsRef = useRef<{
     autoRotate: boolean;
     enableRotate: boolean;
@@ -425,7 +461,53 @@ export default function Model3DViewer({
         };
         document.addEventListener('visibilitychange', onVisibilityChange);
 
+        let cameraAnimRafId: number | null = null;
+        const cancelCameraAnim = () => {
+          if (cameraAnimRafId !== null) {
+            cancelAnimationFrame(cameraAnimRafId);
+            cameraAnimRafId = null;
+          }
+        };
+        orbit.addEventListener('start', cancelCameraAnim);
+        canvasEl.addEventListener('pointerdown', cancelCameraAnim);
+
+        animateCameraToPoseRef.current = (pose: Model3DCameraPose) => {
+          if (disposed) return;
+          cancelCameraAnim();
+          const startPos = camera.position.clone();
+          const startTarget = orbit.target.clone();
+          const endPos = new THREEModule.Vector3(pose.position.x, pose.position.y, pose.position.z);
+          const endTarget = new THREEModule.Vector3(pose.target.x, pose.target.y, pose.target.z);
+          const startTime = performance.now();
+          const durationMs = 350;
+          const step = (now: number) => {
+            if (disposed) {
+              cameraAnimRafId = null;
+              return;
+            }
+            const t = Math.min(1, (now - startTime) / durationMs);
+            const eased = 1 - Math.pow(1 - t, 3);
+            camera.position.lerpVectors(startPos, endPos, eased);
+            orbit.target.lerpVectors(startTarget, endTarget, eased);
+            orbit.update();
+            scheduleRender();
+            if (t < 1) {
+              cameraAnimRafId = requestAnimationFrame(step);
+            } else {
+              camera.position.copy(endPos);
+              orbit.target.copy(endTarget);
+              orbit.update();
+              scheduleRender();
+              cameraAnimRafId = null;
+            }
+          };
+          cameraAnimRafId = requestAnimationFrame(step);
+        };
+
         resetViewRef.current = () => {
+          cancelCameraAnim();
+          setActiveViewIndex(null);
+          setIsClippingActive(savedClippingPlanesRef.current.length > 0);
           camera.position.copy(initialCamPos);
           orbit.target.copy(initialTarget);
           orbit.update();
@@ -545,6 +627,7 @@ export default function Model3DViewer({
       disposed = true;
       threeRef.current = null;
       loadedRootRef.current = null;
+      animateCameraToPoseRef.current = null;
       abortController.abort();
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
@@ -654,7 +737,7 @@ export default function Model3DViewer({
                   <span className="hidden sm:inline">{isRotateEnabled ? 'Forgatható' : 'Zárolt'}</span>
                 </button>
               )}
-              {savedClippingPlanes.length > 0 && (
+              {(savedClippingPlanes.length > 0 || (activeView?.clippingPlanes ?? []).some((p) => p.enabled)) && (
                 <button
                   type="button"
                   aria-pressed={isClippingActive}
@@ -751,6 +834,83 @@ export default function Model3DViewer({
           </>
         )}
       </div>
+
+      {hasRequestedLoad && !loadError && !isLoading && savedViews.length > 0 && (
+        <div
+          role="region"
+          aria-label="Oktatási nézetek"
+          className="px-3 py-2.5 bg-[#0b2a4a]/90 border-t border-[#14b8a6]/25 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#ddd6fe]">
+              <Camera size={13} className="text-[#a78bfa] shrink-0" />
+              <span>Oktatási nézetek</span>
+              {activeView?.explodeConfig?.enabled && (
+                <span className="px-1.5 py-0.5 rounded bg-[#8b5cf6]/25 text-[10px] text-[#ddd6fe]">
+                  Robbantott ({Math.round(activeView.explodeConfig.factor * 100)}%)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Előző nézet"
+                onClick={() => {
+                  const prevIdx =
+                    activeViewIndex === null
+                      ? savedViews.length - 1
+                      : (activeViewIndex - 1 + savedViews.length) % savedViews.length;
+                  selectEducationalView(prevIdx);
+                }}
+                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+              >
+                <ChevronLeft size={12} />
+                <span>Előző</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Következő nézet"
+                onClick={() => {
+                  const nextIdx =
+                    activeViewIndex === null ? 0 : (activeViewIndex + 1) % savedViews.length;
+                  selectEducationalView(nextIdx);
+                }}
+                className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+              >
+                <span>Következő</span>
+                <ChevronRight size={12} />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {savedViews.map((view, idx) => {
+              const isActive = activeViewIndex === idx;
+              return (
+                <button
+                  key={view.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => selectEducationalView(idx)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                    isActive
+                      ? 'bg-[#8b5cf6] text-white border-[#a78bfa]'
+                      : 'bg-[#081e36] text-slate-200 border-white/15 hover:border-[#8b5cf6]/60'
+                  }`}
+                >
+                  {idx + 1}. {view.name}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeView?.description && (
+            <p className="text-xs leading-relaxed text-[#e2e8f0] bg-[#051424]/70 rounded-lg px-3 py-2 border border-white/10">
+              {activeView.description}
+            </p>
+          )}
+        </div>
+      )}
 
       {description?.trim() && (
         <figcaption className="px-4 py-2.5 text-xs leading-relaxed text-[#cbd5e1] bg-[#0b2a4a]/70 border-t border-[#14b8a6]/20">
