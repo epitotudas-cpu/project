@@ -264,4 +264,39 @@ describe('model3dGlbExport (7C-6)', () => {
     expect(nodeNames.some((n) => n.includes('Metszett'))).toBe(true);
     expect(nodeNames.some((n) => /clip|helper|plane/i.test(n))).toBe(false);
   });
+
+  it('exports unique objectId in glTF node extras and restores node.userData.objectId via GLTFLoader (7D-5)', async () => {
+    const project = createEmptySceneProject('cm');
+    const obj1 = renameSceneObject(createDefaultSceneObject('cube', 1, 0), 'Elem')!;
+    const obj2 = renameSceneObject(createDefaultSceneObject('sphere', 2, 1), 'Elem')!; // intentionally same name!
+    project.objects.push(obj1, obj2);
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const gltf = extractGlbJsonChunk(res.bytes);
+    const nodes = (gltf.nodes as Array<{ extras?: { objectId?: string } }>) || [];
+    const exportedIds = nodes
+      .map((n) => n.extras?.objectId)
+      .filter((id): id is string => typeof id === 'string');
+    expect(exportedIds).toContain(obj1.id);
+    expect(exportedIds).toContain(obj2.id);
+    expect(new Set(exportedIds).size).toBe(2);
+
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    const loaded = await loader.parseAsync(
+      res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength),
+      '',
+    );
+    const loadedIds: string[] = [];
+    loaded.scene.traverse((node) => {
+      if (typeof node.userData?.objectId === 'string') {
+        loadedIds.push(node.userData.objectId);
+      }
+    });
+    expect(loadedIds).toContain(obj1.id);
+    expect(loadedIds).toContain(obj2.id);
+  });
 });

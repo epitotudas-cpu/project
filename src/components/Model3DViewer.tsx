@@ -19,11 +19,16 @@ import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   applyCameraPoseOffset,
+  computeExplodeOffsets,
   getClippingPlaneNormalAndConstant,
+  getDisplayPosition,
   sanitizeClippingPlanes,
   sanitizeEducationalViews,
   type Model3DCameraPose,
+  type Model3DExplodeConfig,
+  type Model3DSceneObject,
   type Model3DSceneProject,
+  type Model3DVec3,
 } from '../lib/model3dScene';
 
 const ALLOWED_MODEL_HOST = 'models.epitotudas.hu';
@@ -120,6 +125,85 @@ function disposeObject3D(root: THREE.Object3D) {
   });
 }
 
+export interface MatchedViewerNodeEntry {
+  node: { position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown } };
+  originalPosition: Model3DVec3;
+}
+
+export function buildUniqueObjectNodeMap(
+  root: { traverse: (cb: (obj: { userData?: Record<string, unknown>; position?: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown } }) => void) => void },
+  sceneObjects: Model3DSceneObject[],
+): Map<string, MatchedViewerNodeEntry> {
+  const validIds = new Set(
+    Array.isArray(sceneObjects) ? sceneObjects.map((o) => o.id).filter(Boolean) : [],
+  );
+  if (validIds.size === 0) return new Map();
+
+  const counts = new Map<string, number>();
+  const candidates = new Map<string, MatchedViewerNodeEntry>();
+
+  root.traverse((obj) => {
+    const rawId = obj.userData?.objectId;
+    if (typeof rawId !== 'string') return;
+    const objectId = rawId.trim();
+    if (!objectId || !validIds.has(objectId)) return;
+    if (!obj.position || typeof obj.position.set !== 'function') return;
+
+    const nextCount = (counts.get(objectId) ?? 0) + 1;
+    counts.set(objectId, nextCount);
+    if (nextCount === 1) {
+      candidates.set(objectId, {
+        node: obj as MatchedViewerNodeEntry['node'],
+        originalPosition: {
+          x: obj.position.x,
+          y: obj.position.y,
+          z: obj.position.z,
+        },
+      });
+    } else {
+      // Duplicate objectId in GLB is ambiguous -> exclude completely
+      candidates.delete(objectId);
+    }
+  });
+
+  return candidates;
+}
+
+export function applyViewerExplodeToNodes(
+  nodeMap: Map<string, MatchedViewerNodeEntry>,
+  sceneData: Model3DSceneProject | undefined,
+  explodeConfig: Model3DExplodeConfig | undefined,
+): boolean {
+  if (nodeMap.size === 0 || !sceneData) return false;
+
+  if (!explodeConfig || !explodeConfig.enabled || explodeConfig.factor <= 0) {
+    for (const entry of nodeMap.values()) {
+      entry.node.position.set(
+        entry.originalPosition.x,
+        entry.originalPosition.y,
+        entry.originalPosition.z,
+      );
+    }
+    return false;
+  }
+
+  const offsets = computeExplodeOffsets({
+    objects: sceneData.objects,
+    layers: sceneData.layers,
+    explodeConfig,
+  });
+
+  for (const [objectId, entry] of nodeMap.entries()) {
+    const disp = getDisplayPosition(
+      { position: entry.originalPosition },
+      offsets[objectId],
+      explodeConfig.factor,
+    );
+    entry.node.position.set(disp.x, disp.y, disp.z);
+  }
+  return true;
+}
+
 export default function Model3DViewer({
   modelUrl,
   modelFormat = 'glb',
@@ -155,6 +239,7 @@ export default function Model3DViewer({
   const [isRotateEnabled, setIsRotateEnabled] = useState(cameraControls !== false);
   const [isClippingActive, setIsClippingActive] = useState(savedClippingPlanes.length > 0);
   const [activeViewIndex, setActiveViewIndex] = useState<number | null>(null);
+  const [canApplyExplode, setCanApplyExplode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [posterLoadError, setPosterLoadError] = useState(false);
 
@@ -172,7 +257,12 @@ export default function Model3DViewer({
   const animateCameraToPoseRef = useRef<((pose: Model3DCameraPose) => void) | null>(null);
   const threeRef = useRef<typeof THREE | null>(null);
   const loadedRootRef = useRef<THREE.Object3D | null>(null);
+  const objectNodeMapRef = useRef<Map<string, MatchedViewerNodeEntry>>(new Map());
   const modelOffsetRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
+  const sceneDataRef = useRef(sceneData);
+  sceneDataRef.current = sceneData;
+  const activeViewRef = useRef(activeView);
+  activeViewRef.current = activeView;
   const effectiveClippingPlanesRef = useRef(effectiveClippingPlanes);
   effectiveClippingPlanesRef.current = effectiveClippingPlanes;
   const isClippingActiveRef = useRef(isClippingActive);
@@ -182,6 +272,22 @@ export default function Model3DViewer({
     setActiveViewIndex(null);
     setIsClippingActive(savedClippingPlanes.length > 0);
   }, [savedClippingPlanes.length, savedViews.length]);
+
+  const applyViewerExplode = useCallback(() => {
+    const targetConfig = activeViewRef.current
+      ? activeViewRef.current.explodeConfig
+      : sceneDataRef.current?.explodeConfig;
+    applyViewerExplodeToNodes(
+      objectNodeMapRef.current,
+      sceneDataRef.current,
+      targetConfig,
+    );
+    requestRenderRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    applyViewerExplode();
+  }, [activeView, sceneData, applyViewerExplode]);
 
   const applyViewerClipping = useCallback(() => {
     const THREEModule = threeRef.current;
@@ -328,6 +434,7 @@ export default function Model3DViewer({
     let dracoLoader: { dispose: () => void } | null = null;
     let canvasEl: HTMLCanvasElement | null = null;
     let scheduleRenderRefLocal: (() => void) | null = null;
+    let cancelCameraAnimLocal: (() => void) | null = null;
     let onVisibilityChange: (() => void) | null = null;
     const abortController = new AbortController();
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -468,6 +575,7 @@ export default function Model3DViewer({
             cameraAnimRafId = null;
           }
         };
+        cancelCameraAnimLocal = cancelCameraAnim;
         orbit.addEventListener('start', cancelCameraAnim);
         canvasEl.addEventListener('pointerdown', cancelCameraAnim);
 
@@ -586,7 +694,15 @@ export default function Model3DViewer({
           z: loadedRoot.position.z,
         };
         loadedRootRef.current = loadedRoot;
+        objectNodeMapRef.current = buildUniqueObjectNodeMap(
+          loadedRoot,
+          sceneDataRef.current?.objects ?? [],
+        );
+        if (!disposed) {
+          setCanApplyExplode(objectNodeMapRef.current.size > 0);
+        }
         scene.add(loadedRoot);
+        applyViewerExplode();
         applyViewerClipping();
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.5);
@@ -625,8 +741,12 @@ export default function Model3DViewer({
 
     return () => {
       disposed = true;
+      const cancelCamCleanup = cancelCameraAnimLocal;
+      cancelCameraAnimLocal = null;
+      cancelCamCleanup?.();
       threeRef.current = null;
       loadedRootRef.current = null;
+      objectNodeMapRef.current.clear();
       animateCameraToPoseRef.current = null;
       abortController.abort();
       if (timeoutId !== null) {
@@ -649,10 +769,16 @@ export default function Model3DViewer({
       if (canvasEl) {
         canvasEl.removeEventListener('webglcontextlost', onContextLost);
         canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
+        if (cancelCamCleanup) {
+          canvasEl.removeEventListener('pointerdown', cancelCamCleanup);
+        }
       }
       if (controls) {
         if (scheduleRenderRefLocal) {
           controls.removeEventListener('change', scheduleRenderRefLocal);
+        }
+        if (cancelCamCleanup) {
+          controls.removeEventListener('start', cancelCamCleanup);
         }
         controls.dispose();
       }
@@ -672,7 +798,7 @@ export default function Model3DViewer({
         renderer = null;
       }
     };
-  }, [hasRequestedLoad, loadAttempt, safeModelUrl]);
+  }, [hasRequestedLoad, loadAttempt, safeModelUrl, applyViewerClipping, applyViewerExplode]);
 
   const handleTriggerLoad = () => {
     if (isLoading) return;
@@ -845,7 +971,7 @@ export default function Model3DViewer({
             <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#ddd6fe]">
               <Camera size={13} className="text-[#a78bfa] shrink-0" />
               <span>Oktatási nézetek</span>
-              {activeView?.explodeConfig?.enabled && (
+              {canApplyExplode && activeView?.explodeConfig?.enabled && (
                 <span className="px-1.5 py-0.5 rounded bg-[#8b5cf6]/25 text-[10px] text-[#ddd6fe]">
                   Robbantott ({Math.round(activeView.explodeConfig.factor * 100)}%)
                 </span>

@@ -182,6 +182,7 @@ function createExportMesh(
 
   const mesh = new THREEModule.Mesh(geometry, material);
   mesh.name = item.name;
+  mesh.userData = { objectId: item.id };
   mesh.position.set(item.position.x, item.position.y, item.position.z);
   mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
   mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
