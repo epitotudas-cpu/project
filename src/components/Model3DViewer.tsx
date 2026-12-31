@@ -103,6 +103,7 @@ export default function Model3DViewer({
   const [isAutoRotate, setIsAutoRotate] = useState(Boolean(autoRotate));
   const [isRotateEnabled, setIsRotateEnabled] = useState(cameraControls !== false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [posterLoadError, setPosterLoadError] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -110,6 +111,8 @@ export default function Model3DViewer({
   const controlsRef = useRef<{
     autoRotate: boolean;
     enableRotate: boolean;
+    enableZoom: boolean;
+    enablePan: boolean;
     update: () => void;
   } | null>(null);
   const requestRenderRef = useRef<(() => void) | null>(null);
@@ -117,11 +120,25 @@ export default function Model3DViewer({
   const rotateEnabledRef = useRef(isRotateEnabled);
 
   useEffect(() => {
+    setPosterLoadError(false);
+  }, [safePosterUrl]);
+
+  useEffect(() => {
+    setIsAutoRotate(Boolean(autoRotate));
+  }, [autoRotate]);
+
+  useEffect(() => {
+    setIsRotateEnabled(cameraControls !== false);
+  }, [cameraControls]);
+
+  useEffect(() => {
     autoRotateRef.current = isAutoRotate;
     rotateEnabledRef.current = isRotateEnabled;
     if (controlsRef.current) {
       controlsRef.current.autoRotate = isAutoRotate;
       controlsRef.current.enableRotate = cameraControls !== false && isRotateEnabled;
+      controlsRef.current.enableZoom = cameraControls !== false;
+      controlsRef.current.enablePan = cameraControls !== false;
       requestRenderRef.current?.();
     }
   }, [isAutoRotate, isRotateEnabled, cameraControls]);
@@ -500,10 +517,11 @@ export default function Model3DViewer({
           </div>
         ) : !hasRequestedLoad ? (
           <div className="relative h-full w-full flex flex-col items-center justify-center p-6 text-center gap-3">
-            {safePosterUrl && (
+            {safePosterUrl && !posterLoadError && (
               <img
                 src={safePosterUrl}
                 alt={title || '3D modell előnézet'}
+                onError={() => setPosterLoadError(true)}
                 className="absolute inset-0 w-full h-full object-cover opacity-30 pointer-events-none"
               />
             )}

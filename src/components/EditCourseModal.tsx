@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { Component, Suspense, lazy, useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -44,6 +44,39 @@ import { useAdminTheme } from './admin/adminTheme';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
 import { parseBlocksFromContent, parseAndSanitizeVideoInput, ImageHotspotEditor, type ContentBlock } from './EditArticleModal';
 import ConfirmDialog from './ConfirmDialog';
+
+const Model3DViewer = lazy(() => import('./Model3DViewer'));
+
+class Model3DPreviewErrorBoundary extends Component<
+  { children: ReactNode; resetKey: string },
+  { hasError: boolean }
+> {
+  constructor(props: { children: ReactNode; resetKey: string }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="my-3 rounded-xl border border-amber-500/30 bg-[#081e36] p-4 text-center text-xs text-amber-200">
+          A 3D előnézet betöltése közben hiba történt. Ellenőrizd a GLB modellt.
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 interface EditCourseModalProps {
   course?: LearningCourse | null;
@@ -3051,23 +3084,120 @@ export default function EditCourseModal({
                                   />
                                 </div>
 
-                                <div
-                                  className="rounded-xl border border-dashed p-4 flex flex-col items-center justify-center text-center gap-1.5"
-                                  style={{
-                                    backgroundColor: innerCardBg,
-                                    borderColor: cardBorder,
-                                  }}
-                                >
-                                  <Box size={22} className="text-[#2dd4bf]" />
-                                  <p className="text-xs font-bold" style={{ color: textColor }}>
-                                    {block.title?.trim() || '3D modell előnézeti helyőrző'}
-                                  </p>
-                                  <p className="text-[11px]" style={{ color: mutedTextColor }}>
-                                    {block.modelUrl?.trim()
-                                      ? `GLB forrás rögzítve: ${block.modelUrl.trim()}`
-                                      : 'A valós interaktív 3D megjelenítő a 7B-3 lépésben készül el.'}
-                                  </p>
+                                <div>
+                                  <label className="block text-[11px] font-bold mb-1" style={{ color: mutedTextColor }}>
+                                    Poster kép URL (opcionális)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={block.posterUrl || ''}
+                                    onChange={(e) =>
+                                      handleUpdateCourseBlock(block.id, { posterUrl: e.target.value })
+                                    }
+                                    placeholder="https://media.epitotudas.hu/learning/.../poster.webp"
+                                    className="w-full px-3 py-2 text-xs rounded-lg border focus:outline-none focus:ring-2 focus:ring-teal-500"
+                                    style={{
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                      color: textColor,
+                                    }}
+                                  />
+                                  {block.posterUrl?.trim() &&
+                                    !sanitizeExternalUrl(block.posterUrl, {
+                                      allowAutoHttps: true,
+                                      allowRelative: true,
+                                    }) && (
+                                      <p className="text-[11px] text-amber-400 mt-1">
+                                        Érvénytelen poster kép URL (csak biztonságos HTTP(S) vagy relatív útvonal engedélyezett).
+                                      </p>
+                                    )}
                                 </div>
+
+                                <div className="flex flex-wrap items-center gap-4 pt-1">
+                                  <label
+                                    className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none"
+                                    style={{ color: textColor }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={block.cameraControls !== false}
+                                      onChange={(e) =>
+                                        handleUpdateCourseBlock(
+                                          block.id,
+                                          { cameraControls: e.target.checked },
+                                          true
+                                        )
+                                      }
+                                      className="rounded border-slate-500 text-teal-500 focus:ring-teal-500"
+                                    />
+                                    <span>Kamera vezérlése (forgatás, zoom)</span>
+                                  </label>
+
+                                  <label
+                                    className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none"
+                                    style={{ color: textColor }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={Boolean(block.autoRotate)}
+                                      onChange={(e) =>
+                                        handleUpdateCourseBlock(
+                                          block.id,
+                                          { autoRotate: e.target.checked },
+                                          true
+                                        )
+                                      }
+                                      className="rounded border-slate-500 text-teal-500 focus:ring-teal-500"
+                                    />
+                                    <span>Automatikus forgatás</span>
+                                  </label>
+                                </div>
+
+                                {block.modelUrl?.trim() ? (
+                                  <Model3DPreviewErrorBoundary resetKey={block.modelUrl.trim()}>
+                                    <Suspense
+                                      fallback={
+                                        <div
+                                          className="rounded-xl border border-dashed p-6 text-center text-xs"
+                                          style={{
+                                            backgroundColor: innerCardBg,
+                                            borderColor: cardBorder,
+                                            color: mutedTextColor,
+                                          }}
+                                        >
+                                          3D előnézet előkészítése...
+                                        </div>
+                                      }
+                                    >
+                                      <Model3DViewer
+                                        key={block.modelUrl.trim()}
+                                        modelUrl={block.modelUrl}
+                                        modelFormat={block.modelFormat}
+                                        title={block.title}
+                                        description={block.description}
+                                        posterUrl={block.posterUrl}
+                                        cameraControls={block.cameraControls}
+                                        autoRotate={block.autoRotate}
+                                      />
+                                    </Suspense>
+                                  </Model3DPreviewErrorBoundary>
+                                ) : (
+                                  <div
+                                    className="rounded-xl border border-dashed p-5 flex flex-col items-center justify-center text-center gap-1.5"
+                                    style={{
+                                      backgroundColor: innerCardBg,
+                                      borderColor: cardBorder,
+                                    }}
+                                  >
+                                    <Box size={22} className="text-[#2dd4bf]" />
+                                    <p className="text-xs font-bold" style={{ color: textColor }}>
+                                      A 3D előnézethez először tölts fel egy GLB modellt.
+                                    </p>
+                                    <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                                      A feltöltés vagy URL megadása után kattintással indítható a valós 3D nézet.
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             )}
 
