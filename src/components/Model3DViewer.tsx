@@ -17,23 +17,34 @@ import {
   SkipBack,
   SkipForward,
   Film,
+  CheckCircle2,
+  MousePointerClick,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
   applyCameraPoseOffset,
   computeExplodeOffsets,
+  createShuffledSequenceOrder,
+  evaluateExecutionSequenceTask,
+  evaluateMultiObjectTaskSelection,
   getClippingPlaneNormalAndConstant,
   getDisplayPosition,
   sanitizeAnimationSteps,
   sanitizeClippingPlanes,
   sanitizeEducationalViews,
+  sanitizeInteractiveTasks,
+  type ExecutionSequenceEvaluation,
   type Model3DAnimationStep,
   type Model3DCameraPose,
   type Model3DExplodeConfig,
+  type Model3DInteractiveTask,
   type Model3DSceneObject,
   type Model3DSceneProject,
   type Model3DVec3,
+  type MultiObjectTaskEvaluation,
 } from '../lib/model3dScene';
 
 const ALLOWED_MODEL_HOST = 'models.epitotudas.hu';
@@ -138,6 +149,9 @@ export interface MatchedViewerNodeEntry {
     quaternion?: { copy: (q: unknown) => unknown };
     scale?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
     visible?: boolean;
+    material?: unknown;
+    userData?: Record<string, unknown>;
+    traverse?: (cb: (child: { material?: unknown; userData?: Record<string, unknown> }) => void) => void;
   };
   originalPosition: Model3DVec3;
   originalRotation: Model3DVec3;
@@ -350,6 +364,83 @@ export function pickViewerObjectIdAtClientPoint(params: {
   return null;
 }
 
+export type InteractiveTaskPickOutcome = 'ignored' | 'correct' | 'incorrect';
+
+export function evaluateInteractiveTaskPick(
+  task: Pick<Model3DInteractiveTask, 'targetObjectId' | 'active'>,
+  pickedObjectId: string | null,
+): InteractiveTaskPickOutcome {
+  if (!task.active || !pickedObjectId) return 'ignored';
+  return pickedObjectId === task.targetObjectId ? 'correct' : 'incorrect';
+}
+
+export function computeInteractiveTaskMaxPoints(
+  tasks: ReadonlyArray<Pick<Model3DInteractiveTask, 'points' | 'active'>>,
+): number {
+  let total = 0;
+  for (const t of tasks) {
+    if (!t.active) continue;
+    if (typeof t.points === 'number' && Number.isFinite(t.points) && t.points >= 0) {
+      total += t.points;
+    }
+  }
+  return total;
+}
+
+export function applyViewerTaskHighlightToNodes(
+  nodeMap: Map<string, MatchedViewerNodeEntry>,
+  selectedIds: string[],
+): void {
+  if (nodeMap.size === 0) return;
+  const selectedSet = new Set(selectedIds);
+
+  const applyToMaterial = (mat: unknown, isSelected: boolean) => {
+    const m = mat as {
+      emissive?: { getHex?: () => number; setHex?: (hex: number) => void };
+      emissiveIntensity?: number;
+      userData?: Record<string, unknown>;
+    } | null;
+    if (!m || !m.emissive || typeof m.emissive.setHex !== 'function') return;
+    if (!m.userData) m.userData = {};
+    if (m.userData.__origEmissiveHex === undefined && typeof m.emissive.getHex === 'function') {
+      m.userData.__origEmissiveHex = m.emissive.getHex();
+      m.userData.__origEmissiveIntensity =
+        typeof m.emissiveIntensity === 'number' ? m.emissiveIntensity : 1;
+    }
+    if (isSelected) {
+      m.emissive.setHex(0x397fe0);
+      if (typeof m.emissiveIntensity === 'number') {
+        m.emissiveIntensity = 0.55;
+      }
+    } else if (typeof m.userData.__origEmissiveHex === 'number') {
+      m.emissive.setHex(m.userData.__origEmissiveHex);
+      if (
+        typeof m.emissiveIntensity === 'number' &&
+        typeof m.userData.__origEmissiveIntensity === 'number'
+      ) {
+        m.emissiveIntensity = m.userData.__origEmissiveIntensity;
+      }
+    }
+  };
+
+  for (const [objectId, entry] of nodeMap.entries()) {
+    const isSelected = selectedSet.has(objectId);
+    const applyOnMesh = (meshLike: { material?: unknown }) => {
+      if (!meshLike.material) return;
+      if (Array.isArray(meshLike.material)) {
+        meshLike.material.forEach((mat) => applyToMaterial(mat, isSelected));
+      } else {
+        applyToMaterial(meshLike.material, isSelected);
+      }
+    };
+    if (typeof entry.node.traverse === 'function') {
+      entry.node.traverse(applyOnMesh);
+    } else {
+      applyOnMesh(entry.node);
+    }
+  }
+}
+
 export interface ViewerQuaternionMath {
   Quaternion: new (x?: number, y?: number, z?: number, w?: number) => {
     setFromEuler: (euler: unknown) => unknown;
@@ -473,6 +564,18 @@ export default function Model3DViewer({
     );
     return sanitizeAnimationSteps(sceneData?.animationSteps, validIds) ?? [];
   }, [sceneData]);
+  const activeInteractiveTasks = useMemo(() => {
+    const validIds = new Set(
+      Array.isArray(sceneData?.objects) ? sceneData.objects.map((o) => o.id) : [],
+    );
+    return (sanitizeInteractiveTasks(sceneData?.interactiveTasks, validIds) ?? []).filter(
+      (t) => t.active,
+    );
+  }, [sceneData]);
+  const maxTaskPoints = useMemo(
+    () => computeInteractiveTaskMaxPoints(activeInteractiveTasks),
+    [activeInteractiveTasks],
+  );
 
   const [hasRequestedLoad, setHasRequestedLoad] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -485,6 +588,29 @@ export default function Model3DViewer({
   const [canApplyExplode, setCanApplyExplode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [posterLoadError, setPosterLoadError] = useState(false);
+  const [taskSession, setTaskSession] = useState<{
+    currentIndex: number;
+    completedIds: string[];
+    perTaskPoints: Record<string, number>;
+    earnedPoints: number;
+    lastOutcome: InteractiveTaskPickOutcome | null;
+    multiSelectedIds: string[];
+    multiEvaluation: MultiObjectTaskEvaluation | null;
+    sequenceOrderIds: string[];
+    sequenceEvaluation: ExecutionSequenceEvaluation | null;
+    finished: boolean;
+  }>({
+    currentIndex: 0,
+    completedIds: [],
+    perTaskPoints: {},
+    earnedPoints: 0,
+    lastOutcome: null,
+    multiSelectedIds: [],
+    multiEvaluation: null,
+    sequenceOrderIds: [],
+    sequenceEvaluation: null,
+    finished: false,
+  });
   const [animState, setAnimState] = useState<{
     started: boolean;
     isPlaying: boolean;
@@ -522,6 +648,130 @@ export default function Model3DViewer({
   savedAnimationStepsRef.current = savedAnimationSteps;
   const onObjectPickRef = useRef(onObjectPick);
   onObjectPickRef.current = onObjectPick;
+  const activeInteractiveTasksRef = useRef(activeInteractiveTasks);
+  activeInteractiveTasksRef.current = activeInteractiveTasks;
+  const taskSessionRef = useRef(taskSession);
+  taskSessionRef.current = taskSession;
+
+  const handleStudentObjectPick = useCallback((pickedId: string | null) => {
+    onObjectPickRef.current?.(pickedId);
+    const tasks = activeInteractiveTasksRef.current;
+    const sess = taskSessionRef.current;
+    if (tasks.length === 0 || sess.finished) return;
+    const currentTask = tasks[sess.currentIndex];
+    if (!currentTask || !pickedId) return;
+    if (currentTask.type === 'execution_sequence') return;
+
+    if (currentTask.type === 'multi_object_recognition') {
+      setTaskSession((prev) => {
+        if (prev.finished || prev.multiEvaluation !== null) return prev;
+        const already = prev.multiSelectedIds.includes(pickedId);
+        return {
+          ...prev,
+          multiSelectedIds: already
+            ? prev.multiSelectedIds.filter((id) => id !== pickedId)
+            : [...prev.multiSelectedIds, pickedId],
+        };
+      });
+      return;
+    }
+
+    const outcome = evaluateInteractiveTaskPick(currentTask, pickedId);
+    if (outcome === 'ignored') return;
+    setTaskSession((prev) => {
+      if (prev.finished) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task) return prev;
+      if (outcome === 'correct') {
+        const alreadySolved = prev.completedIds.includes(task.id);
+        const taskPts =
+          typeof task.points === 'number' && Number.isFinite(task.points) ? task.points : 0;
+        const prevBest = prev.perTaskPoints[task.id] ?? 0;
+        const nextBest = Math.max(prevBest, taskPts);
+        const nextMap = { ...prev.perTaskPoints, [task.id]: nextBest };
+        const nextTotal =
+          Math.round(Object.values(nextMap).reduce((sum, v) => sum + v, 0) * 100) / 100;
+        return {
+          ...prev,
+          completedIds: alreadySolved ? prev.completedIds : [...prev.completedIds, task.id],
+          perTaskPoints: nextMap,
+          earnedPoints: nextTotal,
+          lastOutcome: 'correct',
+        };
+      }
+      return {
+        ...prev,
+        lastOutcome: 'incorrect',
+      };
+    });
+  }, []);
+
+  const handleSubmitMultiObjectTask = useCallback(() => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.multiEvaluation !== null) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task || task.type !== 'multi_object_recognition') return prev;
+      const evalResult = evaluateMultiObjectTaskSelection(task, prev.multiSelectedIds);
+      const alreadySolved = prev.completedIds.includes(task.id);
+      const prevBest = prev.perTaskPoints[task.id] ?? 0;
+      const nextBest = Math.max(prevBest, evalResult.earnedPoints);
+      const nextMap = { ...prev.perTaskPoints, [task.id]: nextBest };
+      const nextTotal =
+        Math.round(Object.values(nextMap).reduce((sum, v) => sum + v, 0) * 100) / 100;
+      const markSolved = evalResult.isExactMatch || evalResult.earnedPoints > 0;
+      return {
+        ...prev,
+        completedIds:
+          markSolved && !alreadySolved ? [...prev.completedIds, task.id] : prev.completedIds,
+        perTaskPoints: nextMap,
+        earnedPoints: nextTotal,
+        multiEvaluation: evalResult,
+      };
+    });
+  }, []);
+  const handleSubmitExecutionSequenceTask = useCallback(() => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.sequenceEvaluation !== null) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task || task.type !== 'execution_sequence') return prev;
+      const evalResult = evaluateExecutionSequenceTask(task, prev.sequenceOrderIds);
+      const alreadySolved = prev.completedIds.includes(task.id);
+      const prevBest = prev.perTaskPoints[task.id] ?? 0;
+      const nextBest = Math.max(prevBest, evalResult.earnedPoints);
+      const nextMap = { ...prev.perTaskPoints, [task.id]: nextBest };
+      const nextTotal =
+        Math.round(Object.values(nextMap).reduce((sum, v) => sum + v, 0) * 100) / 100;
+      const markSolved = evalResult.isCorrect || evalResult.earnedPoints > 0;
+      return {
+        ...prev,
+        completedIds:
+          markSolved && !alreadySolved ? [...prev.completedIds, task.id] : prev.completedIds,
+        perTaskPoints: nextMap,
+        earnedPoints: nextTotal,
+        sequenceEvaluation: evalResult,
+      };
+    });
+  }, []);
+
+  const handleMoveStudentSequenceItem = useCallback((itemId: string, direction: 'up' | 'down') => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.sequenceEvaluation !== null) return prev;
+      const idx = prev.sequenceOrderIds.indexOf(itemId);
+      if (idx < 0) return prev;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= prev.sequenceOrderIds.length) return prev;
+      const next = [...prev.sequenceOrderIds];
+      const tmp = next[idx];
+      next[idx] = next[swapIdx];
+      next[swapIdx] = tmp;
+      return {
+        ...prev,
+        sequenceOrderIds: next,
+      };
+    });
+  }, []);
+  const handleStudentObjectPickRef = useRef(handleStudentObjectPick);
+  handleStudentObjectPickRef.current = handleStudentObjectPick;
   const threeRef = useRef<typeof THREE | null>(null);
   const loadedRootRef = useRef<THREE.Object3D | null>(null);
   const objectNodeMapRef = useRef<Map<string, MatchedViewerNodeEntry>>(new Map());
@@ -541,7 +791,28 @@ export default function Model3DViewer({
     setAnimState((prev) => ({ ...prev, started: false, isPlaying: false, stepIndex: 0 }));
     animProgressRef.current = 0;
     animPrevStepRef.current = null;
-  }, [savedClippingPlanes.length, savedViews.length, savedAnimationSteps.length]);
+    const firstTask = activeInteractiveTasks[0];
+    setTaskSession({
+      currentIndex: 0,
+      completedIds: [],
+      perTaskPoints: {},
+      earnedPoints: 0,
+      lastOutcome: null,
+      multiSelectedIds: [],
+      multiEvaluation: null,
+      sequenceOrderIds:
+        firstTask?.type === 'execution_sequence' && firstTask.sequenceItems
+          ? createShuffledSequenceOrder(firstTask.sequenceItems, firstTask.id)
+          : [],
+      sequenceEvaluation: null,
+      finished: false,
+    });
+  }, [savedClippingPlanes.length, savedViews.length, savedAnimationSteps.length, activeInteractiveTasks]);
+
+  useEffect(() => {
+    applyViewerTaskHighlightToNodes(objectNodeMapRef.current, taskSession.multiSelectedIds);
+    requestRenderRef.current?.();
+  }, [taskSession.multiSelectedIds]);
 
   const cancelStudentAnimRaf = useCallback(() => {
     if (animRafRef.current !== null) {
@@ -999,7 +1270,9 @@ export default function Model3DViewer({
             e.pointerType,
           );
           if (!isTapOrClick || disposed || !canvasEl || !loadedRoot) return;
-          if (!onObjectPickRef.current || objectNodeMapRef.current.size === 0) return;
+          const hasListener =
+            Boolean(onObjectPickRef.current) || activeInteractiveTasksRef.current.length > 0;
+          if (!hasListener || objectNodeMapRef.current.size === 0) return;
           const rect = canvasEl.getBoundingClientRect();
           const pickedId = pickViewerObjectIdAtClientPoint({
             clientX: e.clientX,
@@ -1010,7 +1283,7 @@ export default function Model3DViewer({
             nodeMap: objectNodeMapRef.current,
             raycaster,
           });
-          onObjectPickRef.current(pickedId);
+          handleStudentObjectPickRef.current(pickedId);
         };
         canvasEl.addEventListener('pointerdown', onPointerDownPick);
         canvasEl.addEventListener('pointerup', onPointerUpPick);
@@ -1538,6 +1811,434 @@ export default function Model3DViewer({
                 </p>
               )}
             </div>
+          )}
+        </div>
+      )}
+
+      {hasRequestedLoad && !loadError && !isLoading && activeInteractiveTasks.length > 0 && (
+        <div
+          role="region"
+          aria-label="Interaktív 3D feladatok"
+          className="px-3 py-2.5 bg-[#0b2a4a]/95 border-t border-[#14b8a6]/30 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5eead4]">
+              <MousePointerClick size={13} className="text-[#14b8a6] shrink-0" />
+              <span>3D Feladat</span>
+              <span className="px-1.5 py-0.5 rounded bg-[#14b8a6]/20 text-[10px] font-mono text-[#ccfbf1]">
+                {Math.min(taskSession.currentIndex + 1, activeInteractiveTasks.length)} /{' '}
+                {activeInteractiveTasks.length}
+              </span>
+            </div>
+            {maxTaskPoints > 0 && (
+              <span className="text-[11px] font-bold text-[#e2e8f0] font-mono">
+                Pontszám: {taskSession.earnedPoints} / {maxTaskPoints}
+              </span>
+            )}
+          </div>
+
+          {taskSession.finished ? (
+            <div className="rounded-lg bg-[#051424]/80 border border-[#14b8a6]/40 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-[#5eead4] inline-flex items-center gap-1.5">
+                  <CheckCircle2 size={14} />
+                  <span>Minden feladat megoldva!</span>
+                </p>
+                <p className="text-xs text-[#cbd5e1]">
+                  Megoldva: {taskSession.completedIds.length} / {activeInteractiveTasks.length}
+                  {maxTaskPoints > 0
+                    ? ` · Elért pontszám: ${taskSession.earnedPoints} / ${maxTaskPoints}`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const first = activeInteractiveTasks[0];
+                  setTaskSession({
+                    currentIndex: 0,
+                    completedIds: [],
+                    perTaskPoints: {},
+                    earnedPoints: 0,
+                    lastOutcome: null,
+                    multiSelectedIds: [],
+                    multiEvaluation: null,
+                    sequenceOrderIds:
+                      first?.type === 'execution_sequence' && first.sequenceItems
+                        ? createShuffledSequenceOrder(first.sequenceItems, first.id)
+                        : [],
+                    sequenceEvaluation: null,
+                    finished: false,
+                  });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+              >
+                <RotateCcw size={12} />
+                <span>Újrapróbálás</span>
+              </button>
+            </div>
+          ) : (
+            (() => {
+              const currentTask = activeInteractiveTasks[taskSession.currentIndex];
+              if (!currentTask) return null;
+              const isSequence = currentTask.type === 'execution_sequence';
+              if (!isSequence && !canApplyExplode) {
+                return (
+                  <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-lg px-3 py-2">
+                    Ehhez a korábbi 3D modellhez nem tartoznak egyedi objektumazonosítók, ezért a kattintásos feladatok nem indíthatók.
+                  </p>
+                );
+              }
+              const isMulti = currentTask.type === 'multi_object_recognition';
+              const isSolved = taskSession.lastOutcome === 'correct';
+              const isLast = taskSession.currentIndex + 1 >= activeInteractiveTasks.length;
+
+              const goNextTask = () => {
+                setTaskSession((prev) => {
+                  if (isLast) {
+                    return {
+                      ...prev,
+                      finished: true,
+                      lastOutcome: null,
+                      multiSelectedIds: [],
+                      multiEvaluation: null,
+                      sequenceOrderIds: [],
+                      sequenceEvaluation: null,
+                    };
+                  }
+                  const nextIdx = prev.currentIndex + 1;
+                  const nextTask = activeInteractiveTasksRef.current[nextIdx];
+                  return {
+                    ...prev,
+                    currentIndex: nextIdx,
+                    lastOutcome: null,
+                    multiSelectedIds: [],
+                    multiEvaluation: null,
+                    sequenceOrderIds:
+                      nextTask?.type === 'execution_sequence' && nextTask.sequenceItems
+                        ? createShuffledSequenceOrder(nextTask.sequenceItems, nextTask.id)
+                        : [],
+                    sequenceEvaluation: null,
+                  };
+                });
+              };
+
+              if (isSequence) {
+                const itemsById = new Map(
+                  (currentTask.sequenceItems ?? []).map((item) => [item.id, item]),
+                );
+                const orderedItems = taskSession.sequenceOrderIds
+                  .map((id) => itemsById.get(id))
+                  .filter((item): item is NonNullable<typeof item> => Boolean(item));
+                const seqEval = taskSession.sequenceEvaluation;
+
+                return (
+                  <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        {currentTask.title && (
+                          <p className="text-[11px] font-extrabold text-[#5eead4]">
+                            {currentTask.title}
+                          </p>
+                        )}
+                        <p className="text-xs font-bold text-white leading-relaxed">
+                          {currentTask.prompt}
+                        </p>
+                      </div>
+                      {typeof currentTask.points === 'number' && currentTask.points > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-[#e2e8f0] shrink-0">
+                          {currentTask.points} pont
+                        </span>
+                      )}
+                    </div>
+
+                    <ul className="space-y-1.5">
+                      {orderedItems.map((item, idx) => (
+                        <li
+                          key={item.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-white/15 bg-[#081e36] px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-semibold text-white leading-snug break-words">
+                              {idx + 1}. {item.label}
+                            </p>
+                            {item.description && (
+                              <p className="text-[11px] text-[#94a3b8] leading-snug break-words">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+                          {!seqEval && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`Lépés feljebb (${item.label})`}
+                                disabled={idx === 0}
+                                onClick={() => handleMoveStudentSequenceItem(item.id, 'up')}
+                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md border border-white/15 bg-[#051424] text-slate-200 hover:border-[#2dd4bf]/60 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Lépés lejjebb (${item.label})`}
+                                disabled={idx === orderedItems.length - 1}
+                                onClick={() => handleMoveStudentSequenceItem(item.id, 'down')}
+                                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md border border-white/15 bg-[#051424] text-slate-200 hover:border-[#2dd4bf]/60 disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown size={14} />
+                              </button>
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+
+                    {!seqEval ? (
+                      <button
+                        type="button"
+                        disabled={orderedItems.length < 2}
+                        onClick={handleSubmitExecutionSequenceTask}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] disabled:opacity-40 cursor-pointer"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Ellenőrzés</span>
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <div
+                          className={`text-xs rounded-md px-2.5 py-1.5 space-y-1 border ${
+                            seqEval.isCorrect
+                              ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                              : seqEval.earnedPoints > 0
+                                ? 'text-teal-100 bg-teal-500/15 border-teal-400/30'
+                                : 'text-rose-200 bg-rose-500/15 border-rose-400/30'
+                          }`}
+                        >
+                          <p className="font-bold">
+                            {seqEval.isCorrect
+                              ? 'Helyes kivitelezési sorrend!'
+                              : seqEval.earnedPoints > 0
+                                ? `Részben helyes sorrend (${seqEval.earnedPoints} / ${seqEval.maxPoints} pont)`
+                                : 'A sorrend még nem pontos.'}
+                          </p>
+                          <p className="text-[11px]">
+                            Helyes pozíciók: {seqEval.correctPositions} / {seqEval.totalItems}
+                            {seqEval.maxPoints > 0
+                              ? ` · Elért pont: ${seqEval.earnedPoints} / ${seqEval.maxPoints}`
+                              : ''}
+                          </p>
+                          {currentTask.explanation && (
+                            <p className="text-[#e2e8f0] leading-relaxed">
+                              {currentTask.explanation}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskSession((prev) => ({
+                                ...prev,
+                                sequenceOrderIds: createShuffledSequenceOrder(
+                                  currentTask.sequenceItems ?? [],
+                                  currentTask.id,
+                                ),
+                                sequenceEvaluation: null,
+                              }))
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                          >
+                            <RotateCcw size={12} />
+                            <span>Újrapróbálás</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={goNextTask}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                          >
+                            <span>{isLast ? 'Összegzés' : 'Következő feladat'}</span>
+                            <ChevronRight size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              if (isMulti) {
+                const expectedCount = (currentTask.targetObjectIds ?? []).length;
+                const evalRes = taskSession.multiEvaluation;
+
+                return (
+                  <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5">
+                        {currentTask.title && (
+                          <p className="text-[11px] font-extrabold text-[#5eead4]">
+                            {currentTask.title}
+                          </p>
+                        )}
+                        <p className="text-xs font-bold text-white leading-relaxed">
+                          {currentTask.prompt}
+                        </p>
+                      </div>
+                      {typeof currentTask.points === 'number' && currentTask.points > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-[#e2e8f0] shrink-0">
+                          {currentTask.points} pont
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#cbd5e1] font-semibold">
+                        Kijelölve: {taskSession.multiSelectedIds.length} / {expectedCount} elem
+                      </span>
+                      {!evalRes && taskSession.multiSelectedIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTaskSession((prev) => ({ ...prev, multiSelectedIds: [] }))
+                          }
+                          className="text-[10px] text-[#94a3b8] hover:text-white underline cursor-pointer"
+                        >
+                          Kijelölés törlése
+                        </button>
+                      )}
+                    </div>
+
+                    {!evalRes ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={taskSession.multiSelectedIds.length === 0}
+                          onClick={handleSubmitMultiObjectTask}
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          <CheckCircle2 size={12} />
+                          <span>Ellenőrzés</span>
+                        </button>
+                        <span className="text-[10px] text-[#94a3b8]">
+                          Kattints vagy koppints több elemre; ismételt kattintással visszavonhatod.
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div
+                          className={`text-xs rounded-md px-2.5 py-1.5 space-y-1 border ${
+                            evalRes.isExactMatch
+                              ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                              : evalRes.earnedPoints > 0
+                                ? 'text-teal-100 bg-teal-500/15 border-teal-400/30'
+                                : 'text-rose-200 bg-rose-500/15 border-rose-400/30'
+                          }`}
+                        >
+                          <p className="font-bold">
+                            {evalRes.isExactMatch
+                              ? 'Minden helyes elemet megtaláltál!'
+                              : evalRes.earnedPoints > 0
+                                ? `Részben helyes válasz (${evalRes.earnedPoints} / ${evalRes.maxPoints} pont)`
+                                : 'A kijelölés nem pontos.'}
+                          </p>
+                          <p className="text-[11px]">
+                            Helyes: {evalRes.correctSelectedIds.length} · Hiányzó:{' '}
+                            {evalRes.missingIds.length} · Téves: {evalRes.wrongSelectedIds.length}
+                          </p>
+                          {currentTask.explanation && (
+                            <p className="text-[#e2e8f0] leading-relaxed">
+                              {currentTask.explanation}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskSession((prev) => ({
+                                ...prev,
+                                multiSelectedIds: [],
+                                multiEvaluation: null,
+                              }))
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                          >
+                            <RotateCcw size={12} />
+                            <span>Újrapróbálás</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={goNextTask}
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                          >
+                            <span>{isLast ? 'Összegzés' : 'Következő feladat'}</span>
+                            <ChevronRight size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="space-y-0.5">
+                      {currentTask.title && (
+                        <p className="text-[11px] font-extrabold text-[#5eead4]">
+                          {currentTask.title}
+                        </p>
+                      )}
+                      <p className="text-xs font-bold text-white leading-relaxed">
+                        {currentTask.prompt}
+                      </p>
+                    </div>
+                    {typeof currentTask.points === 'number' && currentTask.points > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-[#e2e8f0] shrink-0">
+                        {currentTask.points} pont
+                      </span>
+                    )}
+                  </div>
+
+                  {!taskSession.lastOutcome && (
+                    <p className="text-[11px] text-[#94a3b8]">
+                      Kattints vagy koppints a megfelelő elemre a 3D modellen!
+                    </p>
+                  )}
+
+                  {taskSession.lastOutcome === 'incorrect' && (
+                    <p className="text-xs font-semibold text-rose-300 bg-rose-500/15 border border-rose-400/30 rounded-md px-2.5 py-1.5">
+                      Ez nem a keresett szerkezeti elem. Próbáld újra!
+                    </p>
+                  )}
+
+                  {isSolved && (
+                    <div className="space-y-2">
+                      <div className="text-xs text-emerald-200 bg-emerald-500/15 border border-emerald-400/30 rounded-md px-2.5 py-1.5 space-y-1">
+                        <p className="font-bold inline-flex items-center gap-1">
+                          <CheckCircle2 size={13} />
+                          <span>Helyes válasz!</span>
+                        </p>
+                        {currentTask.explanation && (
+                          <p className="text-[#e2e8f0] leading-relaxed">
+                            {currentTask.explanation}
+                          </p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={goNextTask}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                      >
+                        <span>{isLast ? 'Összegzés' : 'Következő feladat'}</span>
+                        <ChevronRight size={12} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
           )}
         </div>
       )}

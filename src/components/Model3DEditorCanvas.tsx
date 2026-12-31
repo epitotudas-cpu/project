@@ -39,6 +39,7 @@ export interface Model3DEditorCanvasProps {
   explodeConfig?: Model3DExplodeConfig;
   clippingPlanes?: Model3DClippingPlaneConfig[];
   animationPreview?: Model3DEditorAnimationPreview;
+  disableTransformGizmo?: boolean;
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -129,6 +130,7 @@ export default function Model3DEditorCanvas({
   explodeConfig,
   clippingPlanes,
   animationPreview,
+  disableTransformGizmo = false,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -169,6 +171,8 @@ export default function Model3DEditorCanvas({
     : clippingPlanes;
   const isPreviewActiveRef = useRef(false);
   isPreviewActiveRef.current = Boolean(animationPreview?.active);
+  const disableTransformGizmoRef = useRef(false);
+  disableTransformGizmoRef.current = Boolean(disableTransformGizmo);
   const animPreviewRafRef = useRef<number | null>(null);
   const explodeActiveRef = useRef(false);
   explodeActiveRef.current = Boolean(explodeConfig?.enabled);
@@ -202,6 +206,7 @@ export default function Model3DEditorCanvas({
     if (targetMesh && targetMesh.visible) {
       if (
         isPreviewActiveRef.current ||
+        disableTransformGizmoRef.current ||
         explodeActiveRef.current ||
         (targetObj && getEffectiveObjectLocked(targetObj, layersRef.current))
       ) {
@@ -210,7 +215,7 @@ export default function Model3DEditorCanvas({
         transform.attach(targetMesh);
       }
       boxHelper.setFromObject(targetMesh);
-      boxHelper.visible = !isPreviewActiveRef.current;
+      boxHelper.visible = !isPreviewActiveRef.current && !disableTransformGizmoRef.current;
     } else {
       transform.detach();
       boxHelper.visible = false;
@@ -991,7 +996,7 @@ export default function Model3DEditorCanvas({
 
   useEffect(() => {
     syncSelectionAttachment();
-  }, [selectedObjectId]);
+  }, [selectedObjectId, disableTransformGizmo]);
 
   useEffect(() => {
     if (transformRef.current) {

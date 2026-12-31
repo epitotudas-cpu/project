@@ -1,0 +1,420 @@
+import { test, expect, type Page } from '@playwright/test';
+import {
+  createEmptySceneProject,
+  createDefaultSceneObject,
+  createInteractiveTask,
+  type Model3DSceneProject,
+} from '../../src/lib/model3dScene';
+import { exportSceneToGlb } from '../../src/lib/model3dGlbExport';
+
+const MOCK_COURSE_SLUG = 'e2e-local-7f3';
+const MOCK_MODEL_URL = 'https://models.epitotudas.hu/e2e-local-7f3.glb';
+
+test.use({ serviceWorkers: 'block' });
+
+const SEQUENCE_STEPS = [
+  { id: 'seq-1', label: 'Kitűzés' },
+  { id: 'seq-2', label: 'Földmunka' },
+  { id: 'seq-3', label: 'Zsaluzat' },
+  { id: 'seq-4', label: 'Vasalás' },
+  { id: 'seq-5', label: 'Betonozás' },
+];
+
+let prevFileReader: typeof globalThis.FileReader | undefined;
+
+function installNodeFileReaderPolyfill() {
+  prevFileReader = globalThis.FileReader;
+  if (typeof globalThis.FileReader === 'undefined') {
+    class NodeFileReaderPolyfill {
+      result: ArrayBuffer | null = null;
+      onloadend: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      onerror: ((err: unknown) => void) | null = null;
+
+      readAsArrayBuffer(blob: Blob) {
+        blob
+          .arrayBuffer()
+          .then((buf) => {
+            this.result = buf;
+            this.onload?.();
+            this.onloadend?.();
+          })
+          .catch((err) => {
+            this.onerror?.(err);
+            this.onloadend?.();
+          });
+      }
+    }
+    globalThis.FileReader = NodeFileReaderPolyfill as unknown as typeof FileReader;
+  }
+}
+
+function restoreNodeFileReaderPolyfill() {
+  globalThis.FileReader = prevFileReader as typeof FileReader;
+}
+
+function buildTestSceneAndCourse(): { project: Model3DSceneProject; course: Record<string, unknown> } {
+  const base = createEmptySceneProject('m');
+  const objLeft = {
+    ...createDefaultSceneObject('box', 1, 0),
+    name: 'Bal oldali alaptest',
+    position: { x: -2.6, y: 0, z: 0 },
+    scale: { x: 2.2, y: 2.2, z: 2.2 },
+  };
+  const objRight = {
+    ...createDefaultSceneObject('cylinder', 2, 1),
+    name: 'Jobb oldali pillér',
+    position: { x: 2.6, y: 0, z: 0 },
+    scale: { x: 2.2, y: 2.2, z: 2.2 },
+  };
+
+  const t1 = createInteractiveTask([], objLeft.id, {
+    type: 'object_recognition',
+    title: '1. feladat – Alaptest',
+    prompt: 'Válaszd ki a bal oldali alaptestet!',
+    explanation: 'A téglatest jelöli a bal oldali alaptestet.',
+    points: 10,
+  })!;
+
+  const t2 = createInteractiveTask([t1], [objLeft.id, objRight.id], {
+    type: 'multi_object_recognition',
+    title: '2. feladat – Mindkét elem',
+    prompt: 'Jelöld ki mindkét szerkezeti elemet!',
+    explanation: 'Mindkét elem része a tartószerkezetnek.',
+    allowPartialCredit: true,
+    points: 20,
+  })!;
+
+  const t3 = createInteractiveTask([t1, t2], '', {
+    type: 'execution_sequence',
+    title: '3. feladat – Kivitelezési sorrend',
+    prompt: 'Állítsd helyes sorrendbe a kivitelezési lépéseket!',
+    explanation: 'A helyes sorrend: Kitűzés → Földmunka → Zsaluzat → Vasalás → Betonozás.',
+    sequenceItems: SEQUENCE_STEPS,
+    allowPartialCredit: true,
+    points: 20,
+  })!;
+
+  const project: Model3DSceneProject = {
+    ...base,
+    objects: [objLeft, objRight],
+    interactiveTasks: [t1, t2, t3],
+  };
+
+  const course = {
+    id: 'course-e2e-local-7f3',
+    slug: MOCK_COURSE_SLUG,
+    title: 'E2E 3D Interaktív Feladatok (Lokális Teszt)',
+    subtitle: 'Helyi memóriás teszttananyag',
+    category: 'Szerkezetépítés',
+    difficulty: 'Kezdő',
+    audience: 'Mindenki',
+    status: 'published',
+    estimated_minutes: 10,
+    related_quiz_ids: [],
+    created_at: '2026-12-31T10:00:00.000Z',
+    updated_at: '2026-12-31T10:00:00.000Z',
+    chapters: [
+      {
+        id: 'ch-e2e-1',
+        title: '3D Feladatok',
+        duration_minutes: 10,
+        content: `[EPITOTUDAS_BLOCKS_DATA:${JSON.stringify({
+          blocks: [
+            {
+              id: 'blk-3d-e2e-1',
+              type: 'model_3d',
+              modelUrl: MOCK_MODEL_URL,
+              modelFormat: 'glb',
+              title: 'E2E 3D Tesztmodell',
+              cameraControls: true,
+              autoRotate: false,
+              sceneData: project,
+            },
+          ],
+          seo: {},
+          sources: [],
+        })}]`,
+      },
+    ],
+  };
+
+  return { project, course };
+}
+
+async function setupIsolatedRoutes(
+  page: Page,
+  course: Record<string, unknown>,
+  glbBytes: Buffer,
+  attemptedWrites: string[],
+) {
+  await page.route('https://models.epitotudas.hu/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'GET' && req.url() === MOCK_MODEL_URL) {
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'Content-Type': 'model/gltf-binary',
+          'Access-Control-Allow-Origin': '*',
+        },
+        body: glbBytes,
+      });
+      return;
+    }
+    attemptedWrites.push(`${req.method()} ${req.url()}`);
+    await route.abort();
+  });
+
+  await page.route('**/rest/v1/**', async (route) => {
+    const req = route.request();
+    const url = req.url();
+    const method = req.method().toUpperCase();
+
+    if (url.includes('/rpc/get_published_learning_courses')) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([course]),
+      });
+      return;
+    }
+
+    const isReadRpc = method === 'POST' && /\/rpc\/(get_|list_|fetch_)/.test(url);
+    if (isReadRpc) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify([]),
+      });
+      return;
+    }
+
+    if (method === 'POST' || method === 'PATCH' || method === 'PUT' || method === 'DELETE') {
+      attemptedWrites.push(`${method} ${url}`);
+      await route.abort();
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify([]),
+    });
+  });
+
+  await page.route('**/functions/v1/**', async (route) => {
+    const req = route.request();
+    attemptedWrites.push(`${req.method()} ${req.url()}`);
+    await route.abort();
+  });
+}
+
+async function clickCanvasSide(
+  canvas: ReturnType<Page['locator']>,
+  canvasWidth: number,
+  canvasHeight: number,
+  side: 'left' | 'right',
+  verifyLocator: ReturnType<Page['locator']>,
+) {
+  const xFractions =
+    side === 'left'
+      ? [0.42, 0.45, 0.39, 0.47, 0.36]
+      : [0.58, 0.55, 0.61, 0.53, 0.64];
+  const yFractions = [0.5, 0.46, 0.54, 0.42, 0.58];
+
+  for (const xf of xFractions) {
+    for (const yf of yFractions) {
+      await canvas.click({
+        position: {
+          x: Math.round(canvasWidth * xf),
+          y: Math.round(canvasHeight * yf),
+        },
+      });
+      if (await verifyLocator.isVisible().catch(() => false)) {
+        return;
+      }
+    }
+  }
+}
+
+async function runFullStudentFlow(page: Page) {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message);
+  });
+
+  await page.goto(`/#course-detail/${MOCK_COURSE_SLUG}`, { waitUntil: 'domcontentloaded' });
+
+  const loadBtn = page.getByRole('button', { name: /3D modell betöltése/i });
+  await expect(loadBtn).toBeVisible({ timeout: 20_000 });
+  await loadBtn.click();
+
+  const taskRegion = page.getByRole('region', { name: 'Interaktív 3D feladatok' });
+  await expect(taskRegion).toBeVisible({ timeout: 20_000 });
+
+  const canvas = page.locator('canvas').first();
+  await expect(canvas).toBeVisible({ timeout: 20_000 });
+  await canvas.scrollIntoViewIfNeeded();
+  const canvasBox = await canvas.boundingBox();
+  expect(canvasBox).not.toBeNull();
+  const cw = canvasBox!.width;
+  const ch = canvasBox!.height;
+
+  // Check initial task 1 state
+  await expect(taskRegion.getByText('1 / 3')).toBeVisible();
+  await expect(taskRegion.getByText('Válaszd ki a bal oldali alaptestet!')).toBeVisible();
+
+  // A) object_recognition: wrong object -> feedback -> right object -> score -> next
+  await clickCanvasSide(
+    canvas,
+    cw,
+    ch,
+    'right',
+    taskRegion.getByText('Ez nem a keresett szerkezeti elem. Próbáld újra!'),
+  );
+  await expect(
+    taskRegion.getByText('Ez nem a keresett szerkezeti elem. Próbáld újra!'),
+  ).toBeVisible();
+
+  await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Helyes válasz!'));
+  await expect(taskRegion.getByText('Helyes válasz!')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 10 / 50')).toBeVisible();
+
+  await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
+
+  // B) multi_object_recognition: verify state reset, select/deselect, partial credit, retry, full credit
+  await expect(taskRegion.getByText('2 / 3')).toBeVisible();
+  await expect(taskRegion.getByText('Helyes válasz!')).toHaveCount(0);
+  await expect(taskRegion.getByText('Kijelölve: 0 / 2 elem')).toBeVisible();
+
+  // Select left object, then deselect it
+  await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Kijelölve: 1 / 2 elem'));
+  await expect(taskRegion.getByText('Kijelölve: 1 / 2 elem')).toBeVisible();
+
+  await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Kijelölve: 0 / 2 elem'));
+  await expect(taskRegion.getByText('Kijelölve: 0 / 2 elem')).toBeVisible();
+
+  // Select only left object -> submit partial credit
+  await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Kijelölve: 1 / 2 elem'));
+  await expect(taskRegion.getByText('Kijelölve: 1 / 2 elem')).toBeVisible();
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+
+  await expect(taskRegion.getByText(/Részben helyes válasz \(10 \/ 20 pont\)/)).toBeVisible();
+  await expect(taskRegion.getByText('Helyes: 1 · Hiányzó: 1 · Téves: 0')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 20 / 50')).toBeVisible();
+
+  // Retry -> select both objects -> submit full credit (better score preserved)
+  await taskRegion.getByRole('button', { name: /Újrapróbálás/i }).click();
+  await expect(taskRegion.getByText('Kijelölve: 0 / 2 elem')).toBeVisible();
+
+  await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Kijelölve: 1 / 2 elem'));
+  await clickCanvasSide(canvas, cw, ch, 'right', taskRegion.getByText('Kijelölve: 2 / 2 elem'));
+  await expect(taskRegion.getByText('Kijelölve: 2 / 2 elem')).toBeVisible();
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+
+  await expect(taskRegion.getByText('Minden helyes elemet megtaláltál!')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 30 / 50')).toBeVisible();
+
+  await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
+
+  // C) execution_sequence: verify shuffled, canvas click ignored, reorder, wrong submit, retry, canonical submit, summary
+  await expect(taskRegion.getByText('3 / 3')).toBeVisible();
+  await expect(taskRegion.getByText('Minden helyes elemet megtaláltál!')).toHaveCount(0);
+
+  const listItems = taskRegion.locator('ul li');
+  await expect(listItems).toHaveCount(5);
+
+  const initialTexts = await listItems.allTextContents();
+  const canonicalTexts = SEQUENCE_STEPS.map((s, idx) => `${idx + 1}. ${s.label}`);
+  expect(initialTexts).not.toEqual(canonicalTexts);
+
+  // Clicking 3D canvas must NOT alter execution_sequence state or order
+  await canvas.click({ position: { x: Math.round(cw * 0.42), y: Math.round(ch * 0.5) } });
+  await canvas.click({ position: { x: Math.round(cw * 0.58), y: Math.round(ch * 0.5) } });
+  expect(await listItems.allTextContents()).toEqual(initialTexts);
+
+  // Submit current shuffled (wrong) order
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+  await expect(taskRegion.getByText(/Helyes pozíciók:/)).toBeVisible();
+
+  // Retry resets evaluation and keeps shuffled order
+  await taskRegion.getByRole('button', { name: /Újrapróbálás/i }).click();
+  await expect(taskRegion.getByRole('button', { name: /Ellenőrzés/i })).toBeVisible();
+
+  // Arrange all 5 steps into exact canonical order using Lépés feljebb buttons
+  for (let targetIdx = 0; targetIdx < SEQUENCE_STEPS.length; targetIdx++) {
+    const label = SEQUENCE_STEPS[targetIdx].label;
+    for (let guard = 0; guard < 10; guard++) {
+      const texts = await listItems.allTextContents();
+      const currentIdx = texts.findIndex((t) => t.includes(label));
+      if (currentIdx === targetIdx) break;
+      if (currentIdx > targetIdx) {
+        await taskRegion.getByRole('button', { name: `Lépés feljebb (${label})` }).click();
+      } else {
+        await taskRegion.getByRole('button', { name: `Lépés lejjebb (${label})` }).click();
+      }
+    }
+  }
+
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+  await expect(taskRegion.getByText('Helyes kivitelezési sorrend!')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 50 / 50')).toBeVisible();
+
+  await taskRegion.getByRole('button', { name: /Összegzés/i }).click();
+  await expect(taskRegion.getByText('Minden feladat megoldva!')).toBeVisible();
+  await expect(taskRegion.getByText(/Megoldva: 3 \/ 3/)).toBeVisible();
+  await expect(taskRegion.getByText(/Elért pontszám: 50 \/ 50/)).toBeVisible();
+
+  // Check horizontal overflow & console/page errors
+  const hasOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(hasOverflow).toBe(false);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+}
+
+test.describe('7F-3 Student Model3DViewer E2E (isolated local mock data)', () => {
+  let glbBytes: Buffer;
+  let courseData: Record<string, unknown>;
+
+  test.beforeAll(async () => {
+    installNodeFileReaderPolyfill();
+    const built = buildTestSceneAndCourse();
+    courseData = built.course;
+    const exported = await exportSceneToGlb(built.project);
+    if (!exported.ok) {
+      throw new Error(`GLB export failed: ${exported.error}`);
+    }
+    glbBytes = Buffer.from(exported.bytes);
+  });
+
+  test.afterAll(() => {
+    restoreNodeFileReaderPolyfill();
+  });
+
+  test('Desktop (1280x800): completes all 3 task types in one student session', async ({ page }) => {
+    const attemptedWrites: string[] = [];
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await setupIsolatedRoutes(page, courseData, glbBytes, attemptedWrites);
+    await runFullStudentFlow(page);
+    expect(attemptedWrites).toEqual([]);
+  });
+
+  test('Mobile (390x844): completes all 3 task types in one student session without overflow', async ({
+    page,
+  }) => {
+    const attemptedWrites: string[] = [];
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setupIsolatedRoutes(page, courseData, glbBytes, attemptedWrites);
+    await runFullStudentFlow(page);
+    expect(attemptedWrites).toEqual([]);
+  });
+});

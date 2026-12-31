@@ -74,13 +74,30 @@ export interface Model3DAnimationStep {
   clippingPlanes?: Model3DClippingPlaneConfig[];
 }
 
-export type Model3DInteractiveTaskType = 'object_recognition';
+export type Model3DInteractiveTaskType =
+  | 'object_recognition'
+  | 'multi_object_recognition'
+  | 'execution_sequence';
+
+export interface Model3DSequenceItem {
+  id: string;
+  label: string;
+  description?: string;
+  animationStepId?: string;
+}
+
+export const MIN_SEQUENCE_ITEMS = 2;
+export const MAX_SEQUENCE_ITEMS = 15;
 
 export interface Model3DInteractiveTask {
   id: string;
   type: Model3DInteractiveTaskType;
+  title?: string;
   prompt: string;
   targetObjectId: string;
+  targetObjectIds?: string[];
+  sequenceItems?: Model3DSequenceItem[];
+  allowPartialCredit?: boolean;
   explanation?: string;
   points?: number;
   active: boolean;
@@ -1389,7 +1406,61 @@ export function resolveAnimationStepObjectTarget(
   };
 }
 
-const VALID_INTERACTIVE_TASK_TYPES = new Set<Model3DInteractiveTaskType>(['object_recognition']);
+const VALID_INTERACTIVE_TASK_TYPES = new Set<Model3DInteractiveTaskType>([
+  'object_recognition',
+  'multi_object_recognition',
+  'execution_sequence',
+]);
+
+export function sanitizeSequenceItems(raw: unknown): Model3DSequenceItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seenIds = new Set<string>();
+  const collected: Model3DSequenceItem[] = [];
+
+  for (let i = 0; i < raw.length && collected.length < MAX_SEQUENCE_ITEMS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const label = typeof r.label === 'string' ? r.label.trim() : '';
+    if (!label) continue;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `seq-${i + 1}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    const description =
+      typeof r.description === 'string' && r.description.trim()
+        ? r.description.trim()
+        : undefined;
+    const animationStepId =
+      typeof r.animationStepId === 'string' && r.animationStepId.trim()
+        ? r.animationStepId.trim()
+        : undefined;
+
+    collected.push({
+      id,
+      label,
+      ...(description ? { description } : {}),
+      ...(animationStepId ? { animationStepId } : {}),
+    });
+  }
+
+  return collected.length >= MIN_SEQUENCE_ITEMS ? collected : undefined;
+}
+
+function dedupeValidObjectIds(rawIds: unknown, validObjectIds?: Set<string>): string[] {
+  if (!Array.isArray(rawIds)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of rawIds) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    if (validObjectIds && !validObjectIds.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
 
 export function sanitizeInteractiveTasks(
   raw: unknown,
@@ -1404,17 +1475,38 @@ export function sanitizeInteractiveTasks(
 
   for (let i = 0; i < sortedRaw.length && collected.length < MAX_INTERACTIVE_TASKS; i++) {
     const r = sortedRaw[i];
-    if (!VALID_INTERACTIVE_TASK_TYPES.has(r.type as Model3DInteractiveTaskType)) continue;
+    const taskType = r.type as Model3DInteractiveTaskType;
+    if (!VALID_INTERACTIVE_TASK_TYPES.has(taskType)) continue;
     const prompt = typeof r.prompt === 'string' ? r.prompt.trim() : '';
     if (!prompt) continue;
-    const targetObjectId =
-      typeof r.targetObjectId === 'string' ? r.targetObjectId.trim() : '';
-    if (!targetObjectId || !validObjectIds.has(targetObjectId)) continue;
+
+    let resolvedTargetId = '';
+    let resolvedTargetIds: string[] | undefined;
+    let resolvedSequenceItems: Model3DSequenceItem[] | undefined;
+
+    if (taskType === 'execution_sequence') {
+      const seq = sanitizeSequenceItems(r.sequenceItems);
+      if (!seq || seq.length < MIN_SEQUENCE_ITEMS) continue;
+      resolvedSequenceItems = seq;
+      resolvedTargetId = '';
+    } else if (taskType === 'multi_object_recognition') {
+      const deduped = dedupeValidObjectIds(r.targetObjectIds, validObjectIds);
+      if (deduped.length < 2) continue;
+      resolvedTargetIds = deduped;
+      resolvedTargetId = deduped[0];
+    } else {
+      const targetObjectId =
+        typeof r.targetObjectId === 'string' ? r.targetObjectId.trim() : '';
+      if (!targetObjectId || !validObjectIds.has(targetObjectId)) continue;
+      resolvedTargetId = targetObjectId;
+    }
 
     const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `task-${i + 1}`;
     if (seen.has(id)) continue;
     seen.add(id);
 
+    const title =
+      typeof r.title === 'string' && r.title.trim() ? r.title.trim() : undefined;
     const explanation =
       typeof r.explanation === 'string' && r.explanation.trim()
         ? r.explanation.trim()
@@ -1423,12 +1515,21 @@ export function sanitizeInteractiveTasks(
       typeof r.points === 'number' && Number.isFinite(r.points) && r.points >= 0
         ? r.points
         : undefined;
+    const allowPartialCredit =
+      (taskType === 'multi_object_recognition' || taskType === 'execution_sequence') &&
+      typeof r.allowPartialCredit === 'boolean'
+        ? r.allowPartialCredit
+        : undefined;
 
     collected.push({
       id,
-      type: r.type as Model3DInteractiveTaskType,
+      type: taskType,
+      ...(title ? { title } : {}),
       prompt,
-      targetObjectId,
+      targetObjectId: resolvedTargetId,
+      ...(resolvedTargetIds ? { targetObjectIds: resolvedTargetIds } : {}),
+      ...(resolvedSequenceItems ? { sequenceItems: resolvedSequenceItems } : {}),
+      ...(allowPartialCredit !== undefined ? { allowPartialCredit } : {}),
       ...(explanation ? { explanation } : {}),
       ...(points !== undefined ? { points } : {}),
       active: r.active !== false,
@@ -1441,10 +1542,14 @@ export function sanitizeInteractiveTasks(
 
 export function createInteractiveTask(
   existingTasks: Model3DInteractiveTask[],
-  targetObjectId: string,
+  targetObjectIdOrIds: string | string[],
   opts: {
+    title?: string;
     prompt: string;
     type?: Model3DInteractiveTaskType;
+    targetObjectIds?: string[];
+    sequenceItems?: Model3DSequenceItem[];
+    allowPartialCredit?: boolean;
     explanation?: string;
     points?: number;
     active?: boolean;
@@ -1452,11 +1557,38 @@ export function createInteractiveTask(
 ): Model3DInteractiveTask | null {
   if (existingTasks.length >= MAX_INTERACTIVE_TASKS) return null;
   const trimmedPrompt = typeof opts.prompt === 'string' ? opts.prompt.trim() : '';
-  const trimmedTarget = typeof targetObjectId === 'string' ? targetObjectId.trim() : '';
-  if (!trimmedPrompt || !trimmedTarget) return null;
+  if (!trimmedPrompt) return null;
 
   const taskType: Model3DInteractiveTaskType =
     opts.type && VALID_INTERACTIVE_TASK_TYPES.has(opts.type) ? opts.type : 'object_recognition';
+
+  let resolvedTargetId = '';
+  let resolvedTargetIds: string[] | undefined;
+  let resolvedSequenceItems: Model3DSequenceItem[] | undefined;
+
+  if (taskType === 'execution_sequence') {
+    const seq = sanitizeSequenceItems(opts.sequenceItems);
+    if (!seq || seq.length < MIN_SEQUENCE_ITEMS) return null;
+    resolvedSequenceItems = seq;
+    resolvedTargetId = '';
+  } else if (taskType === 'multi_object_recognition') {
+    const rawList = Array.isArray(targetObjectIdOrIds)
+      ? targetObjectIdOrIds
+      : opts.targetObjectIds ?? [targetObjectIdOrIds];
+    const deduped = dedupeValidObjectIds(rawList);
+    if (deduped.length < 2) return null;
+    resolvedTargetIds = deduped;
+    resolvedTargetId = deduped[0];
+  } else {
+    const singleId = Array.isArray(targetObjectIdOrIds)
+      ? targetObjectIdOrIds[0] ?? ''
+      : targetObjectIdOrIds;
+    const trimmedTarget = typeof singleId === 'string' ? singleId.trim() : '';
+    if (!trimmedTarget) return null;
+    resolvedTargetId = trimmedTarget;
+  }
+
+  const title = opts.title?.trim() || undefined;
   const explanation = opts.explanation?.trim() || undefined;
   const points =
     typeof opts.points === 'number' && Number.isFinite(opts.points) && opts.points >= 0
@@ -1466,8 +1598,14 @@ export function createInteractiveTask(
   return {
     id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     type: taskType,
+    ...(title ? { title } : {}),
     prompt: trimmedPrompt,
-    targetObjectId: trimmedTarget,
+    targetObjectId: resolvedTargetId,
+    ...(resolvedTargetIds ? { targetObjectIds: resolvedTargetIds } : {}),
+    ...(resolvedSequenceItems ? { sequenceItems: resolvedSequenceItems } : {}),
+    ...(taskType === 'multi_object_recognition' || taskType === 'execution_sequence'
+      ? { allowPartialCredit: Boolean(opts.allowPartialCredit) }
+      : {}),
     ...(explanation ? { explanation } : {}),
     ...(points !== undefined ? { points } : {}),
     active: opts.active !== false,
@@ -1482,12 +1620,46 @@ export function updateInteractiveTask(
 ): Model3DInteractiveTask[] {
   return tasks.map((task) => {
     if (task.id !== taskId) return task;
+    const nextTitle =
+      patch.title !== undefined ? patch.title.trim() || undefined : task.title;
     const nextPrompt =
       patch.prompt !== undefined ? patch.prompt.trim() || task.prompt : task.prompt;
-    const nextTarget =
+    const nextType =
+      patch.type && VALID_INTERACTIVE_TASK_TYPES.has(patch.type) ? patch.type : task.type;
+
+    let nextTarget =
       patch.targetObjectId !== undefined
         ? patch.targetObjectId.trim() || task.targetObjectId
         : task.targetObjectId;
+    let nextTargetIds =
+      patch.targetObjectIds !== undefined
+        ? dedupeValidObjectIds(patch.targetObjectIds)
+        : task.targetObjectIds;
+    let nextSequenceItems =
+      patch.sequenceItems !== undefined
+        ? sanitizeSequenceItems(patch.sequenceItems) ?? task.sequenceItems
+        : task.sequenceItems;
+
+    if (nextType === 'execution_sequence') {
+      nextTarget = '';
+      nextTargetIds = undefined;
+    } else if (nextType === 'multi_object_recognition') {
+      nextSequenceItems = undefined;
+      if (nextTargetIds && nextTargetIds.length > 0) {
+        nextTarget = nextTargetIds[0];
+      }
+    } else {
+      nextTargetIds = undefined;
+      nextSequenceItems = undefined;
+    }
+
+    const nextAllowPartial =
+      nextType === 'multi_object_recognition' || nextType === 'execution_sequence'
+        ? patch.allowPartialCredit !== undefined
+          ? Boolean(patch.allowPartialCredit)
+          : Boolean(task.allowPartialCredit)
+        : undefined;
+
     const nextExplanation =
       patch.explanation !== undefined ? patch.explanation.trim() || undefined : task.explanation;
     const nextPoints =
@@ -1502,13 +1674,238 @@ export function updateInteractiveTask(
 
     return {
       ...task,
+      type: nextType,
+      ...(nextTitle ? { title: nextTitle } : { title: undefined }),
       prompt: nextPrompt,
       targetObjectId: nextTarget,
+      ...(nextTargetIds ? { targetObjectIds: nextTargetIds } : { targetObjectIds: undefined }),
+      ...(nextSequenceItems
+        ? { sequenceItems: nextSequenceItems }
+        : { sequenceItems: undefined }),
+      ...(nextAllowPartial !== undefined
+        ? { allowPartialCredit: nextAllowPartial }
+        : { allowPartialCredit: undefined }),
       ...(nextExplanation ? { explanation: nextExplanation } : { explanation: undefined }),
       ...(nextPoints !== undefined ? { points: nextPoints } : { points: undefined }),
       active: nextActive,
     };
   });
+}
+
+export interface MultiObjectTaskEvaluation {
+  isExactMatch: boolean;
+  correctSelectedIds: string[];
+  missingIds: string[];
+  wrongSelectedIds: string[];
+  earnedPoints: number;
+  maxPoints: number;
+}
+
+export function evaluateMultiObjectTaskSelection(
+  task: Pick<
+    Model3DInteractiveTask,
+    'type' | 'targetObjectId' | 'targetObjectIds' | 'points' | 'allowPartialCredit'
+  >,
+  rawSelectedIds: string[],
+): MultiObjectTaskEvaluation {
+  const expectedIds =
+    task.type === 'multi_object_recognition' && Array.isArray(task.targetObjectIds)
+      ? dedupeValidObjectIds(task.targetObjectIds)
+      : dedupeValidObjectIds([task.targetObjectId]);
+  const expectedSet = new Set(expectedIds);
+  const selectedIds = dedupeValidObjectIds(rawSelectedIds);
+  const selectedSet = new Set(selectedIds);
+
+  const correctSelectedIds = selectedIds.filter((id) => expectedSet.has(id));
+  const missingIds = expectedIds.filter((id) => !selectedSet.has(id));
+  const wrongSelectedIds = selectedIds.filter((id) => !expectedSet.has(id));
+  const isExactMatch =
+    expectedIds.length > 0 && missingIds.length === 0 && wrongSelectedIds.length === 0;
+
+  const maxPoints =
+    typeof task.points === 'number' && Number.isFinite(task.points) && task.points >= 0
+      ? task.points
+      : 0;
+
+  let earnedPoints = 0;
+  if (maxPoints > 0 && expectedIds.length > 0) {
+    if (isExactMatch) {
+      earnedPoints = maxPoints;
+    } else if (task.allowPartialCredit) {
+      const ratio = (correctSelectedIds.length - wrongSelectedIds.length) / expectedIds.length;
+      const clampedRatio = Math.max(0, Math.min(1, ratio));
+      earnedPoints = Math.round(maxPoints * clampedRatio * 100) / 100;
+    }
+  }
+
+  return {
+    isExactMatch,
+    correctSelectedIds,
+    missingIds,
+    wrongSelectedIds,
+    earnedPoints,
+    maxPoints,
+  };
+}
+
+export function addSequenceItemToTask(
+  items: readonly Model3DSequenceItem[],
+  opts: { label: string; description?: string; animationStepId?: string },
+): Model3DSequenceItem[] | null {
+  if (items.length >= MAX_SEQUENCE_ITEMS) return null;
+  const label = typeof opts.label === 'string' ? opts.label.trim() : '';
+  if (!label) return null;
+  const description = opts.description?.trim() || undefined;
+  const animationStepId = opts.animationStepId?.trim() || undefined;
+  const existingIds = new Set(items.map((i) => i.id));
+  let candidateId = `seq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  while (existingIds.has(candidateId)) {
+    candidateId = `seq-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+  return [
+    ...items,
+    {
+      id: candidateId,
+      label,
+      ...(description ? { description } : {}),
+      ...(animationStepId ? { animationStepId } : {}),
+    },
+  ];
+}
+
+export function updateSequenceItemInTask(
+  items: readonly Model3DSequenceItem[],
+  itemId: string,
+  patch: { label?: string; description?: string; animationStepId?: string },
+): Model3DSequenceItem[] {
+  return items.map((item) => {
+    if (item.id !== itemId) return item;
+    const nextLabel =
+      patch.label !== undefined ? patch.label.trim() || item.label : item.label;
+    const nextDesc =
+      patch.description !== undefined ? patch.description.trim() || undefined : item.description;
+    const nextAnimId =
+      patch.animationStepId !== undefined
+        ? patch.animationStepId.trim() || undefined
+        : item.animationStepId;
+    return {
+      ...item,
+      label: nextLabel,
+      ...(nextDesc ? { description: nextDesc } : { description: undefined }),
+      ...(nextAnimId ? { animationStepId: nextAnimId } : { animationStepId: undefined }),
+    };
+  });
+}
+
+export function deleteSequenceItemFromTask(
+  items: readonly Model3DSequenceItem[],
+  itemId: string,
+): Model3DSequenceItem[] {
+  return items.filter((i) => i.id !== itemId);
+}
+
+export function moveSequenceItemOrder(
+  items: readonly Model3DSequenceItem[],
+  itemId: string,
+  direction: 'up' | 'down',
+): Model3DSequenceItem[] {
+  const next = [...items];
+  const idx = next.findIndex((i) => i.id === itemId);
+  if (idx < 0) return next;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= next.length) return next;
+  const tmp = next[idx];
+  next[idx] = next[swapIdx];
+  next[swapIdx] = tmp;
+  return next;
+}
+
+export function createShuffledSequenceOrder(
+  items: readonly Model3DSequenceItem[],
+  seedKey = '',
+): string[] {
+  const original = items.map((i) => i.id);
+  if (original.length <= 1) return [...original];
+
+  const shuffled = [...original];
+  let hash = 2166136261;
+  const seedStr = `${seedKey}:${original.join('|')}`;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    hash = (Math.imul(hash, 1664525) + 1013904223) >>> 0;
+    const j = hash % (i + 1);
+    const tmp = shuffled[i];
+    shuffled[i] = shuffled[j];
+    shuffled[j] = tmp;
+  }
+
+  const isSameAsOriginal = shuffled.every((id, idx) => id === original[idx]);
+  if (isSameAsOriginal) {
+    const first = shuffled[0];
+    shuffled[0] = shuffled[1];
+    shuffled[1] = first;
+  }
+  return shuffled;
+}
+
+export interface ExecutionSequenceEvaluation {
+  isCorrect: boolean;
+  correctPositions: number;
+  totalItems: number;
+  earnedPoints: number;
+  maxPoints: number;
+}
+
+export function evaluateExecutionSequenceTask(
+  task: Pick<Model3DInteractiveTask, 'sequenceItems' | 'points' | 'allowPartialCredit'>,
+  submittedItemIds: readonly string[],
+): ExecutionSequenceEvaluation {
+  const expectedItems = Array.isArray(task.sequenceItems) ? task.sequenceItems : [];
+  const totalItems = expectedItems.length;
+  const maxPoints =
+    typeof task.points === 'number' && Number.isFinite(task.points) && task.points >= 0
+      ? task.points
+      : 0;
+
+  if (totalItems < MIN_SEQUENCE_ITEMS) {
+    return {
+      isCorrect: false,
+      correctPositions: 0,
+      totalItems,
+      earnedPoints: 0,
+      maxPoints,
+    };
+  }
+
+  let correctPositions = 0;
+  for (let i = 0; i < totalItems; i++) {
+    if (submittedItemIds[i] === expectedItems[i].id) {
+      correctPositions += 1;
+    }
+  }
+
+  const isCorrect = correctPositions === totalItems;
+  let earnedPoints = 0;
+  if (maxPoints > 0) {
+    if (isCorrect) {
+      earnedPoints = maxPoints;
+    } else if (task.allowPartialCredit) {
+      const raw = (correctPositions / totalItems) * maxPoints;
+      earnedPoints = Math.max(0, Math.min(maxPoints, Math.round(raw * 100) / 100));
+    }
+  }
+
+  return {
+    isCorrect,
+    correctPositions,
+    totalItems,
+    earnedPoints,
+    maxPoints,
+  };
 }
 
 export function deleteInteractiveTask(

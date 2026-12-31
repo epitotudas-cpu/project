@@ -9,6 +9,9 @@ import {
   createViewerPointerPickTracker,
   resolveUniqueObjectIdFromHitObject,
   pickViewerObjectIdAtClientPoint,
+  evaluateInteractiveTaskPick,
+  computeInteractiveTaskMaxPoints,
+  applyViewerTaskHighlightToNodes,
 } from './Model3DViewer';
 import * as THREE from 'three';
 import {
@@ -18,6 +21,11 @@ import {
   createEmptySceneProject,
   createSceneLayer,
   deserializeSceneProject,
+  evaluateMultiObjectTaskSelection,
+  createInteractiveTask,
+  moveSequenceItemOrder,
+  createShuffledSequenceOrder,
+  evaluateExecutionSequenceTask,
   renameSceneObject,
   serializeSceneProjectToJson,
   type Model3DAnimationStep,
@@ -605,5 +613,219 @@ describe('Model3DViewer exploded view & objectId matching (7D-5)', () => {
       if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
       else m.material?.dispose?.();
     });
+  });
+
+  it('evaluates student interactive task picks and computes active max points (7F-2)', () => {
+    const activeTask = {
+      id: 'task-1',
+      type: 'object_recognition' as const,
+      prompt: 'Kattints a pillérre!',
+      targetObjectId: 'obj-pillar',
+      points: 10,
+      active: true,
+      order: 0,
+    };
+    const inactiveTask = {
+      id: 'task-2',
+      type: 'object_recognition' as const,
+      prompt: 'Inaktív feladat',
+      targetObjectId: 'obj-slab',
+      points: 20,
+      active: false,
+      order: 1,
+    };
+    const secondActiveTask = {
+      id: 'task-3',
+      type: 'object_recognition' as const,
+      prompt: 'Kattints az alapra!',
+      targetObjectId: 'obj-footing',
+      points: 15,
+      active: true,
+      order: 2,
+    };
+
+    expect(evaluateInteractiveTaskPick(activeTask, 'obj-pillar')).toBe('correct');
+    expect(evaluateInteractiveTaskPick(activeTask, 'obj-other')).toBe('incorrect');
+    expect(evaluateInteractiveTaskPick(activeTask, null)).toBe('ignored');
+    expect(evaluateInteractiveTaskPick(inactiveTask, 'obj-slab')).toBe('ignored');
+
+    expect(computeInteractiveTaskMaxPoints([activeTask, inactiveTask, secondActiveTask])).toBe(25);
+    expect(computeInteractiveTaskMaxPoints([inactiveTask])).toBe(0);
+  });
+
+  it('evaluates multi_object_recognition selections, partial credit and clamping bounds (7F-3/A)', () => {
+    const partialTask = {
+      type: 'multi_object_recognition' as const,
+      targetObjectId: 'a',
+      targetObjectIds: ['a', 'b', 'c', 'd'],
+      points: 20,
+      allowPartialCredit: true,
+    };
+
+    // Exact match -> full points
+    const exact = evaluateMultiObjectTaskSelection(partialTask, ['a', 'b', 'c', 'd']);
+    expect(exact.isExactMatch).toBe(true);
+    expect(exact.missingIds).toEqual([]);
+    expect(exact.wrongSelectedIds).toEqual([]);
+    expect(exact.earnedPoints).toBe(20);
+
+    // Missing one -> 3/4 * 20 = 15
+    const missingOne = evaluateMultiObjectTaskSelection(partialTask, ['a', 'b', 'c']);
+    expect(missingOne.isExactMatch).toBe(false);
+    expect(missingOne.missingIds).toEqual(['d']);
+    expect(missingOne.earnedPoints).toBe(15);
+
+    // 2 correct, 1 wrong -> (2 - 1) / 4 * 20 = 5
+    const withWrong = evaluateMultiObjectTaskSelection(partialTask, ['a', 'b', 'x']);
+    expect(withWrong.correctSelectedIds).toEqual(['a', 'b']);
+    expect(withWrong.wrongSelectedIds).toEqual(['x']);
+    expect(withWrong.earnedPoints).toBe(5);
+
+    // Too many wrong -> clamped at 0 (never negative)
+    const allWrong = evaluateMultiObjectTaskSelection(partialTask, ['x', 'y', 'z']);
+    expect(allWrong.earnedPoints).toBe(0);
+
+    // Duplicate selection IDs deduplicated -> never exceeds maxPoints
+    const dupSelected = evaluateMultiObjectTaskSelection(partialTask, ['a', 'a', 'b', 'c', 'd']);
+    expect(dupSelected.earnedPoints).toBe(20);
+
+    // Partial credit disabled -> 0 unless exact match
+    const strictTask = { ...partialTask, allowPartialCredit: false };
+    expect(evaluateMultiObjectTaskSelection(strictTask, ['a', 'b', 'c']).earnedPoints).toBe(0);
+    expect(evaluateMultiObjectTaskSelection(strictTask, ['a', 'b', 'c', 'd']).earnedPoints).toBe(
+      20,
+    );
+
+    // Visual highlight on matched nodes (select -> emissive 0x397fe0, deselect -> restored)
+    const box1 = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xffffff }),
+    );
+    box1.userData = { objectId: 'a' };
+    const box2 = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshStandardMaterial({ color: 0xffffff }),
+    );
+    box2.userData = { objectId: 'b' };
+    const hlRoot = new THREE.Group();
+    hlRoot.add(box1, box2);
+    const hlMap = buildUniqueObjectNodeMap(hlRoot, [
+      { ...createDefaultSceneObject('box', 1, 0), id: 'a' },
+      { ...createDefaultSceneObject('box', 2, 1), id: 'b' },
+    ]);
+
+    applyViewerTaskHighlightToNodes(hlMap, ['a']);
+    expect((box1.material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0x397fe0);
+    expect((box2.material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0x000000);
+
+    applyViewerTaskHighlightToNodes(hlMap, []);
+    expect((box1.material as THREE.MeshStandardMaterial).emissive.getHex()).toBe(0x000000);
+
+    box1.geometry.dispose();
+    (box1.material as THREE.Material).dispose();
+    box2.geometry.dispose();
+    (box2.material as THREE.Material).dispose();
+  });
+});
+
+describe('Model3DViewer 7F-3/B execution_sequence logic', () => {
+  const sampleItems = [
+    { id: 'step-1', label: 'Alaptest kijelölése' },
+    { id: 'step-2', label: 'Zsaluzat összeállítása' },
+    { id: 'step-3', label: 'Vasalás elhelyezése' },
+    { id: 'step-4', label: 'Betonozás' },
+    { id: 'step-5', label: 'Utókezelés' },
+  ];
+
+  it('shuffles initial student order deterministically without mutating original sequenceItems', () => {
+    const task = createInteractiveTask([], '', {
+      title: 'Zsaluzás folyamata',
+      prompt: 'Állítsd helyes sorrendbe a lépéseket!',
+      type: 'execution_sequence',
+      sequenceItems: sampleItems,
+      points: 25,
+    })!;
+
+    const shuffled = createShuffledSequenceOrder(task.sequenceItems!, `${task.id}:0`);
+
+    expect(shuffled).toHaveLength(5);
+    expect(shuffled).not.toEqual(sampleItems.map((i) => i.id));
+    // Original canonical order remains untouched
+    expect(task.sequenceItems!.map((i) => i.id)).toEqual(sampleItems.map((i) => i.id));
+  });
+
+  it('supports reordering steps and evaluates exact, swapped, and partial credit cases within 0..maxPoints', () => {
+    const task = createInteractiveTask([], '', {
+      title: 'Zsaluzás folyamata',
+      prompt: 'Állítsd helyes sorrendbe a lépéseket!',
+      type: 'execution_sequence',
+      sequenceItems: sampleItems,
+      allowPartialCredit: true,
+      points: 20,
+    })!;
+
+    // Exact match
+    const exact = evaluateExecutionSequenceTask(
+      task,
+      sampleItems.map((i) => i.id)
+    );
+    expect(exact).toEqual({
+      isCorrect: true,
+      correctPositions: 5,
+      totalItems: 5,
+      earnedPoints: 20,
+      maxPoints: 20,
+    });
+
+    // 1 adjacent swap -> 3 of 5 in right place -> 12 / 20 partial credit
+    const oneSwapped = evaluateExecutionSequenceTask(task, [
+      'step-1',
+      'step-3',
+      'step-2',
+      'step-4',
+      'step-5',
+    ]);
+    expect(oneSwapped.isCorrect).toBe(false);
+    expect(oneSwapped.correctPositions).toBe(3);
+    expect(oneSwapped.earnedPoints).toBe(12);
+    expect(oneSwapped.earnedPoints).toBeGreaterThanOrEqual(0);
+    expect(oneSwapped.earnedPoints).toBeLessThanOrEqual(oneSwapped.maxPoints);
+
+    // Strict mode -> 0 points if not all in right order
+    const strictTask = { ...task, allowPartialCredit: false };
+    const strictResult = evaluateExecutionSequenceTask(strictTask, [
+      'step-1',
+      'step-3',
+      'step-2',
+      'step-4',
+      'step-5',
+    ]);
+    expect(strictResult.isCorrect).toBe(false);
+    expect(strictResult.earnedPoints).toBe(0);
+
+    // Reordering helper moves items cleanly
+    const reordered = moveSequenceItemOrder(task.sequenceItems!, 'step-2', 'up');
+    expect(reordered.map((i) => i.id).slice(0, 2)).toEqual(['step-2', 'step-1']);
+  });
+
+  it('works even when sceneData has no 3D objects (e.g. legacy GLB without objectId)', () => {
+    const emptyScene = createEmptySceneProject();
+    expect(emptyScene.objects).toHaveLength(0);
+
+    const task = createInteractiveTask([], '', {
+      title: 'GLB nélküli sorrend',
+      prompt: 'Rendezd a lépéseket!',
+      type: 'execution_sequence',
+      sequenceItems: sampleItems,
+      points: 10,
+    })!;
+
+    expect(task.type).toBe('execution_sequence');
+    const result = evaluateExecutionSequenceTask(
+      task,
+      sampleItems.map((i) => i.id)
+    );
+    expect(result.isCorrect).toBe(true);
+    expect(result.earnedPoints).toBe(10);
   });
 });

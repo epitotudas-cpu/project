@@ -50,6 +50,15 @@ import {
   updateInteractiveTask,
   deleteInteractiveTask,
   moveInteractiveTaskOrder,
+  MIN_SEQUENCE_ITEMS,
+  MAX_SEQUENCE_ITEMS,
+  sanitizeSequenceItems,
+  addSequenceItemToTask,
+  updateSequenceItemInTask,
+  deleteSequenceItemFromTask,
+  moveSequenceItemOrder,
+  createShuffledSequenceOrder,
+  evaluateExecutionSequenceTask,
   setSceneLayerColor,
   toggleSceneLayerVisibility,
   toggleSceneLayerLock,
@@ -1094,5 +1103,318 @@ describe('model3dScene (7C-0)', () => {
       expect(corruptTasksScene.value.interactiveTasks).toBeUndefined();
     }
     expect(MAX_INTERACTIVE_TASKS).toBe(50);
+  });
+
+  it('supports multi_object_recognition tasks with deduplication, min-2 rule and round-trip (7F-3/A)', () => {
+    const project = createEmptySceneProject('cm');
+    const obj1 = createDefaultSceneObject('box', 1, 0);
+    const obj2 = createDefaultSceneObject('cylinder', 2, 1);
+    const obj3 = createDefaultSceneObject('sphere', 3, 2);
+    project.objects.push(obj1, obj2, obj3);
+
+    // Less than 2 unique IDs -> rejected
+    expect(
+      createInteractiveTask([], [obj1.id], {
+        type: 'multi_object_recognition',
+        prompt: 'Jelöld ki!',
+      }),
+    ).toBeNull();
+    expect(
+      createInteractiveTask([], [obj1.id, obj1.id, '  '], {
+        type: 'multi_object_recognition',
+        prompt: 'Jelöld ki!',
+      }),
+    ).toBeNull();
+
+    const multi = createInteractiveTask([], [obj1.id, obj2.id, obj1.id], {
+      type: 'multi_object_recognition',
+      title: 'Támaszok',
+      prompt: 'Jelöld ki a zsaluzat támaszait!',
+      explanation: 'Az 1-es és 2-es elem a függőleges támasz.',
+      points: 20,
+      allowPartialCredit: true,
+    });
+    expect(multi).not.toBeNull();
+    if (!multi) return;
+    expect(multi.targetObjectIds).toEqual([obj1.id, obj2.id]);
+    expect(multi.allowPartialCredit).toBe(true);
+    expect(multi.title).toBe('Támaszok');
+
+    // Keep legacy single-object task alongside multi-object task
+    const single = createInteractiveTask([multi], obj3.id, {
+      prompt: 'Kattints a gömbre!',
+      points: 10,
+    });
+    expect(single).not.toBeNull();
+    if (!single) return;
+
+    project.interactiveTasks = [multi, single];
+    const restored = deserializeSceneProject(serializeSceneProjectToJson(project));
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.interactiveTasks).toHaveLength(2);
+    expect(restored.value.interactiveTasks![0].type).toBe('multi_object_recognition');
+    expect(restored.value.interactiveTasks![0].targetObjectIds).toEqual([obj1.id, obj2.id]);
+    expect(restored.value.interactiveTasks![0].allowPartialCredit).toBe(true);
+    expect(restored.value.interactiveTasks![1].type).toBe('object_recognition');
+
+    // Sanitizer drops multi-object tasks if non-existent IDs drop count below 2
+    const validIds = new Set([obj1.id, obj2.id]);
+    const sanitized = sanitizeInteractiveTasks(
+      [
+        {
+          id: 'm-drop',
+          type: 'multi_object_recognition',
+          prompt: 'Csak 1 létező marad',
+          targetObjectId: obj1.id,
+          targetObjectIds: [obj1.id, 'missing-id'],
+          active: true,
+          order: 0,
+        },
+        {
+          id: 'm-keep',
+          type: 'multi_object_recognition',
+          prompt: '2 létező marad',
+          targetObjectId: obj1.id,
+          targetObjectIds: [obj1.id, 'missing-id', obj2.id, obj1.id],
+          allowPartialCredit: false,
+          active: true,
+          order: 1,
+        },
+      ],
+      validIds,
+    );
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized![0].id).toBe('m-keep');
+    expect(sanitized![0].targetObjectIds).toEqual([obj1.id, obj2.id]);
+    expect(sanitized![0].allowPartialCredit).toBe(false);
+  });
+});
+
+describe('7F-3/B execution_sequence tasks & helpers', () => {
+  it('creates an execution_sequence task and manages sequenceItems CRUD', () => {
+    const task = createInteractiveTask([], '', {
+      title: 'Zsaluzási sorrend',
+      prompt: 'Állítsd helyes sorrendbe a zsaluzás fő munkafázisait!',
+      type: 'execution_sequence',
+      sequenceItems: [
+        { id: 's1', label: 'Alaplemez tisztítása' },
+        { id: 's2', label: 'Zsalutáblák felállítása' },
+      ],
+      allowPartialCredit: true,
+    });
+
+    expect(task).not.toBeNull();
+    expect(task!.type).toBe('execution_sequence');
+    expect(task!.sequenceItems).toHaveLength(2);
+    expect(task!.allowPartialCredit).toBe(true);
+
+    // Add 3rd item
+    let items = addSequenceItemToTask(task!.sequenceItems!, {
+      label: 'Vasalás elhelyezése',
+      description: 'Távtartókkal együtt',
+    });
+    expect(items).not.toBeNull();
+    expect(items).toHaveLength(3);
+    const thirdId = items![2].id;
+
+    // Update 3rd item
+    items = updateSequenceItemInTask(items!, thirdId, {
+      label: 'Betonacél szerelése',
+    });
+    expect(items[2].label).toBe('Betonacél szerelése');
+
+    // Reorder: move 3rd item up
+    items = moveSequenceItemOrder(items, thirdId, 'up');
+    expect(items.map((i) => i.label)).toEqual([
+      'Alaplemez tisztítása',
+      'Betonacél szerelése',
+      'Zsalutáblák felállítása',
+    ]);
+
+    // Delete item
+    items = deleteSequenceItemFromTask(items, thirdId);
+    expect(items).toHaveLength(2);
+  });
+
+  it('sanitizes sequenceItems: filters empty labels, deduplicates IDs, caps at MAX_SEQUENCE_ITEMS', () => {
+    const rawItems = [
+      { id: 'dup', label: 'Első' },
+      { id: 'dup', label: 'Második (duplikált id)' },
+      { id: 'empty', label: '   ' },
+      ...Array.from({ length: 20 }, (_, i) => ({
+        id: `step-${i}`,
+        label: `Lépés ${i + 1}`,
+      })),
+    ];
+    const sanitized = sanitizeSequenceItems(rawItems);
+    expect(sanitized).toBeDefined();
+    expect(sanitized!.length).toBe(MAX_SEQUENCE_ITEMS);
+    expect(sanitized![0]).toEqual({ id: 'dup', label: 'Első' });
+    expect(sanitized!.some((i) => i.label === 'Második (duplikált id)')).toBe(false);
+    expect(sanitized!.some((i) => i.id === 'empty')).toBe(false);
+  });
+
+  it('sanitizeInteractiveTasks filters execution_sequence tasks with fewer than MIN_SEQUENCE_ITEMS', () => {
+    const base = createEmptySceneProject();
+    const sanitized = sanitizeInteractiveTasks(
+      [
+        {
+          id: 'too-short',
+          order: 1,
+          title: 'Túl rövid',
+          prompt: 'Csak egy lépés',
+          type: 'execution_sequence',
+          sequenceItems: [{ id: 'only-1', label: 'Egyetlen lépés' }],
+          points: 10,
+          active: true,
+        },
+        {
+          id: 'valid-seq',
+          order: 2,
+          title: 'Érvényes sorrend',
+          prompt: 'Rendezd sorba!',
+          type: 'execution_sequence',
+          sequenceItems: [
+            { id: 'a', label: '1. lépés' },
+            { id: 'b', label: '2. lépés' },
+          ],
+          points: 20,
+          active: true,
+        },
+      ],
+      base.objects
+    );
+
+    expect(MIN_SEQUENCE_ITEMS).toBe(2);
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized![0].id).toBe('valid-seq');
+    expect(sanitized![0].sequenceItems?.map((i) => i.id)).toEqual(['a', 'b']);
+  });
+
+  it('round-trips execution_sequence tasks alongside object_recognition and multi_object_recognition', () => {
+    let project = createEmptySceneProject();
+    const obj1 = createDefaultSceneObject('box', 0);
+    const obj2 = createDefaultSceneObject('cylinder', 1);
+    project = { ...project, objects: [obj1, obj2] };
+
+    const t1 = createInteractiveTask([], obj1.id, {
+      title: 'Egyobjektumos',
+      prompt: 'Kattints a dobozra!',
+      type: 'object_recognition',
+      points: 10,
+    })!;
+    const t2 = createInteractiveTask([t1], [obj1.id, obj2.id], {
+      title: 'Többobjektumos',
+      prompt: 'Jelöld ki mindkettőt!',
+      type: 'multi_object_recognition',
+      targetObjectIds: [obj1.id, obj2.id],
+      allowPartialCredit: true,
+      points: 20,
+    })!;
+    const t3 = createInteractiveTask([t1, t2], '', {
+      title: 'Kivitelezési sorrend',
+      prompt: 'Állítsd sorrendbe!',
+      type: 'execution_sequence',
+      sequenceItems: [
+        { id: 'seq-1', label: 'Kitűzés', description: 'Tengelyek kijelölése' },
+        { id: 'seq-2', label: 'Zsaluzás' },
+        { id: 'seq-3', label: 'Betonozás' },
+      ],
+      allowPartialCredit: false,
+      points: 30,
+    })!;
+
+    project = { ...project, interactiveTasks: [t1, t2, t3] };
+
+    const json = serializeSceneProjectToJson(project);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.interactiveTasks).toHaveLength(3);
+    expect(restored.value.interactiveTasks![0].type).toBe('object_recognition');
+    expect(restored.value.interactiveTasks![1].type).toBe('multi_object_recognition');
+    expect(restored.value.interactiveTasks![2].type).toBe('execution_sequence');
+    expect(restored.value.interactiveTasks![2].sequenceItems).toEqual([
+      { id: 'seq-1', label: 'Kitűzés', description: 'Tengelyek kijelölése' },
+      { id: 'seq-2', label: 'Zsaluzás' },
+      { id: 'seq-3', label: 'Betonozás' },
+    ]);
+    expect(restored.value.interactiveTasks![2].allowPartialCredit).toBe(false);
+  });
+
+  it('createShuffledSequenceOrder does not mutate original sequenceItems and differs for >= 2 items', () => {
+    const original = [
+      { id: 's1', label: 'Első' },
+      { id: 's2', label: 'Második' },
+      { id: 's3', label: 'Harmadik' },
+      { id: 's4', label: 'Negyedik' },
+    ];
+    const snapshot = original.map((i) => ({ ...i }));
+    const shuffled = createShuffledSequenceOrder(original, 'task-seed-1');
+
+    expect(original).toEqual(snapshot);
+    expect(shuffled).toHaveLength(4);
+    expect(shuffled).not.toEqual(original.map((i) => i.id));
+    expect([...shuffled].sort()).toEqual(['s1', 's2', 's3', 's4']);
+
+    const twoItems = [
+      { id: 'a', label: 'A' },
+      { id: 'b', label: 'B' },
+    ];
+    const shuffledTwo = createShuffledSequenceOrder(twoItems, 'two-seed');
+    expect(shuffledTwo).toEqual(['b', 'a']);
+  });
+
+  it('evaluateExecutionSequenceTask scores deterministically for strict and partial credit', () => {
+    const baseTask = {
+      id: 't1',
+      order: 1,
+      title: 'Sorrend',
+      prompt: 'Rendezd sorba!',
+      type: 'execution_sequence' as const,
+      sequenceItems: [
+        { id: 's1', label: '1' },
+        { id: 's2', label: '2' },
+        { id: 's3', label: '3' },
+        { id: 's4', label: '4' },
+      ],
+      points: 20,
+      active: true,
+    };
+
+    const perfect = evaluateExecutionSequenceTask(baseTask, ['s1', 's2', 's3', 's4']);
+    expect(perfect).toEqual({
+      isCorrect: true,
+      correctPositions: 4,
+      totalItems: 4,
+      earnedPoints: 20,
+      maxPoints: 20,
+    });
+
+    const partial = evaluateExecutionSequenceTask(
+      { ...baseTask, allowPartialCredit: true },
+      ['s1', 's3', 's2', 's4']
+    );
+    expect(partial).toEqual({
+      isCorrect: false,
+      correctPositions: 2,
+      totalItems: 4,
+      earnedPoints: 10,
+      maxPoints: 20,
+    });
+
+    const strict = evaluateExecutionSequenceTask(
+      { ...baseTask, allowPartialCredit: false },
+      ['s1', 's3', 's2', 's4']
+    );
+    expect(strict).toEqual({
+      isCorrect: false,
+      correctPositions: 2,
+      totalItems: 4,
+      earnedPoints: 0,
+      maxPoints: 20,
+    });
   });
 });

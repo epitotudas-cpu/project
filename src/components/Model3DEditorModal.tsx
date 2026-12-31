@@ -59,9 +59,13 @@ import {
   MAX_CLIPPING_PLANES,
   MAX_EDUCATIONAL_VIEWS,
   MAX_ANIMATION_STEPS,
+  MAX_INTERACTIVE_TASKS,
+  MIN_SEQUENCE_ITEMS,
+  MAX_SEQUENCE_ITEMS,
   MIN_ANIMATION_STEP_DURATION_MS,
   MAX_ANIMATION_STEP_DURATION_MS,
   DEFAULT_EXPLODE_CONFIG,
+  addSequenceItemToTask,
   applyObjectTransformMeters,
   assignObjectToLayer,
   assignObjectsToLayer,
@@ -70,22 +74,30 @@ import {
   createDefaultSceneObject,
   createEducationalView,
   createEmptySceneProject,
+  createInteractiveTask,
   createSceneGroupFromSelection,
   createSceneLayer,
+  createShuffledSequenceOrder,
   deleteAnimationStep,
   deleteClippingPlane,
   deleteEducationalView,
+  deleteInteractiveTask,
   deleteSceneLayer,
+  deleteSequenceItemFromTask,
   deserializeSceneProject,
   dissolveSceneGroup,
   duplicateSceneObject,
+  evaluateExecutionSequenceTask,
+  evaluateMultiObjectTaskSelection,
   fromMeters,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
   getObjectIdsInLayer,
   moveAnimationStepOrder,
   moveEducationalViewOrder,
+  moveInteractiveTaskOrder,
   moveSceneLayerOrder,
+  moveSequenceItemOrder,
   normalizeHexColor,
   radiansToDegrees,
   removeObjectFromGroup,
@@ -107,12 +119,18 @@ import {
   updateClippingPlane,
   updateEducationalViewDescription,
   updateEducationalViewState,
+  updateInteractiveTask,
+  updateSequenceItemInTask,
   updateObjectMaterialField,
   updateObjectPositionField,
   updateObjectRotationField,
   updateObjectScaleField,
   type Model3DCameraPose,
+  type Model3DInteractiveTaskType,
   type Model3DMaterialType,
+  type Model3DSequenceItem,
+  type ExecutionSequenceEvaluation,
+  type MultiObjectTaskEvaluation,
   type Model3DObjectPreset,
   type Model3DClippingAxis,
   type Model3DExplodeConfig,
@@ -365,7 +383,23 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
-  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping' | 'views' | 'process'>('properties');
+  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping' | 'views' | 'process' | 'tasks'>('properties');
+  const [taskPreviewId, setTaskPreviewId] = useState<string | null>(null);
+  const [taskPreviewFeedback, setTaskPreviewFeedback] = useState<'correct' | 'incorrect' | null>(null);
+  const [taskPreviewMultiIds, setTaskPreviewMultiIds] = useState<string[]>([]);
+  const [taskPreviewMultiEval, setTaskPreviewMultiEval] = useState<MultiObjectTaskEvaluation | null>(null);
+  const [taskPreviewSequenceIds, setTaskPreviewSequenceIds] = useState<string[]>([]);
+  const [taskPreviewSequenceEval, setTaskPreviewSequenceEval] = useState<ExecutionSequenceEvaluation | null>(null);
+  const [newTaskType, setNewTaskType] = useState<Model3DInteractiveTaskType>('object_recognition');
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskPrompt, setNewTaskPrompt] = useState('');
+  const [newTaskExplanation, setNewTaskExplanation] = useState('');
+  const [newTaskPoints, setNewTaskPoints] = useState('10');
+  const [newTaskTargetIds, setNewTaskTargetIds] = useState<string[]>([]);
+  const [newTaskSequenceItems, setNewTaskSequenceItems] = useState<Model3DSequenceItem[]>([]);
+  const [newSeqLabelDraft, setNewSeqLabelDraft] = useState('');
+  const [newSeqDescDraft, setNewSeqDescDraft] = useState('');
+  const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
@@ -462,6 +496,11 @@ export default function Model3DEditorModal({
     () => [...(project.animationSteps ?? [])].sort((a, b) => a.order - b.order),
     [project.animationSteps],
   );
+  const sortedInteractiveTasks = useMemo(
+    () => [...(project.interactiveTasks ?? [])].sort((a, b) => a.order - b.order),
+    [project.interactiveTasks],
+  );
+  const isTaskPreviewActive = rightPanelTab === 'tasks' && taskPreviewId !== null;
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
 
   const stopProcessPreview = useCallback(() => {
@@ -668,6 +707,19 @@ export default function Model3DEditorModal({
 
   const handleSelectObject = useCallback(
     (id: string | null, opts?: { multi?: boolean; shift?: boolean }) => {
+      if (isTaskPreviewActive) {
+        const previewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
+        if (!previewTask || !id) return;
+        if (previewTask.type === 'multi_object_recognition') {
+          if (taskPreviewMultiEval !== null) return;
+          setTaskPreviewMultiIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+          );
+          return;
+        }
+        setTaskPreviewFeedback(id === previewTask.targetObjectId ? 'correct' : 'incorrect');
+        return;
+      }
       if (!id) {
         setSelectedObjectIds([]);
         lastClickedIdRef.current = null;
@@ -696,7 +748,7 @@ export default function Model3DEditorModal({
       setSelectedObjectIds([id]);
       lastClickedIdRef.current = id;
     },
-    [project.objects],
+    [project.objects, isTaskPreviewActive, sortedInteractiveTasks, taskPreviewId, taskPreviewMultiEval],
   );
 
   if (!isOpen) return null;
@@ -1763,6 +1815,7 @@ export default function Model3DEditorModal({
             explodeConfig={project.explodeConfig}
             clippingPlanes={project.clippingPlanes}
             animationPreview={canvasAnimationPreview}
+            disableTransformGizmo={isTaskPreviewActive}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -1843,8 +1896,12 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'process'}
-              onClick={() => setRightPanelTab('process')}
-              className={`col-span-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+              onClick={() => {
+                setTaskPreviewId(null);
+                setTaskPreviewFeedback(null);
+                setRightPanelTab('process');
+              }}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'process'
                   ? 'bg-[#397FE0] text-white'
                   : 'text-[#AEB2BA] hover:text-white'
@@ -1855,9 +1912,1040 @@ export default function Model3DEditorModal({
                 Folyamat{sortedAnimationSteps.length > 0 ? ` (${sortedAnimationSteps.length})` : ''}
               </span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'tasks'}
+              onClick={() => setRightPanelTab('tasks')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'tasks'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
+              }`}
+            >
+              <MousePointerClick size={11} />
+              <span>
+                Feladatok{sortedInteractiveTasks.length > 0 ? ` (${sortedInteractiveTasks.length})` : ''}
+              </span>
+            </button>
           </div>
 
-          {rightPanelTab === 'process' ? (
+          {rightPanelTab === 'tasks' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[#35C6A0]">3D Oktatási feladatok</p>
+                  <p className="text-[10px] text-[#AEB2BA]">
+                    Objektumfelismerés ({sortedInteractiveTasks.length}/{MAX_INTERACTIVE_TASKS})
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-[#55575E] bg-[#383A40] p-2.5 space-y-2 text-xs">
+                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#282A2F] p-0.5 border border-[#55575E]">
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskType('object_recognition')}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                      newTaskType === 'object_recognition'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'text-[#AEB2BA] hover:text-white'
+                    }`}
+                  >
+                    Egy objektum
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskType('multi_object_recognition')}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                      newTaskType === 'multi_object_recognition'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'text-[#AEB2BA] hover:text-white'
+                    }`}
+                  >
+                    Több objektum
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskType('execution_sequence')}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                      newTaskType === 'execution_sequence'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'text-[#AEB2BA] hover:text-white'
+                    }`}
+                  >
+                    Sorrend
+                  </button>
+                </div>
+
+                {newTaskType === 'object_recognition' ? (
+                  <>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">Célobjektum:</span>
+                      <span className="text-[11px] font-bold text-[#E2E4E8] truncate">
+                        {selectedObject
+                          ? `${selectedObject.name}`
+                          : 'Kattints egy elemre a 3D-ben'}
+                      </span>
+                    </div>
+                    {selectedObject && (
+                      <p className="text-[10px] font-mono text-[#AEB2BA] truncate">
+                        ID: {selectedObject.id}
+                      </p>
+                    )}
+                  </>
+                ) : newTaskType === 'multi_object_recognition' ? (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                        Célobjektumok ({newTaskTargetIds.length} db):
+                      </span>
+                      <button
+                        type="button"
+                        disabled={selectedObjectIds.length === 0}
+                        onClick={() => {
+                          setNewTaskTargetIds((prev) => {
+                            const merged = new Set([...prev, ...selectedObjectIds]);
+                            return Array.from(merged);
+                          });
+                        }}
+                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        + Kijelöltek ({selectedObjectIds.length})
+                      </button>
+                    </div>
+                    {newTaskTargetIds.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {newTaskTargetIds.map((tid) => {
+                          const obj = project.objects.find((o) => o.id === tid);
+                          return (
+                            <span
+                              key={tid}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                            >
+                              <span className="truncate max-w-[110px]">{obj ? obj.name : tid}</span>
+                              <button
+                                type="button"
+                                aria-label={`Eltávolítás (${obj ? obj.name : tid})`}
+                                onClick={() =>
+                                  setNewTaskTargetIds((prev) => prev.filter((x) => x !== tid))
+                                }
+                                className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {newTaskTargetIds.length < 2 && (
+                      <p className="text-[10px] text-[#E05252]">
+                        Legalább 2 különböző célobjektumot adj hozzá!
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                        Helyes sorrend lépései ({newTaskSequenceItems.length}/{MAX_SEQUENCE_ITEMS}):
+                      </span>
+                    </div>
+                    <div className="flex gap-1">
+                      <input
+                        type="text"
+                        placeholder="Lépés címe (pl. Zsaluzat előkészítése)"
+                        aria-label="Új sorrendlépés címe"
+                        value={newSeqLabelDraft}
+                        onChange={(e) => setNewSeqLabelDraft(e.target.value)}
+                        className="flex-1 min-w-0 px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={
+                          !newSeqLabelDraft.trim() ||
+                          newTaskSequenceItems.length >= MAX_SEQUENCE_ITEMS
+                        }
+                        onClick={() => {
+                          const updated = addSequenceItemToTask(newTaskSequenceItems, {
+                            label: newSeqLabelDraft,
+                            description: newSeqDescDraft,
+                          });
+                          if (!updated) return;
+                          setNewTaskSequenceItems(updated);
+                          setNewSeqLabelDraft('');
+                          setNewSeqDescDraft('');
+                        }}
+                        className="px-2 py-1 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                      >
+                        + Lépés
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Lépés leírása (opcionális)"
+                      aria-label="Új sorrendlépés leírása"
+                      value={newSeqDescDraft}
+                      onChange={(e) => setNewSeqDescDraft(e.target.value)}
+                      className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                    />
+                    {newTaskSequenceItems.length > 0 && (
+                      <ul className="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+                        {newTaskSequenceItems.map((item, sIdx) => (
+                          <li
+                            key={item.id}
+                            className="flex items-center justify-between gap-1 rounded bg-[#282A2F] border border-[#55575E] px-2 py-1"
+                          >
+                            <span className="text-[10px] text-[#E2E4E8] truncate flex-1 min-w-0">
+                              {sIdx + 1}. {item.label}
+                            </span>
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={sIdx === 0}
+                                onClick={() =>
+                                  setNewTaskSequenceItems((prev) =>
+                                    moveSequenceItemOrder(prev, item.id, 'up'),
+                                  )
+                                }
+                                className="p-0.5 text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowUp size={10} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={sIdx === newTaskSequenceItems.length - 1}
+                                onClick={() =>
+                                  setNewTaskSequenceItems((prev) =>
+                                    moveSequenceItemOrder(prev, item.id, 'down'),
+                                  )
+                                }
+                                className="p-0.5 text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                              >
+                                <ArrowDown size={10} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewTaskSequenceItems((prev) =>
+                                    deleteSequenceItemFromTask(prev, item.id),
+                                  )
+                                }
+                                className="p-0.5 text-[#AEB2BA] hover:text-[#E05252] cursor-pointer"
+                              >
+                                <Trash2 size={10} />
+                              </button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {newTaskSequenceItems.length < MIN_SEQUENCE_ITEMS && (
+                      <p className="text-[10px] text-[#E05252]">
+                        Legalább 2 lépést adj hozzá a sorrendhez!
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  placeholder="Feladat címe (opcionális)"
+                  aria-label="Új feladat címe"
+                  value={newTaskTitle}
+                  onChange={(e) => setNewTaskTitle(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder={
+                    newTaskType === 'execution_sequence'
+                      ? 'Feladat szövege (pl. Állítsd helyes sorrendbe a lépéseket!)'
+                      : 'Feladat szövege (pl. Jelöld ki a támaszokat!)'
+                  }
+                  aria-label="Új feladat szövege"
+                  value={newTaskPrompt}
+                  onChange={(e) => setNewTaskPrompt(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                />
+                <input
+                  type="text"
+                  placeholder="Magyarázat helyes válasz után (opcionális)"
+                  aria-label="Új feladat magyarázata"
+                  value={newTaskExplanation}
+                  onChange={(e) => setNewTaskExplanation(e.target.value)}
+                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[10px] text-[#AEB2BA] font-semibold">Pontérték:</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    aria-label="Új feladat pontértéke"
+                    value={newTaskPoints}
+                    onChange={(e) => setNewTaskPoints(e.target.value)}
+                    className="w-20 px-2 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[11px] font-mono text-[#E2E4E8] text-right focus:border-[#397FE0] focus:outline-none"
+                  />
+                </div>
+                {(newTaskType === 'multi_object_recognition' ||
+                  newTaskType === 'execution_sequence') && (
+                  <label className="flex items-center justify-between gap-2 text-[11px] text-[#E2E4E8] cursor-pointer">
+                    <span>Részpontszám engedélyezése</span>
+                    <input
+                      type="checkbox"
+                      checked={newTaskPartialCredit}
+                      onChange={(e) => setNewTaskPartialCredit(e.target.checked)}
+                      className="accent-[#397FE0]"
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  disabled={
+                    !newTaskPrompt.trim() ||
+                    sortedInteractiveTasks.length >= MAX_INTERACTIVE_TASKS ||
+                    (newTaskType === 'object_recognition'
+                      ? !selectedObject
+                      : newTaskType === 'multi_object_recognition'
+                        ? newTaskTargetIds.length < 2
+                        : newTaskSequenceItems.length < MIN_SEQUENCE_ITEMS)
+                  }
+                  onClick={() => {
+                    const parsedPts = Number(newTaskPoints);
+                    const targetArg =
+                      newTaskType === 'multi_object_recognition'
+                        ? newTaskTargetIds
+                        : newTaskType === 'object_recognition'
+                          ? selectedObject?.id ?? ''
+                          : '';
+                    const created = createInteractiveTask(
+                      project.interactiveTasks ?? [],
+                      targetArg,
+                      {
+                        type: newTaskType,
+                        title: newTaskTitle,
+                        prompt: newTaskPrompt,
+                        explanation: newTaskExplanation,
+                        sequenceItems:
+                          newTaskType === 'execution_sequence' ? newTaskSequenceItems : undefined,
+                        allowPartialCredit: newTaskPartialCredit,
+                        points:
+                          newTaskPoints.trim() !== '' &&
+                          Number.isFinite(parsedPts) &&
+                          parsedPts >= 0
+                            ? parsedPts
+                            : undefined,
+                        active: true,
+                      },
+                    );
+                    if (!created) return;
+                    setProject((prev) => ({
+                      ...prev,
+                      interactiveTasks: [...(prev.interactiveTasks ?? []), created],
+                    }));
+                    setNewTaskTitle('');
+                    setNewTaskPrompt('');
+                    setNewTaskExplanation('');
+                    if (newTaskType === 'multi_object_recognition') {
+                      setNewTaskTargetIds([]);
+                    } else if (newTaskType === 'execution_sequence') {
+                      setNewTaskSequenceItems([]);
+                      setNewSeqLabelDraft('');
+                      setNewSeqDescDraft('');
+                    }
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <Plus size={12} />
+                  <span>Új feladat hozzáadása</span>
+                </button>
+              </div>
+
+              {isTaskPreviewActive && (() => {
+                const activePreviewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
+                const isMultiPreview = activePreviewTask?.type === 'multi_object_recognition';
+                const isSeqPreview = activePreviewTask?.type === 'execution_sequence';
+                return (
+                  <div className="rounded-xl border border-[#397FE0] bg-[#397FE0]/15 p-2.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#E2E4E8]">
+                        Feladat előnézet aktív
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTaskPreviewId(null);
+                          setTaskPreviewFeedback(null);
+                          setTaskPreviewMultiIds([]);
+                          setTaskPreviewMultiEval(null);
+                          setTaskPreviewSequenceIds([]);
+                          setTaskPreviewSequenceEval(null);
+                        }}
+                        className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer"
+                      >
+                        Előnézet bezárása
+                      </button>
+                    </div>
+                    <p className="text-[10px] text-[#AEB2BA]">
+                      {isSeqPreview
+                        ? 'Rendezd sorba a lépéseket a fel/le gombokkal, majd kattints az Ellenőrzés gombra!'
+                        : isMultiPreview
+                          ? 'Kattints több objektumra a 3D vásznon (ismételt kattintással visszavonható), majd nyomd meg az Ellenőrzés gombot!'
+                          : 'Kattints egy objektumra a 3D vásznon a válasz teszteléséhez (mozgatás letiltva).'}
+                    </p>
+                    {isSeqPreview && activePreviewTask && (() => {
+                      const itemsMap = new Map(
+                        (activePreviewTask.sequenceItems ?? []).map((it) => [it.id, it]),
+                      );
+                      const previewList = taskPreviewSequenceIds
+                        .map((id) => itemsMap.get(id))
+                        .filter((it): it is Model3DSequenceItem => Boolean(it));
+                      return (
+                        <div className="space-y-1.5 pt-1">
+                          <ul className="space-y-1">
+                            {previewList.map((it, pIdx) => (
+                              <li
+                                key={it.id}
+                                className="flex items-center justify-between gap-1 rounded bg-[#282A2F] border border-[#55575E] px-2 py-1"
+                              >
+                                <span className="text-[11px] text-[#E2E4E8] truncate flex-1 min-w-0">
+                                  {pIdx + 1}. {it.label}
+                                </span>
+                                {!taskPreviewSequenceEval && (
+                                  <div className="flex items-center gap-1 shrink-0">
+                                    <button
+                                      type="button"
+                                      aria-label={`Előnézet fel (${it.label})`}
+                                      disabled={pIdx === 0}
+                                      onClick={() =>
+                                        setTaskPreviewSequenceIds((prev) => {
+                                          const next = [...prev];
+                                          if (pIdx <= 0) return prev;
+                                          const t = next[pIdx - 1];
+                                          next[pIdx - 1] = next[pIdx];
+                                          next[pIdx] = t;
+                                          return next;
+                                        })
+                                      }
+                                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded bg-[#303238] border border-[#55575E]/60 text-[#AEB2BA] hover:text-white hover:border-[#397FE0] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowUp size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-label={`Előnézet le (${it.label})`}
+                                      disabled={pIdx === previewList.length - 1}
+                                      onClick={() =>
+                                        setTaskPreviewSequenceIds((prev) => {
+                                          const next = [...prev];
+                                          if (pIdx >= next.length - 1) return prev;
+                                          const t = next[pIdx + 1];
+                                          next[pIdx + 1] = next[pIdx];
+                                          next[pIdx] = t;
+                                          return next;
+                                        })
+                                      }
+                                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded bg-[#303238] border border-[#55575E]/60 text-[#AEB2BA] hover:text-white hover:border-[#397FE0] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowDown size={14} />
+                                    </button>
+                                  </div>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                          {!taskPreviewSequenceEval ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTaskPreviewSequenceEval(
+                                  evaluateExecutionSequenceTask(
+                                    activePreviewTask,
+                                    taskPreviewSequenceIds,
+                                  ),
+                                )
+                              }
+                              className="px-2.5 py-1 rounded text-[10px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] cursor-pointer"
+                            >
+                              Ellenőrzés
+                            </button>
+                          ) : (
+                            <div className="space-y-1">
+                              <p
+                                className={`text-[11px] font-bold ${
+                                  taskPreviewSequenceEval.isCorrect ||
+                                  taskPreviewSequenceEval.earnedPoints > 0
+                                    ? 'text-[#35C6A0]'
+                                    : 'text-[#E05252]'
+                                }`}
+                              >
+                                {taskPreviewSequenceEval.isCorrect
+                                  ? 'Helyes sorrend!'
+                                  : `Helyes pozíciók: ${taskPreviewSequenceEval.correctPositions}/${taskPreviewSequenceEval.totalItems}${taskPreviewSequenceEval.maxPoints > 0 ? ` (${taskPreviewSequenceEval.earnedPoints}/${taskPreviewSequenceEval.maxPoints} pont)` : ''}`}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTaskPreviewSequenceIds(
+                                    createShuffledSequenceOrder(
+                                      activePreviewTask.sequenceItems ?? [],
+                                      activePreviewTask.id,
+                                    ),
+                                  );
+                                  setTaskPreviewSequenceEval(null);
+                                }}
+                                className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] cursor-pointer"
+                              >
+                                Újrapróbálás
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {isMultiPreview && activePreviewTask && (
+                      <div className="space-y-1.5 pt-1">
+                        <p className="text-[11px] font-semibold text-[#E2E4E8]">
+                          Kijelölve: {taskPreviewMultiIds.length} /{' '}
+                          {(activePreviewTask.targetObjectIds ?? []).length} elem
+                        </p>
+                        {!taskPreviewMultiEval ? (
+                          <button
+                            type="button"
+                            disabled={taskPreviewMultiIds.length === 0}
+                            onClick={() =>
+                              setTaskPreviewMultiEval(
+                                evaluateMultiObjectTaskSelection(
+                                  activePreviewTask,
+                                  taskPreviewMultiIds,
+                                ),
+                              )
+                            }
+                            className="px-2.5 py-1 rounded text-[10px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 cursor-pointer"
+                          >
+                            Ellenőrzés
+                          </button>
+                        ) : (
+                          <div className="space-y-1">
+                            <p
+                              className={`text-[11px] font-bold ${
+                                taskPreviewMultiEval.isExactMatch ||
+                                taskPreviewMultiEval.earnedPoints > 0
+                                  ? 'text-[#35C6A0]'
+                                  : 'text-[#E05252]'
+                              }`}
+                            >
+                              {taskPreviewMultiEval.isExactMatch
+                                ? 'Minden helyes elem kiválasztva!'
+                                : `Helyes: ${taskPreviewMultiEval.correctSelectedIds.length}, Hiányzó: ${taskPreviewMultiEval.missingIds.length}, Téves: ${taskPreviewMultiEval.wrongSelectedIds.length}${taskPreviewMultiEval.maxPoints > 0 ? ` (${taskPreviewMultiEval.earnedPoints}/${taskPreviewMultiEval.maxPoints} pont)` : ''}`}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTaskPreviewMultiIds([]);
+                                setTaskPreviewMultiEval(null);
+                              }}
+                              className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] cursor-pointer"
+                            >
+                              Újrapróbálás
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {!isMultiPreview && !isSeqPreview && taskPreviewFeedback === 'correct' && (
+                      <p className="text-[11px] font-bold text-[#35C6A0]">
+                        Helyes célobjektum kiválasztva!
+                      </p>
+                    )}
+                    {!isMultiPreview && !isSeqPreview && taskPreviewFeedback === 'incorrect' && (
+                      <p className="text-[11px] font-bold text-[#E05252]">
+                        Nem a beállított célobjektumra kattintottál.
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {sortedInteractiveTasks.length === 0 ? (
+                <p className="text-xs text-[#AEB2BA] italic py-2 leading-relaxed">
+                  Még nincs objektumfelismerő feladat. Jelölj ki egy objektumot a 3D-ben, add meg a kérdést, majd kattints az &bdquo;Új feladat hozzáadása&rdquo; gombra!
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {sortedInteractiveTasks.map((task, idx) => {
+                    const isSeqTask = task.type === 'execution_sequence';
+                    const isMultiTask = task.type === 'multi_object_recognition';
+                    const taskTargetIds = task.targetObjectIds ?? [task.targetObjectId];
+                    const targetObj = project.objects.find((o) => o.id === task.targetObjectId);
+                    const isPreviewingThis = taskPreviewId === task.id;
+
+                    return (
+                      <li
+                        key={task.id}
+                        className={`rounded-xl border p-2.5 space-y-2 text-xs transition-colors ${
+                          isPreviewingThis
+                            ? 'border-[#397FE0] bg-[#397FE0]/15'
+                            : 'border-[#55575E] bg-[#383A40]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-bold text-[#E2E4E8] truncate">
+                            {idx + 1}.{' '}
+                            {isSeqTask
+                              ? `Sorrend (${(task.sequenceItems ?? []).length} lépés)`
+                              : isMultiTask
+                                ? `Több objektum (${taskTargetIds.length} db)`
+                                : targetObj
+                                  ? targetObj.name
+                                  : 'Ismeretlen objektum'}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title={task.active ? 'Feladat deaktiválása' : 'Feladat aktiválása'}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  interactiveTasks: updateInteractiveTask(
+                                    prev.interactiveTasks ?? [],
+                                    task.id,
+                                    { active: !task.active },
+                                  ),
+                                }))
+                              }
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                                task.active
+                                  ? 'bg-[#35C6A0]/20 text-[#35C6A0]'
+                                  : 'bg-[#282A2F] text-[#AEB2BA]'
+                              }`}
+                            >
+                              {task.active ? 'Aktív' : 'Inaktív'}
+                            </button>
+                            <button
+                              type="button"
+                              title="Feladat feljebb"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  interactiveTasks: moveInteractiveTaskOrder(
+                                    prev.interactiveTasks ?? [],
+                                    task.id,
+                                    'up',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Feladat lejjebb"
+                              disabled={idx === sortedInteractiveTasks.length - 1}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  interactiveTasks: moveInteractiveTaskOrder(
+                                    prev.interactiveTasks ?? [],
+                                    task.id,
+                                    'down',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Feladat törlése"
+                              onClick={() => {
+                                if (taskPreviewId === task.id) {
+                                  setTaskPreviewId(null);
+                                  setTaskPreviewFeedback(null);
+                                }
+                                setProject((prev) => ({
+                                  ...prev,
+                                  interactiveTasks: deleteInteractiveTask(
+                                    prev.interactiveTasks ?? [],
+                                    task.id,
+                                  ),
+                                }));
+                              }}
+                              className="p-1 rounded text-[#AEB2BA] hover:text-[#E05252] cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {isSeqTask ? (
+                          <div className="space-y-1.5">
+                            <ul className="space-y-1">
+                              {(task.sequenceItems ?? []).map((seqItem, sIdx, arr) => (
+                                <li
+                                  key={seqItem.id}
+                                  className="rounded bg-[#282A2F] border border-[#55575E] p-1.5 space-y-1"
+                                >
+                                  <div className="flex items-center gap-1">
+                                    <span className="text-[10px] font-mono text-[#AEB2BA]">
+                                      {sIdx + 1}.
+                                    </span>
+                                    <input
+                                      type="text"
+                                      aria-label={`Lépés címe (${idx + 1}.${sIdx + 1})`}
+                                      value={seqItem.label}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            {
+                                              sequenceItems: updateSequenceItemInTask(
+                                                task.sequenceItems ?? [],
+                                                seqItem.id,
+                                                { label: val },
+                                              ),
+                                            },
+                                          ),
+                                        }));
+                                      }}
+                                      className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#383A40] border border-[#55575E] text-[10px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={sIdx === 0}
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            {
+                                              sequenceItems: moveSequenceItemOrder(
+                                                task.sequenceItems ?? [],
+                                                seqItem.id,
+                                                'up',
+                                              ),
+                                            },
+                                          ),
+                                        }))
+                                      }
+                                      className="p-0.5 text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowUp size={10} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={sIdx === arr.length - 1}
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            {
+                                              sequenceItems: moveSequenceItemOrder(
+                                                task.sequenceItems ?? [],
+                                                seqItem.id,
+                                                'down',
+                                              ),
+                                            },
+                                          ),
+                                        }))
+                                      }
+                                      className="p-0.5 text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <ArrowDown size={10} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={arr.length <= MIN_SEQUENCE_ITEMS}
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            {
+                                              sequenceItems: deleteSequenceItemFromTask(
+                                                task.sequenceItems ?? [],
+                                                seqItem.id,
+                                              ),
+                                            },
+                                          ),
+                                        }))
+                                      }
+                                      className="p-0.5 text-[#AEB2BA] hover:text-[#E05252] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <Trash2 size={10} />
+                                    </button>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                            <label className="flex items-center justify-between gap-2 text-[10px] text-[#AEB2BA] cursor-pointer">
+                              <span>Részpontszám</span>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.allowPartialCredit)}
+                                onChange={(e) =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    interactiveTasks: updateInteractiveTask(
+                                      prev.interactiveTasks ?? [],
+                                      task.id,
+                                      { allowPartialCredit: e.target.checked },
+                                    ),
+                                  }))
+                                }
+                                className="accent-[#397FE0]"
+                              />
+                            </label>
+                          </div>
+                        ) : isMultiTask ? (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
+                              <span>Célok ({taskTargetIds.length} db):</span>
+                              {selectedObjectIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setProject((prev) => ({
+                                      ...prev,
+                                      interactiveTasks: updateInteractiveTask(
+                                        prev.interactiveTasks ?? [],
+                                        task.id,
+                                        {
+                                          targetObjectIds: Array.from(
+                                            new Set([...taskTargetIds, ...selectedObjectIds]),
+                                          ),
+                                        },
+                                      ),
+                                    }))
+                                  }
+                                  className="text-[#397FE0] hover:underline font-semibold shrink-0 cursor-pointer"
+                                >
+                                  + Kijelöltek ({selectedObjectIds.length})
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {taskTargetIds.map((tid) => {
+                                const obj = project.objects.find((o) => o.id === tid);
+                                return (
+                                  <span
+                                    key={tid}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                  >
+                                    <span className="truncate max-w-[105px]">
+                                      {obj ? obj.name : tid}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      disabled={taskTargetIds.length <= 2}
+                                      title={
+                                        taskTargetIds.length <= 2
+                                          ? 'Legalább 2 objektum szükséges'
+                                          : 'Eltávolítás'
+                                      }
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            {
+                                              targetObjectIds: taskTargetIds.filter(
+                                                (x) => x !== tid,
+                                              ),
+                                            },
+                                          ),
+                                        }))
+                                      }
+                                      className="text-[#AEB2BA] hover:text-[#E05252] disabled:opacity-30 cursor-pointer"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                            <label className="flex items-center justify-between gap-2 text-[10px] text-[#AEB2BA] cursor-pointer">
+                              <span>Részpontszám</span>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.allowPartialCredit)}
+                                onChange={(e) =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    interactiveTasks: updateInteractiveTask(
+                                      prev.interactiveTasks ?? [],
+                                      task.id,
+                                      { allowPartialCredit: e.target.checked },
+                                    ),
+                                  }))
+                                }
+                                className="accent-[#397FE0]"
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
+                            <span className="font-mono truncate">ID: {task.targetObjectId}</span>
+                            {selectedObject && selectedObject.id !== task.targetObjectId && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    interactiveTasks: updateInteractiveTask(
+                                      prev.interactiveTasks ?? [],
+                                      task.id,
+                                      { targetObjectId: selectedObject.id },
+                                    ),
+                                  }))
+                                }
+                                className="text-[#397FE0] hover:underline font-semibold shrink-0 cursor-pointer"
+                              >
+                                Kijelölt beállítása célként
+                              </button>
+                            )}
+                          </div>
+                        )}
+
+                        <input
+                          type="text"
+                          placeholder="Cím (opcionális)"
+                          aria-label={`Feladat címe (${idx + 1})`}
+                          value={task.title ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setProject((prev) => ({
+                              ...prev,
+                              interactiveTasks: updateInteractiveTask(
+                                prev.interactiveTasks ?? [],
+                                task.id,
+                                { title: val },
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                        />
+
+                        <input
+                          type="text"
+                          aria-label={`Feladat szövege (${idx + 1})`}
+                          value={task.prompt}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setProject((prev) => ({
+                              ...prev,
+                              interactiveTasks: updateInteractiveTask(
+                                prev.interactiveTasks ?? [],
+                                task.id,
+                                { prompt: val },
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                        />
+
+                        <input
+                          type="text"
+                          placeholder="Magyarázat (opcionális)"
+                          aria-label={`Feladat magyarázata (${idx + 1})`}
+                          value={task.explanation ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setProject((prev) => ({
+                              ...prev,
+                              interactiveTasks: updateInteractiveTask(
+                                prev.interactiveTasks ?? [],
+                                task.id,
+                                { explanation: val },
+                              ),
+                            }));
+                          }}
+                          className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                        />
+
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-[#AEB2BA] font-semibold">Pont:</span>
+                            <input
+                              type="number"
+                              min={0}
+                              step={1}
+                              aria-label={`Feladat pontértéke (${idx + 1})`}
+                              value={task.points ?? ''}
+                              onChange={(e) => {
+                                const rawVal = e.target.value;
+                                const parsed = rawVal.trim() === '' ? undefined : Number(rawVal);
+                                if (parsed !== undefined && (!Number.isFinite(parsed) || parsed < 0)) {
+                                  return;
+                                }
+                                setProject((prev) => ({
+                                  ...prev,
+                                  interactiveTasks: updateInteractiveTask(
+                                    prev.interactiveTasks ?? [],
+                                    task.id,
+                                    { points: parsed },
+                                  ),
+                                }));
+                              }}
+                              className="w-16 px-2 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[11px] font-mono text-[#E2E4E8] text-right focus:border-[#397FE0] focus:outline-none"
+                            />
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isPreviewingThis) {
+                                setTaskPreviewId(null);
+                                setTaskPreviewFeedback(null);
+                                setTaskPreviewMultiIds([]);
+                                setTaskPreviewMultiEval(null);
+                                setTaskPreviewSequenceIds([]);
+                                setTaskPreviewSequenceEval(null);
+                              } else {
+                                setTaskPreviewId(task.id);
+                                setTaskPreviewFeedback(null);
+                                setTaskPreviewMultiIds([]);
+                                setTaskPreviewMultiEval(null);
+                                setTaskPreviewSequenceIds(
+                                  task.type === 'execution_sequence'
+                                    ? createShuffledSequenceOrder(
+                                        task.sequenceItems ?? [],
+                                        task.id,
+                                      )
+                                    : [],
+                                );
+                                setTaskPreviewSequenceEval(null);
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
+                              isPreviewingThis
+                                ? 'bg-[#397FE0] text-white'
+                                : 'bg-[#282A2F] border border-[#55575E] text-[#E2E4E8] hover:border-[#397FE0]'
+                            }`}
+                          >
+                            {isPreviewingThis ? 'Előnézet aktív' : 'Kipróbálás'}
+                          </button>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : rightPanelTab === 'process' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
