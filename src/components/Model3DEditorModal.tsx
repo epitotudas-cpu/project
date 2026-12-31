@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Box,
@@ -279,7 +279,7 @@ export default function Model3DEditorModal({
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
 
-  const currentProjectJson = serializeSceneProjectToJson(project);
+  const currentProjectJson = useMemo(() => serializeSceneProjectToJson(project), [project]);
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
 
   useEffect(() => {
@@ -547,6 +547,8 @@ export default function Model3DEditorModal({
               <button
                 key={mode}
                 type="button"
+                title={label}
+                aria-pressed={transformMode === mode}
                 onClick={() => setTransformMode(mode)}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                   transformMode === mode
@@ -560,11 +562,13 @@ export default function Model3DEditorModal({
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5">
+          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="group" aria-label="Mértékegység">
             {(['mm', 'cm', 'm'] as const).map((unit) => (
               <button
                 key={unit}
                 type="button"
+                title={`Mértékegység: ${unit}`}
+                aria-pressed={project.unit === unit}
                 onClick={() => handleUnitChange(unit)}
                 className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                   project.unit === unit
@@ -579,13 +583,15 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
+            title={project.settings.showGrid ? 'Rács elrejtése' : 'Rács megjelenítése'}
+            aria-pressed={project.settings.showGrid}
             onClick={() =>
               setProject((p) => ({
                 ...p,
                 settings: { ...p.settings, showGrid: !p.settings.showGrid },
               }))
             }
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
               project.settings.showGrid
                 ? 'bg-[#0b2a4a] text-[#2dd4bf] border-[#14b8a6]/50'
                 : 'bg-[#020617] text-slate-400 border-white/10'
@@ -597,13 +603,15 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
+            title={project.settings.showAxes ? 'Tengelyek elrejtése' : 'Tengelyek megjelenítése'}
+            aria-pressed={project.settings.showAxes}
             onClick={() =>
               setProject((p) => ({
                 ...p,
                 settings: { ...p.settings, showAxes: !p.settings.showAxes },
               }))
             }
-            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
               project.settings.showAxes
                 ? 'bg-[#0b2a4a] text-[#2dd4bf] border-[#14b8a6]/50'
                 : 'bg-[#020617] text-slate-400 border-white/10'
@@ -615,8 +623,9 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
+            title="Kamera visszaállítása alapnézetbe"
             onClick={() => setResetSignal((s) => s + 1)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-white/15 bg-[#020617] text-slate-200 hover:border-[#2dd4bf]/60 cursor-pointer"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-white/15 bg-[#020617] text-slate-200 hover:border-[#2dd4bf]/60 cursor-pointer transition-colors"
           >
             <RotateCcw size={13} />
             <span>Alapnézet</span>
@@ -624,6 +633,7 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
+            title="Jelenet exportálása bináris GLB fájlba"
             disabled={isExporting || isUploadingGlb || isSaving}
             onClick={handleExportGlb}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#8b5cf6] hover:bg-[#7c3aed] text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
@@ -635,6 +645,7 @@ export default function Model3DEditorModal({
           {onSaveScene && (
             <button
               type="button"
+              title="3D jelenet átadása a tananyagszerkesztőnek"
               disabled={isSaving || isExporting || isUploadingGlb}
               onClick={handleSaveScene}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
@@ -646,9 +657,10 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
+            title="3D szerkesztő bezárása"
             disabled={isSaving || isExporting || isUploadingGlb}
             onClick={handleRequestClose}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
           >
             <X size={14} />
             <span>Bezárás</span>
@@ -739,9 +751,14 @@ export default function Model3DEditorModal({
                 <button
                   key={preset}
                   type="button"
+                  title={
+                    project.objects.length >= MAX_SCENE_OBJECTS
+                      ? `Elérted a maximum ${MAX_SCENE_OBJECTS} objektumos korlátot`
+                      : `${label} hozzáadása`
+                  }
                   disabled={project.objects.length >= MAX_SCENE_OBJECTS}
                   onClick={() => handleAddObject(preset)}
-                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-white/10 bg-[#0f172a] hover:border-[#14b8a6]/60 hover:bg-[#0b2a4a] text-slate-100 disabled:opacity-40 transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-white/10 bg-[#0f172a] hover:border-[#14b8a6]/60 hover:bg-[#0b2a4a] text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <Icon size={13} className="text-[#2dd4bf] shrink-0" />
                   <span className="truncate">{label}</span>
