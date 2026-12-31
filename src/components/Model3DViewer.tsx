@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Box,
   RotateCcw,
@@ -10,9 +10,15 @@ import {
   Unlock,
   AlertTriangle,
   RefreshCw,
+  Scissors,
 } from 'lucide-react';
 import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
+import {
+  getClippingPlaneNormalAndConstant,
+  sanitizeClippingPlanes,
+  type Model3DSceneProject,
+} from '../lib/model3dScene';
 
 const ALLOWED_MODEL_HOST = 'models.epitotudas.hu';
 const DRACO_DECODER_PATH = '/draco/gltf/';
@@ -51,6 +57,7 @@ export interface Model3DViewerProps {
   posterUrl?: string;
   cameraControls?: boolean;
   autoRotate?: boolean;
+  sceneData?: Model3DSceneProject;
 }
 
 export function sanitizeModel3dUrl(rawUrl: string | undefined): string | null {
@@ -115,6 +122,7 @@ export default function Model3DViewer({
   posterUrl,
   cameraControls = true,
   autoRotate = false,
+  sceneData,
 }: Model3DViewerProps) {
   const safeModelUrl = sanitizeModel3dUrl(modelUrl);
   const safePosterUrl = sanitizeExternalUrl(posterUrl, {
@@ -122,18 +130,79 @@ export default function Model3DViewer({
     allowRelative: true,
   });
 
+  const savedClippingPlanes = useMemo(
+    () => (sanitizeClippingPlanes(sceneData?.clippingPlanes) ?? []).filter((p) => p.enabled),
+    [sceneData],
+  );
+
   const [hasRequestedLoad, setHasRequestedLoad] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isAutoRotate, setIsAutoRotate] = useState(Boolean(autoRotate));
   const [isRotateEnabled, setIsRotateEnabled] = useState(cameraControls !== false);
+  const [isClippingActive, setIsClippingActive] = useState(savedClippingPlanes.length > 0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [posterLoadError, setPosterLoadError] = useState(false);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+  const threeRef = useRef<typeof THREE | null>(null);
+  const loadedRootRef = useRef<THREE.Object3D | null>(null);
+  const modelOffsetRef = useRef<{ x: number; y: number; z: number }>({ x: 0, y: 0, z: 0 });
+  const savedClippingPlanesRef = useRef(savedClippingPlanes);
+  savedClippingPlanesRef.current = savedClippingPlanes;
+  const isClippingActiveRef = useRef(isClippingActive);
+  isClippingActiveRef.current = isClippingActive;
+
+  useEffect(() => {
+    setIsClippingActive(savedClippingPlanes.length > 0);
+  }, [savedClippingPlanes.length]);
+
+  const applyViewerClipping = useCallback(() => {
+    const THREEModule = threeRef.current;
+    const root = loadedRootRef.current;
+    if (!THREEModule || !root) return;
+
+    const activeConfigs = isClippingActiveRef.current ? savedClippingPlanesRef.current : [];
+    const offset = modelOffsetRef.current;
+    const offsetVec = new THREEModule.Vector3(offset.x, offset.y, offset.z);
+
+    const planes = activeConfigs.map((cfg) => {
+      const { normal, constant } = getClippingPlaneNormalAndConstant(cfg);
+      return new THREEModule.Plane(
+        new THREEModule.Vector3(normal.x, normal.y, normal.z),
+        constant,
+      ).translate(offsetVec);
+    });
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.material) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        const userData = (mat.userData ??= {});
+        if (userData.__origSide === undefined) {
+          userData.__origSide = mat.side;
+        }
+        mat.clippingPlanes = planes;
+        const nextSide =
+          planes.length > 0 ? THREEModule.DoubleSide : (userData.__origSide as THREE.Side);
+        if (mat.side !== nextSide) {
+          mat.side = nextSide;
+          mat.needsUpdate = true;
+        }
+      }
+    });
+
+    requestRenderRef.current?.();
+  }, []);
+
+  useEffect(() => {
+    applyViewerClipping();
+  }, [isClippingActive, savedClippingPlanes, applyViewerClipping]);
   const controlsRef = useRef<{
     autoRotate: boolean;
     enableRotate: boolean;
@@ -256,6 +325,7 @@ export default function Model3DViewer({
 
         if (disposed || !mountRef.current) return;
 
+        threeRef.current = THREEModule;
         const width = Math.max(container.clientWidth, 280);
         const height = Math.max(container.clientHeight, 320);
 
@@ -270,6 +340,7 @@ export default function Model3DViewer({
           alpha: false,
           powerPreference: 'high-performance',
         });
+        renderer.localClippingEnabled = true;
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
         renderer.setSize(width, height);
         renderer.outputColorSpace = THREEModule.SRGBColorSpace;
@@ -427,7 +498,14 @@ export default function Model3DViewer({
         const center = box.getCenter(new THREEModule.Vector3());
         const size = box.getSize(new THREEModule.Vector3());
         loadedRoot.position.sub(center);
+        modelOffsetRef.current = {
+          x: loadedRoot.position.x,
+          y: loadedRoot.position.y,
+          z: loadedRoot.position.z,
+        };
+        loadedRootRef.current = loadedRoot;
         scene.add(loadedRoot);
+        applyViewerClipping();
 
         const maxDim = Math.max(size.x, size.y, size.z, 0.5);
         const fovRad = (camera.fov * Math.PI) / 180;
@@ -465,6 +543,8 @@ export default function Model3DViewer({
 
     return () => {
       disposed = true;
+      threeRef.current = null;
+      loadedRootRef.current = null;
       abortController.abort();
       if (timeoutId !== null) {
         clearTimeout(timeoutId);
@@ -572,6 +652,22 @@ export default function Model3DViewer({
                 >
                   {isRotateEnabled ? <Unlock size={12} /> : <Lock size={12} />}
                   <span className="hidden sm:inline">{isRotateEnabled ? 'Forgatható' : 'Zárolt'}</span>
+                </button>
+              )}
+              {savedClippingPlanes.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={isClippingActive}
+                  onClick={() => setIsClippingActive((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                    isClippingActive
+                      ? 'bg-[#8b5cf6] text-white border-[#a78bfa]'
+                      : 'bg-[#081e36] text-[#e2e8f0] border-white/15 hover:border-[#2dd4bf]/60'
+                  }`}
+                  title={isClippingActive ? 'Metszet kikapcsolása' : 'Metszet bekapcsolása'}
+                >
+                  <Scissors size={12} />
+                  <span>Metszet</span>
                 </button>
               )}
               <button

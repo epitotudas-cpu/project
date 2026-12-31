@@ -5,9 +5,11 @@ import type { TransformControls } from 'three/examples/jsm/controls/TransformCon
 import {
   MIN_GEOMETRY_SIZE_METERS,
   computeExplodeOffsets,
+  getClippingPlaneNormalAndConstant,
   getDisplayPosition,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
+  type Model3DClippingPlaneConfig,
   type Model3DExplodeConfig,
   type Model3DLayer,
   type Model3DSceneObject,
@@ -19,6 +21,7 @@ export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
   layers?: Model3DLayer[];
   explodeConfig?: Model3DExplodeConfig;
+  clippingPlanes?: Model3DClippingPlaneConfig[];
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -106,6 +109,7 @@ export default function Model3DEditorCanvas({
   objects,
   layers,
   explodeConfig,
+  clippingPlanes,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -125,6 +129,7 @@ export default function Model3DEditorCanvas({
   const axesRef = useRef<THREE.AxesHelper | null>(null);
   const transformRef = useRef<TransformControls | null>(null);
   const boxHelperRef = useRef<THREE.BoxHelper | null>(null);
+  const clippingHelperGroupRef = useRef<THREE.Group | null>(null);
   const isGizmoDraggingRef = useRef(false);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const resetCameraRef = useRef<(() => void) | null>(null);
@@ -135,6 +140,8 @@ export default function Model3DEditorCanvas({
   layersRef.current = layers;
   const explodeConfigRef = useRef<Model3DExplodeConfig | undefined>(explodeConfig);
   explodeConfigRef.current = explodeConfig;
+  const clippingPlanesRef = useRef<Model3DClippingPlaneConfig[] | undefined>(clippingPlanes);
+  clippingPlanesRef.current = clippingPlanes;
   const explodeActiveRef = useRef(false);
   explodeActiveRef.current = Boolean(explodeConfig?.enabled);
   const animatedFactorRef = useRef<number>(
@@ -179,6 +186,83 @@ export default function Model3DEditorCanvas({
       transform.detach();
       boxHelper.visible = false;
     }
+    scheduleRenderRef.current?.();
+  };
+
+  const syncClippingPlanes = () => {
+    const THREEModule = threeRef.current;
+    const group = contentGroupRef.current;
+    const helperGroup = clippingHelperGroupRef.current;
+    if (!THREEModule || !group) return;
+
+    const activeConfigs = (clippingPlanesRef.current ?? []).filter((p) => p.enabled);
+    const threePlanes = activeConfigs.map((cfg) => {
+      const { normal, constant } = getClippingPlaneNormalAndConstant(cfg);
+      return new THREEModule.Plane(
+        new THREEModule.Vector3(normal.x, normal.y, normal.z),
+        constant,
+      );
+    });
+
+    for (const child of group.children) {
+      const mesh = child as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+      if (!mat || !mat.isMeshStandardMaterial) continue;
+      mat.clippingPlanes = threePlanes;
+      const isPlanePrimitive = mesh.userData?.primitiveType === 'plane';
+      const nextSide =
+        threePlanes.length > 0 || isPlanePrimitive
+          ? THREEModule.DoubleSide
+          : THREEModule.FrontSide;
+      if (mat.side !== nextSide) {
+        mat.side = nextSide;
+        mat.needsUpdate = true;
+      }
+    }
+
+    if (helperGroup) {
+      disposeMeshResources(helperGroup);
+      helperGroup.clear();
+      for (const cfg of activeConfigs) {
+        const planeGeo = new THREEModule.PlaneGeometry(10, 10);
+        const planeMat = new THREEModule.MeshBasicMaterial({
+          color: cfg.inverted ? 0x8b5cf6 : 0x14b8a6,
+          transparent: true,
+          opacity: 0.08,
+          side: THREEModule.DoubleSide,
+          depthWrite: false,
+          clippingPlanes: [],
+        });
+        const previewMesh = new THREEModule.Mesh(planeGeo, planeMat);
+        const edgesGeo = new THREEModule.EdgesGeometry(planeGeo);
+        const edgesMat = new THREEModule.LineBasicMaterial({
+          color: cfg.inverted ? 0xa78bfa : 0x2dd4bf,
+          transparent: true,
+          opacity: 0.55,
+          clippingPlanes: [],
+        });
+        const outline = new THREEModule.LineSegments(edgesGeo, edgesMat);
+
+        if (cfg.axis === 'x') {
+          previewMesh.rotation.y = Math.PI / 2;
+          outline.rotation.y = Math.PI / 2;
+          previewMesh.position.x = cfg.position;
+          outline.position.x = cfg.position;
+        } else if (cfg.axis === 'y') {
+          previewMesh.rotation.x = -Math.PI / 2;
+          outline.rotation.x = -Math.PI / 2;
+          previewMesh.position.y = cfg.position;
+          outline.position.y = cfg.position;
+        } else {
+          previewMesh.position.z = cfg.position;
+          outline.position.z = cfg.position;
+        }
+
+        helperGroup.add(previewMesh);
+        helperGroup.add(outline);
+      }
+    }
+
     scheduleRenderRef.current?.();
   };
 
@@ -248,6 +332,7 @@ export default function Model3DEditorCanvas({
         alpha: false,
         powerPreference: 'high-performance',
       });
+      renderer.localClippingEnabled = true;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
       renderer.setSize(width, height);
       renderer.outputColorSpace = THREEModule.SRGBColorSpace;
@@ -317,6 +402,12 @@ export default function Model3DEditorCanvas({
       boxHelper.userData.isEditorHelper = true;
       scene.add(boxHelper);
       boxHelperRef.current = boxHelper;
+
+      const clippingHelperGroup = new THREEModule.Group();
+      clippingHelperGroup.name = 'EditorClippingHelpers';
+      clippingHelperGroup.userData.isEditorHelper = true;
+      scene.add(clippingHelperGroup);
+      clippingHelperGroupRef.current = clippingHelperGroup;
 
       const transform = new TransformControls(camera, renderer.domElement);
       transform.setMode(transformModeRef.current);
@@ -456,6 +547,7 @@ export default function Model3DEditorCanvas({
         scheduleRender();
       });
       resizeObserver.observe(container);
+      syncClippingPlanes();
       syncSelectionAttachment();
       scheduleRender();
     };
@@ -512,6 +604,11 @@ export default function Model3DEditorCanvas({
         disposeMeshResources(contentGroupRef.current);
         contentGroupRef.current.clear();
         contentGroupRef.current = null;
+      }
+      if (clippingHelperGroupRef.current) {
+        disposeMeshResources(clippingHelperGroupRef.current);
+        clippingHelperGroupRef.current.clear();
+        clippingHelperGroupRef.current = null;
       }
       if (gridRef.current) {
         gridRef.current.dispose();
@@ -598,8 +695,13 @@ export default function Model3DEditorCanvas({
       }
     }
 
+    syncClippingPlanes();
     syncSelectionAttachment();
   }, [objects, layers]);
+
+  useEffect(() => {
+    syncClippingPlanes();
+  }, [clippingPlanes]);
 
   useEffect(() => {
     const group = contentGroupRef.current;

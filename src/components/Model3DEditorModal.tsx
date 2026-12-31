@@ -37,6 +37,8 @@ import {
   Plus,
   MousePointerClick,
   Expand,
+  Scissors,
+  ArrowLeftRight,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
@@ -45,14 +47,17 @@ import { uploadLearning3dModel } from '../services/learning3dModelService';
 import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
+  MAX_CLIPPING_PLANES,
   DEFAULT_EXPLODE_CONFIG,
   applyObjectTransformMeters,
   assignObjectToLayer,
   assignObjectsToLayer,
+  createClippingPlaneConfig,
   createDefaultSceneObject,
   createEmptySceneProject,
   createSceneGroupFromSelection,
   createSceneLayer,
+  deleteClippingPlane,
   deleteSceneLayer,
   deserializeSceneProject,
   dissolveSceneGroup,
@@ -66,6 +71,7 @@ import {
   radiansToDegrees,
   removeObjectFromGroup,
   removeSceneObject,
+  renameClippingPlane,
   renameSceneLayer,
   renameSceneObject,
   serializeSceneProject,
@@ -75,12 +81,15 @@ import {
   toggleSceneLayerVisibility,
   toggleSceneObjectLock,
   toggleSceneObjectVisibility,
+  toMeters,
+  updateClippingPlane,
   updateObjectMaterialField,
   updateObjectPositionField,
   updateObjectRotationField,
   updateObjectScaleField,
   type Model3DMaterialType,
   type Model3DObjectPreset,
+  type Model3DClippingAxis,
   type Model3DExplodeConfig,
   type Model3DExplodeDirection,
   type Model3DSceneObject,
@@ -254,9 +263,11 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
-  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode'>('properties');
+  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping'>('properties');
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
+  const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
+  const [clipRenameDraft, setClipRenameDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isUploadingGlb, setIsUploadingGlb] = useState(false);
@@ -268,6 +279,7 @@ export default function Model3DEditorModal({
   const lastClickedIdRef = useRef<string | null>(null);
   const escapeCancelRef = useRef(false);
   const layerEscapeCancelRef = useRef(false);
+  const clipEscapeCancelRef = useRef(false);
   const lastSavedJsonRef = useRef<string>('');
 
   useEffect(() => {
@@ -294,6 +306,7 @@ export default function Model3DEditorModal({
     setSelectedObjectIds([]);
     setRenamingId(null);
     setRenamingLayerId(null);
+    setRenamingClipId(null);
     setLeftPanelTab('objects');
     setRightPanelTab('properties');
     setPendingDeleteId(null);
@@ -349,6 +362,11 @@ export default function Model3DEditorModal({
         setRenamingLayerId(null);
         return;
       }
+      if (renamingClipId !== null) {
+        clipEscapeCancelRef.current = true;
+        setRenamingClipId(null);
+        return;
+      }
       if (pendingDeleteId !== null) {
         setPendingDeleteId(null);
         return;
@@ -361,7 +379,7 @@ export default function Model3DEditorModal({
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, renamingId, renamingLayerId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
+  }, [isOpen, renamingId, renamingLayerId, renamingClipId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -475,6 +493,21 @@ export default function Model3DEditorModal({
     }
     setProject((prev) => renameSceneLayer(prev, layerId, layerRenameDraft) ?? prev);
     setRenamingLayerId(null);
+  };
+
+  const handleCommitClipRename = (clipId: string) => {
+    if (clipEscapeCancelRef.current) {
+      clipEscapeCancelRef.current = false;
+      setRenamingClipId(null);
+      return;
+    }
+    setProject((prev) => ({
+      ...prev,
+      clippingPlanes:
+        renameClippingPlane(prev.clippingPlanes ?? [], clipId, clipRenameDraft) ??
+        prev.clippingPlanes,
+    }));
+    setRenamingClipId(null);
   };
 
   const handleCreateGroup = () => {
@@ -1440,6 +1473,7 @@ export default function Model3DEditorModal({
             objects={project.objects}
             layers={project.layers}
             explodeConfig={project.explodeConfig}
+            clippingPlanes={project.clippingPlanes}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -1482,9 +1516,259 @@ export default function Model3DEditorModal({
               <Expand size={11} />
               <span>Robbantás{isExplodedActive ? ' •' : ''}</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'clipping'}
+              onClick={() => setRightPanelTab('clipping')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'clipping'
+                  ? 'bg-[#14b8a6] text-[#051a2e]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Scissors size={11} />
+              <span>
+                Metszet
+                {(project.clippingPlanes ?? []).some((p) => p.enabled)
+                  ? ` (${(project.clippingPlanes ?? []).filter((p) => p.enabled).length})`
+                  : ''}
+              </span>
+            </button>
           </div>
 
-          {rightPanelTab === 'explode' ? (
+          {rightPanelTab === 'clipping' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[#2dd4bf]">Metszetsíkok</p>
+                  <p className="text-[10px] text-slate-400">
+                    Valós idejű GPU metszet ({(project.clippingPlanes ?? []).length}/{MAX_CLIPPING_PLANES})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  title="Új metszetsík hozzáadása"
+                  disabled={(project.clippingPlanes ?? []).length >= MAX_CLIPPING_PLANES}
+                  onClick={() =>
+                    setProject((prev) => {
+                      const current = prev.clippingPlanes ?? [];
+                      if (current.length >= MAX_CLIPPING_PLANES) return prev;
+                      return {
+                        ...prev,
+                        clippingPlanes: [...current, createClippingPlaneConfig(current.length)],
+                      };
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Új metszet</span>
+                </button>
+              </div>
+
+              {(project.clippingPlanes ?? []).length === 0 ? (
+                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                  Még nincs metszetsík. Kattints az &bdquo;Új metszet&rdquo; gombra a szerkezet belsejének megtekintéséhez!
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {(project.clippingPlanes ?? []).map((plane) => {
+                    const isRenamingPlane = renamingClipId === plane.id;
+                    const displayPos = Math.round(fromMeters(plane.position, project.unit) * 100) / 100;
+                    const minDisplay = fromMeters(-5, project.unit);
+                    const maxDisplay = fromMeters(5, project.unit);
+                    const stepDisplay = project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.05;
+
+                    return (
+                      <li
+                        key={plane.id}
+                        className={`rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2 text-xs ${
+                          !plane.enabled ? 'opacity-60' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          {isRenamingPlane ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label="Metszetsík átnevezése"
+                              value={clipRenameDraft}
+                              onFocus={() => {
+                                clipEscapeCancelRef.current = false;
+                              }}
+                              onChange={(e) => setClipRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
+                                  handleCommitClipRename(plane.id);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
+                                  clipEscapeCancelRef.current = true;
+                                  setRenamingClipId(null);
+                                }
+                              }}
+                              onBlur={() => handleCommitClipRename(plane.id)}
+                              className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onDoubleClick={() => {
+                                setRenamingClipId(plane.id);
+                                setClipRenameDraft(plane.name);
+                              }}
+                              className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#2dd4bf]"
+                              title="Dupla kattintás az átnevezéshez"
+                            >
+                              {plane.name}
+                            </button>
+                          )}
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title="Metszetsík átnevezése"
+                              onClick={() => {
+                                setRenamingClipId(plane.id);
+                                setClipRenameDraft(plane.name);
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title={plane.enabled ? 'Metszet kikapcsolása' : 'Metszet bekapcsolása'}
+                              aria-pressed={plane.enabled}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  clippingPlanes: updateClippingPlane(
+                                    prev.clippingPlanes ?? [],
+                                    plane.id,
+                                    { enabled: !plane.enabled },
+                                  ),
+                                }))
+                              }
+                              className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
+                                plane.enabled ? 'text-[#2dd4bf]' : 'text-slate-400'
+                              }`}
+                            >
+                              {plane.enabled ? <Eye size={11} /> : <EyeOff size={11} />}
+                            </button>
+                            <button
+                              type="button"
+                              title="Metszetsík törlése"
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  clippingPlanes: deleteClippingPlane(
+                                    prev.clippingPlanes ?? [],
+                                    plane.id,
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1" role="group" aria-label={`Tengely: ${plane.name}`}>
+                          {(['x', 'y', 'z'] as Model3DClippingAxis[]).map((ax) => (
+                            <button
+                              key={ax}
+                              type="button"
+                              aria-pressed={plane.axis === ax}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  clippingPlanes: updateClippingPlane(
+                                    prev.clippingPlanes ?? [],
+                                    plane.id,
+                                    { axis: ax },
+                                  ),
+                                }))
+                              }
+                              className={`py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                                plane.axis === ax
+                                  ? 'bg-[#14b8a6] text-[#051a2e] border-[#14b8a6]'
+                                  : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/50'
+                              }`}
+                            >
+                              {ax.toUpperCase()}
+                            </button>
+                          ))}
+                        </div>
+
+                        <label className="block space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-slate-300 font-semibold">
+                              Pozíció ({project.unit})
+                            </span>
+                            <span className="font-mono text-[#2dd4bf]">
+                              {displayPos} {project.unit}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            aria-label={`Metszet pozíció (${plane.name})`}
+                            min={minDisplay}
+                            max={maxDisplay}
+                            step={stepDisplay}
+                            value={Math.min(maxDisplay, Math.max(minDisplay, displayPos))}
+                            onChange={(e) => {
+                              const nextMeters = toMeters(Number(e.target.value), project.unit);
+                              setProject((prev) => ({
+                                ...prev,
+                                clippingPlanes: updateClippingPlane(
+                                  prev.clippingPlanes ?? [],
+                                  plane.id,
+                                  { position: nextMeters },
+                                ),
+                              }));
+                            }}
+                            className="w-full accent-[#14b8a6] cursor-pointer"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          aria-pressed={plane.inverted}
+                          onClick={() =>
+                            setProject((prev) => ({
+                              ...prev,
+                              clippingPlanes: updateClippingPlane(
+                                prev.clippingPlanes ?? [],
+                                plane.id,
+                                { inverted: !plane.inverted },
+                              ),
+                            }))
+                          }
+                          className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            plane.inverted
+                              ? 'bg-[#8b5cf6]/25 text-[#ddd6fe] border-[#8b5cf6]/50'
+                              : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#2dd4bf]/60'
+                          }`}
+                        >
+                          <ArrowLeftRight size={11} />
+                          <span>
+                            {plane.inverted ? 'Irány: megfordítva' : 'Irány megfordítása'}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : rightPanelTab === 'explode' ? (
             <div className="space-y-3">
               <div className="rounded-xl border border-[#8b5cf6]/35 bg-[#0f172a] p-3 space-y-3">
                 <div className="flex items-center justify-between gap-2">

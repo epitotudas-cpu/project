@@ -43,6 +43,13 @@ import {
   getObjectIdsInLayer,
   computeExplodeOffsets,
   getDisplayPosition,
+  MAX_CLIPPING_PLANES,
+  createClippingPlaneConfig,
+  renameClippingPlane,
+  updateClippingPlane,
+  deleteClippingPlane,
+  getClippingPlaneNormalAndConstant,
+  sanitizeClippingPlanes,
 } from './model3dScene';
 import { parseBlocksFromContent } from '../components/EditArticleModal';
 
@@ -597,5 +604,91 @@ describe('model3dScene (7C-0)', () => {
     if (legacy.ok) {
       expect(legacy.value.explodeConfig).toBeUndefined();
     }
+  });
+
+  it('supports clipping plane CRUD, axis/position/inversion math, multi-plane limits, corrupt data handling, and round-trip persistence (7D-3)', () => {
+    const p1 = createClippingPlaneConfig(0, 'y', 'Födémmetszet');
+    expect(p1.axis).toBe('y');
+    expect(p1.position).toBe(0);
+    expect(p1.inverted).toBe(false);
+    expect(p1.enabled).toBe(true);
+
+    // Normal & constant math (non-inverted keeps <= position, inverted keeps >= position)
+    expect(getClippingPlaneNormalAndConstant({ axis: 'y', position: 1.5, inverted: false })).toEqual({
+      normal: { x: 0, y: -1, z: 0 },
+      constant: 1.5,
+    });
+    expect(getClippingPlaneNormalAndConstant({ axis: 'y', position: 1.5, inverted: true })).toEqual({
+      normal: { x: 0, y: 1, z: 0 },
+      constant: -1.5,
+    });
+    expect(getClippingPlaneNormalAndConstant({ axis: 'x', position: -2, inverted: false })).toEqual({
+      normal: { x: -1, y: 0, z: 0 },
+      constant: -2,
+    });
+
+    // Rename, update, disable, delete
+    expect(renameClippingPlane([p1], p1.id, '   ')).toBeNull();
+    let planes = renameClippingPlane([p1], p1.id, 'Vízszintes metszet')!;
+    planes = updateClippingPlane(planes, p1.id, { axis: 'z', position: 0.75, inverted: true, enabled: false });
+    expect(planes[0]).toMatchObject({
+      name: 'Vízszintes metszet',
+      axis: 'z',
+      position: 0.75,
+      inverted: true,
+      enabled: false,
+    });
+
+    const p2 = createClippingPlaneConfig(1, 'x', 'Hosszmetszet');
+    planes = [...planes, p2];
+    expect(planes).toHaveLength(2);
+
+    // Round-trip save & load
+    const project = createEmptySceneProject('cm');
+    project.objects.push(createDefaultSceneObject('box', 1, 0));
+    project.clippingPlanes = planes;
+
+    const json = serializeSceneProjectToJson(project);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.clippingPlanes).toHaveLength(2);
+    expect(restored.value.clippingPlanes![0]).toMatchObject({
+      id: p1.id,
+      name: 'Vízszintes metszet',
+      axis: 'z',
+      position: 0.75,
+      inverted: true,
+      enabled: false,
+    });
+
+    // Delete plane
+    const afterDelete = deleteClippingPlane(restored.value.clippingPlanes!, p1.id);
+    expect(afterDelete).toHaveLength(1);
+    expect(afterDelete[0].id).toBe(p2.id);
+
+    // Legacy sceneData without clippingPlanes
+    const legacy = deserializeSceneProject({ version: 1, unit: 'cm', objects: [project.objects[0]], groups: [] });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.value.clippingPlanes).toBeUndefined();
+    }
+
+    // Corrupt entries & MAX_CLIPPING_PLANES cap
+    const corruptSanitized = sanitizeClippingPlanes([
+      null,
+      { id: 'c1', axis: 'bad_axis', position: Number.NaN, name: '' },
+      ...Array.from({ length: MAX_CLIPPING_PLANES + 3 }, (_, i) =>
+        createClippingPlaneConfig(i, 'x'),
+      ),
+    ]);
+    expect(corruptSanitized).toHaveLength(MAX_CLIPPING_PLANES);
+    expect(corruptSanitized![0]).toMatchObject({
+      id: 'c1',
+      axis: 'y',
+      position: 0,
+      inverted: false,
+      enabled: true,
+    });
   });
 });

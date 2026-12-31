@@ -663,6 +663,7 @@ export function ArticleContentRenderer({
                     posterUrl={block.posterUrl}
                     cameraControls={block.cameraControls}
                     autoRotate={block.autoRotate}
+                    sceneData={block.sceneData}
                   />
                 </Suspense>
               </Model3DErrorBoundary>

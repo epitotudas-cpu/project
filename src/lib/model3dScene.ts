@@ -25,6 +25,20 @@ export const DEFAULT_EXPLODE_CONFIG: Model3DExplodeConfig = {
   distanceMeters: 2,
 };
 
+export type Model3DClippingAxis = 'x' | 'y' | 'z';
+
+export interface Model3DClippingPlaneConfig {
+  id: string;
+  name: string;
+  axis: Model3DClippingAxis;
+  /** Metszetsík pozíciója méterben (m). */
+  position: number;
+  inverted: boolean;
+  enabled: boolean;
+}
+
+export const MAX_CLIPPING_PLANES = 6;
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -107,6 +121,7 @@ export interface Model3DSceneProject {
   groups: Model3DSceneGroup[];
   layers?: Model3DLayer[];
   explodeConfig?: Model3DExplodeConfig;
+  clippingPlanes?: Model3DClippingPlaneConfig[];
   settings: Model3DSceneSettings;
 }
 
@@ -868,6 +883,111 @@ export function getDisplayPosition(
   };
 }
 
+const VALID_CLIPPING_AXES = new Set<Model3DClippingAxis>(['x', 'y', 'z']);
+
+export function sanitizeClippingPlanes(raw: unknown): Model3DClippingPlaneConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const result: Model3DClippingPlaneConfig[] = [];
+  for (let i = 0; i < raw.length && result.length < MAX_CLIPPING_PLANES; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `clip-${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const axis: Model3DClippingAxis = VALID_CLIPPING_AXES.has(r.axis as Model3DClippingAxis)
+      ? (r.axis as Model3DClippingAxis)
+      : 'y';
+    result.push({
+      id,
+      name:
+        typeof r.name === 'string' && r.name.trim()
+          ? r.name.trim()
+          : `Metszet #${result.length + 1}`,
+      axis,
+      position: finiteOr(r.position, 0),
+      inverted: Boolean(r.inverted),
+      enabled: r.enabled !== false,
+    });
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+export function createClippingPlaneConfig(
+  existingCount: number,
+  axis: Model3DClippingAxis = 'y',
+  rawName?: string,
+): Model3DClippingPlaneConfig {
+  const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+  return {
+    id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed || `Metszet #${existingCount + 1}`,
+    axis,
+    position: 0,
+    inverted: false,
+    enabled: true,
+  };
+}
+
+export function renameClippingPlane(
+  planes: Model3DClippingPlaneConfig[],
+  planeId: string,
+  rawName: string,
+): Model3DClippingPlaneConfig[] | null {
+  if (typeof rawName !== 'string') return null;
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  if (!planes.some((p) => p.id === planeId)) return null;
+  return planes.map((p) => (p.id === planeId ? { ...p, name: trimmed } : p));
+}
+
+export function updateClippingPlane(
+  planes: Model3DClippingPlaneConfig[],
+  planeId: string,
+  patch: Partial<Pick<Model3DClippingPlaneConfig, 'axis' | 'position' | 'inverted' | 'enabled'>>,
+): Model3DClippingPlaneConfig[] {
+  return planes.map((p) => {
+    if (p.id !== planeId) return p;
+    const axis =
+      patch.axis && VALID_CLIPPING_AXES.has(patch.axis) ? patch.axis : p.axis;
+    const position =
+      patch.position !== undefined && isFiniteNumber(patch.position)
+        ? patch.position
+        : p.position;
+    return {
+      ...p,
+      axis,
+      position,
+      inverted: patch.inverted !== undefined ? Boolean(patch.inverted) : p.inverted,
+      enabled: patch.enabled !== undefined ? Boolean(patch.enabled) : p.enabled,
+    };
+  });
+}
+
+export function deleteClippingPlane(
+  planes: Model3DClippingPlaneConfig[],
+  planeId: string,
+): Model3DClippingPlaneConfig[] {
+  return planes.filter((p) => p.id !== planeId);
+}
+
+export function getClippingPlaneNormalAndConstant(
+  cfg: Pick<Model3DClippingPlaneConfig, 'axis' | 'position' | 'inverted'>,
+): { normal: Model3DVec3; constant: number } {
+  const pos = finiteOr(cfg.position, 0);
+  const sign = cfg.inverted ? 1 : -1;
+  const constant = cfg.inverted ? -pos : pos;
+  return {
+    normal: {
+      x: cfg.axis === 'x' ? sign : 0,
+      y: cfg.axis === 'y' ? sign : 0,
+      z: cfg.axis === 'z' ? sign : 0,
+    },
+    constant,
+  };
+}
+
 export function serializeSceneProject(project: Model3DSceneProject): Model3DSceneProject {
   const unit: Model3DUnit = VALID_UNITS.has(project.unit) ? project.unit : 'cm';
   const rawObjects = Array.isArray(project.objects) ? project.objects.slice(0, MAX_SCENE_OBJECTS) : [];
@@ -950,6 +1070,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
 
   const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
   const explodeConfig = sanitizeExplodeConfig(project.explodeConfig, seenObjIds);
+  const clippingPlanes = sanitizeClippingPlanes(project.clippingPlanes);
   return {
     version: 1,
     unit,
@@ -957,6 +1078,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     groups,
     ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
     ...(explodeConfig ? { explodeConfig } : {}),
+    ...(clippingPlanes ? { clippingPlanes } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -1141,6 +1263,7 @@ export function deserializeSceneProject(
 
   const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
   const explodeConfig = sanitizeExplodeConfig(proj.explodeConfig, seenIds);
+  const clippingPlanes = sanitizeClippingPlanes(proj.clippingPlanes);
 
   return {
     ok: true,
@@ -1152,6 +1275,7 @@ export function deserializeSceneProject(
       groups,
       ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
       ...(explodeConfig ? { explodeConfig } : {}),
+      ...(clippingPlanes ? { clippingPlanes } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,

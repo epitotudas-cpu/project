@@ -11,6 +11,7 @@ import {
   createSceneLayer,
   assignObjectToLayer,
   toggleSceneLayerVisibility,
+  createClippingPlaneConfig,
 } from './model3dScene';
 import { exportSceneToGlb, validateSceneForGlbExport } from './model3dGlbExport';
 
@@ -244,5 +245,23 @@ describe('model3dGlbExport (7C-6)', () => {
       expect(node?.matrix?.[13]).toBeCloseTo(2, 4);
       expect(node?.matrix?.[14]).toBeCloseTo(3, 4);
     }
+  });
+
+  it('excludes clipping helper previews and exports intact geometry when clippingPlanes are active (7D-3)', async () => {
+    const project = createEmptySceneProject('cm');
+    const obj = renameSceneObject(createDefaultSceneObject('cube', 1, 0), 'Metszett Kocka')!;
+    project.objects.push(obj);
+    project.clippingPlanes = [createClippingPlaneConfig(0, 'y', 'Födémmetszet')];
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.objectCount).toBe(1);
+    const gltf = extractGlbJsonChunk(res.bytes);
+    const nodes = (gltf.nodes as Array<{ name?: string }>) || [];
+    const nodeNames = nodes.map((n) => String(n.name || ''));
+    expect(nodeNames.some((n) => n.includes('Metszett'))).toBe(true);
+    expect(nodeNames.some((n) => /clip|helper|plane/i.test(n))).toBe(false);
   });
 });
