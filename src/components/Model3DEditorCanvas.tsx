@@ -1,10 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import type * as THREE from 'three';
-import type { Model3DSceneObject } from '../lib/model3dScene';
+import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
+import {
+  MIN_GEOMETRY_SIZE_METERS,
+  type Model3DSceneObject,
+  type Model3DTransformMode,
+  type Model3DVec3,
+} from '../lib/model3dScene';
 
 export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
+  selectedObjectId: string | null;
+  transformMode: Model3DTransformMode;
+  onSelectObject: (id: string | null) => void;
+  onObjectTransform: (
+    id: string,
+    transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
+  ) => void;
   showGrid?: boolean;
   showAxes?: boolean;
   gridSizeMeters?: number;
@@ -81,6 +94,10 @@ function buildMeshForObject(
 
 export default function Model3DEditorCanvas({
   objects,
+  selectedObjectId,
+  transformMode,
+  onSelectObject,
+  onObjectTransform,
   showGrid = true,
   showAxes = true,
   gridSizeMeters = 10,
@@ -94,10 +111,46 @@ export default function Model3DEditorCanvas({
   const contentGroupRef = useRef<THREE.Group | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
   const axesRef = useRef<THREE.AxesHelper | null>(null);
+  const transformRef = useRef<TransformControls | null>(null);
+  const boxHelperRef = useRef<THREE.BoxHelper | null>(null);
+  const isGizmoDraggingRef = useRef(false);
   const scheduleRenderRef = useRef<(() => void) | null>(null);
   const resetCameraRef = useRef<(() => void) | null>(null);
+
   const objectsRef = useRef<Model3DSceneObject[]>(objects);
   objectsRef.current = objects;
+  const selectedIdRef = useRef<string | null>(selectedObjectId);
+  selectedIdRef.current = selectedObjectId;
+  const transformModeRef = useRef<Model3DTransformMode>(transformMode);
+  transformModeRef.current = transformMode;
+  const onSelectObjectRef = useRef(onSelectObject);
+  onSelectObjectRef.current = onSelectObject;
+  const onObjectTransformRef = useRef(onObjectTransform);
+  onObjectTransformRef.current = onObjectTransform;
+
+  const syncSelectionAttachment = () => {
+    const transform = transformRef.current;
+    const boxHelper = boxHelperRef.current;
+    const group = contentGroupRef.current;
+    if (!transform || !boxHelper || !group) return;
+
+    const targetId = selectedIdRef.current;
+    const targetMesh = targetId
+      ? group.children.find((c) => c.userData?.objectId === targetId)
+      : undefined;
+
+    if (targetMesh && targetMesh.visible) {
+      if (transform.object !== targetMesh) {
+        transform.attach(targetMesh);
+      }
+      boxHelper.setFromObject(targetMesh);
+      boxHelper.visible = true;
+    } else {
+      transform.detach();
+      boxHelper.visible = false;
+    }
+    scheduleRenderRef.current?.();
+  };
 
   useEffect(() => {
     const container = mountRef.current;
@@ -111,6 +164,7 @@ export default function Model3DEditorCanvas({
     let controls: {
       dispose: () => void;
       update: () => void;
+      enabled: boolean;
       enableDamping: boolean;
       dampingFactor: number;
       target: THREE.Vector3;
@@ -120,6 +174,10 @@ export default function Model3DEditorCanvas({
     let canvasEl: HTMLCanvasElement | null = null;
     let scheduleRenderLocal: (() => void) | null = null;
     let onVisibilityChange: (() => void) | null = null;
+    let onPointerDown: ((e: PointerEvent) => void) | null = null;
+    let onPointerUp: ((e: PointerEvent) => void) | null = null;
+    let onDraggingChanged: ((e: { value?: unknown }) => void) | null = null;
+    let onTransformObjectChange: (() => void) | null = null;
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -135,9 +193,10 @@ export default function Model3DEditorCanvas({
     };
 
     const init = async () => {
-      const [THREEModule, { OrbitControls }] = await Promise.all([
+      const [THREEModule, { OrbitControls }, { TransformControls }] = await Promise.all([
         import('three'),
         import('three/examples/jsm/controls/OrbitControls.js'),
+        import('three/examples/jsm/controls/TransformControls.js'),
       ]);
 
       if (disposed || !mountRef.current) return;
@@ -214,6 +273,83 @@ export default function Model3DEditorCanvas({
       orbit.update();
       controls = orbit;
 
+      const boxHelper = new THREEModule.BoxHelper(new THREEModule.Object3D(), 0x2dd4bf);
+      boxHelper.visible = false;
+      boxHelper.userData.isEditorHelper = true;
+      scene.add(boxHelper);
+      boxHelperRef.current = boxHelper;
+
+      const transform = new TransformControls(camera, renderer.domElement);
+      transform.setMode(transformModeRef.current);
+      const gizmoHelper = transform.getHelper();
+      gizmoHelper.userData.isEditorHelper = true;
+      scene.add(gizmoHelper);
+      transformRef.current = transform;
+
+      let suppressNextClick = false;
+      onDraggingChanged = (event: { value?: unknown }) => {
+        const dragging = Boolean(event?.value);
+        isGizmoDraggingRef.current = dragging;
+        orbit.enabled = !dragging;
+        if (!dragging) {
+          suppressNextClick = true;
+        }
+        scheduleRenderLocal?.();
+      };
+      transform.addEventListener('dragging-changed', onDraggingChanged);
+
+      onTransformObjectChange = () => {
+        const attached = transform.object;
+        if (!attached) return;
+        const objId = attached.userData?.objectId as string | undefined;
+        if (!objId) return;
+        attached.scale.set(
+          Math.max(attached.scale.x, MIN_GEOMETRY_SIZE_METERS),
+          Math.max(attached.scale.y, MIN_GEOMETRY_SIZE_METERS),
+          Math.max(attached.scale.z, MIN_GEOMETRY_SIZE_METERS),
+        );
+        boxHelper.update();
+        onObjectTransformRef.current(objId, {
+          position: { x: attached.position.x, y: attached.position.y, z: attached.position.z },
+          rotation: { x: attached.rotation.x, y: attached.rotation.y, z: attached.rotation.z },
+          scale: { x: attached.scale.x, y: attached.scale.y, z: attached.scale.z },
+        });
+        scheduleRenderLocal?.();
+      };
+      transform.addEventListener('objectChange', onTransformObjectChange);
+
+      const raycaster = new THREEModule.Raycaster();
+      const pointerDownPos = { x: 0, y: 0 };
+      onPointerDown = (e: PointerEvent) => {
+        pointerDownPos.x = e.clientX;
+        pointerDownPos.y = e.clientY;
+      };
+      onPointerUp = (e: PointerEvent) => {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          return;
+        }
+        if (isGizmoDraggingRef.current || !canvasEl) return;
+        const dx = e.clientX - pointerDownPos.x;
+        const dy = e.clientY - pointerDownPos.y;
+        if (Math.hypot(dx, dy) > 5) return;
+
+        const rect = canvasEl.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const ndc = new THREEModule.Vector2(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1,
+        );
+        raycaster.setFromCamera(ndc, camera);
+        const hits = raycaster.intersectObjects(contentGroup.children, true);
+        const firstHit = hits.find((h) => h.object.visible && h.object.userData?.objectId);
+        onSelectObjectRef.current(
+          firstHit ? String(firstHit.object.userData.objectId) : null,
+        );
+      };
+      canvasEl.addEventListener('pointerdown', onPointerDown);
+      canvasEl.addEventListener('pointerup', onPointerUp);
+
       let renderNeeded = true;
 
       const renderLoop = () => {
@@ -272,7 +408,7 @@ export default function Model3DEditorCanvas({
         scheduleRender();
       });
       resizeObserver.observe(container);
-
+      syncSelectionAttachment();
       scheduleRender();
     };
 
@@ -296,6 +432,23 @@ export default function Model3DEditorCanvas({
       if (canvasEl) {
         canvasEl.removeEventListener('webglcontextlost', onContextLost);
         canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
+        if (onPointerDown) canvasEl.removeEventListener('pointerdown', onPointerDown);
+        if (onPointerUp) canvasEl.removeEventListener('pointerup', onPointerUp);
+      }
+      if (transformRef.current) {
+        if (onDraggingChanged) {
+          transformRef.current.removeEventListener('dragging-changed', onDraggingChanged);
+        }
+        if (onTransformObjectChange) {
+          transformRef.current.removeEventListener('objectChange', onTransformObjectChange);
+        }
+        transformRef.current.detach();
+        transformRef.current.dispose();
+        transformRef.current = null;
+      }
+      if (boxHelperRef.current) {
+        boxHelperRef.current.dispose();
+        boxHelperRef.current = null;
       }
       if (controls) {
         if (scheduleRenderLocal) {
@@ -333,13 +486,46 @@ export default function Model3DEditorCanvas({
     const group = contentGroupRef.current;
     if (!THREEModule || !group) return;
 
-    disposeMeshResources(group);
-    group.clear();
-    for (const item of objects) {
-      group.add(buildMeshForObject(THREEModule, item));
+    // While actively dragging with TransformControls, keep the attached mesh intact.
+    if (isGizmoDraggingRef.current) return;
+
+    const existingIds = group.children.map((c) => c.userData?.objectId);
+    const nextIds = objects.map((o) => o.id);
+    const sameOrder =
+      existingIds.length === nextIds.length &&
+      existingIds.every((id, idx) => id === nextIds[idx]);
+
+    if (sameOrder) {
+      objects.forEach((item, idx) => {
+        const mesh = group.children[idx] as THREE.Mesh | undefined;
+        if (!mesh) return;
+        mesh.position.set(item.position.x, item.position.y, item.position.z);
+        mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
+        mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
+        mesh.visible = item.visible;
+      });
+    } else {
+      transformRef.current?.detach();
+      disposeMeshResources(group);
+      group.clear();
+      for (const item of objects) {
+        group.add(buildMeshForObject(THREEModule, item));
+      }
     }
-    scheduleRenderRef.current?.();
+
+    syncSelectionAttachment();
   }, [objects]);
+
+  useEffect(() => {
+    syncSelectionAttachment();
+  }, [selectedObjectId]);
+
+  useEffect(() => {
+    if (transformRef.current) {
+      transformRef.current.setMode(transformMode);
+      scheduleRenderRef.current?.();
+    }
+  }, [transformMode]);
 
   useEffect(() => {
     if (gridRef.current) {

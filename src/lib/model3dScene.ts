@@ -4,6 +4,8 @@ export type Model3DPrimitiveType = 'box' | 'sphere' | 'cylinder' | 'cone' | 'pla
 
 export type Model3DObjectPreset = 'cube' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane';
 
+export type Model3DTransformMode = 'translate' | 'rotate' | 'scale';
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -102,6 +104,88 @@ export function degreesToRadians(deg: number): number {
 
 export function radiansToDegrees(rad: number): number {
   return Math.round(((rad * 180) / Math.PI) * 100) / 100;
+}
+
+export function updateObjectPositionField(
+  obj: Model3DSceneObject,
+  axis: keyof Model3DVec3,
+  displayValue: number,
+  unit: Model3DUnit,
+): Model3DSceneObject | null {
+  if (!Number.isFinite(displayValue)) return null;
+  const meters = toMeters(displayValue, unit);
+  if (!Number.isFinite(meters)) return null;
+  return {
+    ...obj,
+    position: {
+      ...obj.position,
+      [axis]: meters,
+    },
+  };
+}
+
+export function updateObjectRotationField(
+  obj: Model3DSceneObject,
+  axis: keyof Model3DVec3,
+  degreesValue: number,
+): Model3DSceneObject | null {
+  if (!Number.isFinite(degreesValue)) return null;
+  const rad = degreesToRadians(degreesValue);
+  if (!Number.isFinite(rad)) return null;
+  return {
+    ...obj,
+    rotation: {
+      ...obj.rotation,
+      [axis]: rad,
+    },
+  };
+}
+
+export function updateObjectScaleField(
+  obj: Model3DSceneObject,
+  axis: keyof Model3DVec3,
+  scaleValue: number,
+): Model3DSceneObject | null {
+  if (!Number.isFinite(scaleValue) || scaleValue < MIN_GEOMETRY_SIZE_METERS) return null;
+  return {
+    ...obj,
+    scale: {
+      ...obj.scale,
+      [axis]: scaleValue,
+    },
+  };
+}
+
+export function applyObjectTransformMeters(
+  obj: Model3DSceneObject,
+  transform: {
+    position: Model3DVec3;
+    rotation: Model3DVec3;
+    scale: Model3DVec3;
+  },
+): Model3DSceneObject {
+  const safeNum = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
+  const safeScale = (v: number, fallback: number) =>
+    Number.isFinite(v) ? Math.max(v, MIN_GEOMETRY_SIZE_METERS) : fallback;
+
+  return {
+    ...obj,
+    position: {
+      x: safeNum(transform.position.x, obj.position.x),
+      y: safeNum(transform.position.y, obj.position.y),
+      z: safeNum(transform.position.z, obj.position.z),
+    },
+    rotation: {
+      x: safeNum(transform.rotation.x, obj.rotation.x),
+      y: safeNum(transform.rotation.y, obj.rotation.y),
+      z: safeNum(transform.rotation.z, obj.rotation.z),
+    },
+    scale: {
+      x: safeScale(transform.scale.x, obj.scale.x),
+      y: safeScale(transform.scale.y, obj.scale.y),
+      z: safeScale(transform.scale.z, obj.scale.z),
+    },
+  };
 }
 
 export function createEmptySceneProject(unit: Model3DUnit = 'cm'): Model3DSceneProject {

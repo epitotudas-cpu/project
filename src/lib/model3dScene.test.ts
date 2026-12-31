@@ -11,6 +11,10 @@ import {
   toMeters,
   validateSceneObject,
   validateSceneProject,
+  updateObjectPositionField,
+  updateObjectRotationField,
+  updateObjectScaleField,
+  applyObjectTransformMeters,
 } from './model3dScene';
 
 describe('model3dScene (7C-0)', () => {
@@ -89,5 +93,33 @@ describe('model3dScene (7C-0)', () => {
     }
     const overLimit = validateSceneProject(tooMany);
     expect(overLimit.ok).toBe(false);
+  });
+
+  it('updates position, rotation (deg->rad), and scale safely while rejecting invalid numbers', () => {
+    const obj = createDefaultSceneObject('cube', 1, 0);
+
+    const moved = updateObjectPositionField(obj, 'x', 250, 'cm');
+    expect(moved?.position.x).toBe(2.5);
+    expect(updateObjectPositionField(obj, 'y', Number.NaN, 'cm')).toBeNull();
+    expect(updateObjectPositionField(obj, 'z', Number.POSITIVE_INFINITY, 'm')).toBeNull();
+
+    const rotated = updateObjectRotationField(obj, 'y', 90);
+    expect(rotated?.rotation.y).toBeCloseTo(Math.PI / 2, 5);
+    expect(radiansToDegrees(rotated!.rotation.y)).toBe(90);
+    expect(updateObjectRotationField(obj, 'x', Number.NaN)).toBeNull();
+
+    const scaled = updateObjectScaleField(obj, 'z', 2.5);
+    expect(scaled?.scale.z).toBe(2.5);
+    expect(updateObjectScaleField(obj, 'x', 0)).toBeNull();
+    expect(updateObjectScaleField(obj, 'y', -1)).toBeNull();
+
+    const applied = applyObjectTransformMeters(obj, {
+      position: { x: 1.2, y: 0.5, z: -0.4 },
+      rotation: { x: 0, y: Math.PI, z: 0 },
+      scale: { x: 0, y: 2, z: 1.5 },
+    });
+    expect(applied.position.x).toBe(1.2);
+    expect(applied.scale.x).toBe(MIN_GEOMETRY_SIZE_METERS);
+    expect(applied.scale.y).toBe(2);
   });
 });
