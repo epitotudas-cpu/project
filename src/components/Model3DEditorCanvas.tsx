@@ -323,7 +323,9 @@ export default function Model3DEditorCanvas({
     let scheduleRenderLocal: (() => void) | null = null;
     let onVisibilityChange: (() => void) | null = null;
     let onPointerDown: ((e: PointerEvent) => void) | null = null;
+    let onPointerMoveRender: ((e: PointerEvent) => void) | null = null;
     let onPointerUp: ((e: PointerEvent) => void) | null = null;
+    let onWheelRender: (() => void) | null = null;
     let onDraggingChanged: ((e: { value?: unknown }) => void) | null = null;
     let onTransformObjectChange: (() => void) | null = null;
 
@@ -513,6 +515,15 @@ export default function Model3DEditorCanvas({
       onPointerDown = (e: PointerEvent) => {
         pointerDownPos.x = e.clientX;
         pointerDownPos.y = e.clientY;
+        scheduleRenderLocal?.();
+      };
+      onPointerMoveRender = (e: PointerEvent) => {
+        if (e.buttons !== 0 || e.pointerType === 'touch') {
+          scheduleRenderLocal?.();
+        }
+      };
+      onWheelRender = () => {
+        scheduleRenderLocal?.();
       };
       onPointerUp = (e: PointerEvent) => {
         if (suppressNextClick) {
@@ -540,7 +551,9 @@ export default function Model3DEditorCanvas({
         );
       };
       canvasEl.addEventListener('pointerdown', onPointerDown);
+      canvasEl.addEventListener('pointermove', onPointerMoveRender);
       canvasEl.addEventListener('pointerup', onPointerUp);
+      canvasEl.addEventListener('wheel', onWheelRender, { passive: true });
 
       let renderNeeded = true;
 
@@ -582,6 +595,7 @@ export default function Model3DEditorCanvas({
         }
       };
       orbit.addEventListener('start', cancelCameraAnim);
+      orbit.addEventListener('start', scheduleRender);
       canvasEl.addEventListener('pointerdown', cancelCameraAnim);
 
       const api: Model3DEditorCameraApi = {
@@ -702,7 +716,9 @@ export default function Model3DEditorCanvas({
         canvasEl.removeEventListener('webglcontextlost', onContextLost);
         canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
         if (onPointerDown) canvasEl.removeEventListener('pointerdown', onPointerDown);
+        if (onPointerMoveRender) canvasEl.removeEventListener('pointermove', onPointerMoveRender);
         if (onPointerUp) canvasEl.removeEventListener('pointerup', onPointerUp);
+        if (onWheelRender) canvasEl.removeEventListener('wheel', onWheelRender);
       }
       if (transformRef.current) {
         if (onDraggingChanged) {

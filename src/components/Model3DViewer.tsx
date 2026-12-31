@@ -908,6 +908,8 @@ export default function Model3DViewer({
   activeViewRef.current = activeView;
   const effectiveClippingPlanesRef = useRef(effectiveClippingPlanes);
   effectiveClippingPlanesRef.current = effectiveClippingPlanes;
+  const savedClippingPlanesRef = useRef(savedClippingPlanes);
+  savedClippingPlanesRef.current = savedClippingPlanes;
   const isClippingActiveRef = useRef(isClippingActive);
   isClippingActiveRef.current = isClippingActive;
 
@@ -1265,12 +1267,12 @@ export default function Model3DViewer({
       setLoadError(null);
 
       try {
-        const [THREEModule, { GLTFLoader }, { DRACOLoader }, { OrbitControls }] =
+        const [THREEModule, { GLTFLoader }, { DRACOLoader }, { TrackballControls }] =
           await Promise.all([
             import('three'),
             import('three/examples/jsm/loaders/GLTFLoader.js'),
             import('three/examples/jsm/loaders/DRACOLoader.js'),
-            import('three/examples/jsm/controls/OrbitControls.js'),
+            import('three/examples/jsm/controls/TrackballControls.js'),
           ]);
 
         if (disposed || !mountRef.current) return;
@@ -1298,6 +1300,7 @@ export default function Model3DViewer({
         canvasEl.style.display = 'block';
         canvasEl.style.width = '100%';
         canvasEl.style.height = '100%';
+        canvasEl.style.touchAction = 'none';
         canvasEl.addEventListener('webglcontextlost', onContextLost);
         canvasEl.addEventListener('webglcontextrestored', onContextRestored);
 
@@ -1318,14 +1321,88 @@ export default function Model3DViewer({
         dirFill.position.set(-6, -3, -5);
         scene.add(dirFill);
 
-        const orbit = new OrbitControls(camera, renderer.domElement);
-        orbit.enableDamping = true;
-        orbit.dampingFactor = 0.08;
-        orbit.enableZoom = cameraControlsRef.current;
-        orbit.enablePan = cameraControlsRef.current;
-        orbit.enableRotate = cameraControlsRef.current && rotateEnabledRef.current;
-        orbit.autoRotate = autoRotateRef.current;
-        orbit.autoRotateSpeed = 1.4;
+        const trackball = new TrackballControls(camera, renderer.domElement);
+        trackball.rotateSpeed = 2.6;
+        trackball.zoomSpeed = 1.2;
+        trackball.panSpeed = 0.8;
+        trackball.staticMoving = false;
+        trackball.dynamicDampingFactor = 0.14;
+        trackball.noZoom = !cameraControlsRef.current;
+        trackball.noPan = !cameraControlsRef.current;
+        trackball.noRotate = !(cameraControlsRef.current && rotateEnabledRef.current);
+
+        let isTrackballDragging = false;
+        const onTrackballStart = () => {
+          isTrackballDragging = true;
+        };
+        const onTrackballEnd = () => {
+          isTrackballDragging = false;
+        };
+        trackball.addEventListener('start', onTrackballStart);
+        trackball.addEventListener('end', onTrackballEnd);
+
+        const autoRotateOffset = new THREEModule.Vector3();
+        const orbit = {
+          get autoRotate() {
+            return autoRotateRef.current;
+          },
+          set autoRotate(val: boolean) {
+            autoRotateRef.current = val;
+          },
+          get enableRotate() {
+            return !trackball.noRotate;
+          },
+          set enableRotate(val: boolean) {
+            trackball.noRotate = !val;
+          },
+          get enableZoom() {
+            return !trackball.noZoom;
+          },
+          set enableZoom(val: boolean) {
+            trackball.noZoom = !val;
+          },
+          get enablePan() {
+            return !trackball.noPan;
+          },
+          set enablePan(val: boolean) {
+            trackball.noPan = !val;
+          },
+          enableDamping: true,
+          dampingFactor: 0.14,
+          get minDistance() {
+            return trackball.minDistance;
+          },
+          set minDistance(val: number) {
+            trackball.minDistance = val;
+          },
+          get maxDistance() {
+            return trackball.maxDistance;
+          },
+          set maxDistance(val: number) {
+            trackball.maxDistance = val;
+          },
+          get target() {
+            return trackball.target;
+          },
+          handleResize: () => trackball.handleResize(),
+          update: () => {
+            if (autoRotateRef.current && !isTrackballDragging) {
+              autoRotateOffset.subVectors(camera.position, trackball.target);
+              autoRotateOffset.applyAxisAngle(camera.up, 0.012);
+              camera.position.copy(trackball.target).add(autoRotateOffset);
+            }
+            trackball.update();
+          },
+          dispose: () => {
+            trackball.removeEventListener('start', onTrackballStart);
+            trackball.removeEventListener('end', onTrackballEnd);
+            trackball.dispose();
+          },
+          addEventListener: (type: string, listener: () => void) =>
+            trackball.addEventListener(type as 'change' | 'start' | 'end', listener),
+          removeEventListener: (type: string, listener: () => void) =>
+            trackball.removeEventListener(type as 'change' | 'start' | 'end', listener),
+        };
         controls = orbit;
         controlsRef.current = orbit;
 
@@ -1347,13 +1424,12 @@ export default function Model3DViewer({
             rafId = null;
             return;
           }
+          rafId = null;
           renderNeeded = false;
           controls.update();
           renderer.render(scene, camera);
-          if (controls.autoRotate) {
+          if (controls.autoRotate && rafId === null) {
             rafId = requestAnimationFrame(renderLoop);
-          } else {
-            rafId = null;
           }
         };
 
@@ -1384,7 +1460,16 @@ export default function Model3DViewer({
         };
         cancelCameraAnimLocal = cancelCameraAnim;
         orbit.addEventListener('start', cancelCameraAnim);
+        orbit.addEventListener('start', scheduleRender);
         canvasEl.addEventListener('pointerdown', cancelCameraAnim);
+        const onPointerMoveRender = (e: PointerEvent) => {
+          if (e.buttons !== 0 || e.pointerType === 'touch') {
+            scheduleRender();
+          }
+        };
+        const onWheelRender = () => scheduleRender();
+        canvasEl.addEventListener('pointermove', onPointerMoveRender);
+        canvasEl.addEventListener('wheel', onWheelRender, { passive: true });
 
         const raycaster = new THREEModule.Raycaster();
         onPointerDownPick = (e: PointerEvent) => {
@@ -1423,6 +1508,7 @@ export default function Model3DViewer({
         animateCameraToPoseRef.current = (pose: Model3DCameraPose, durationMs = 350) => {
           if (disposed) return;
           cancelCameraAnim();
+          camera.up.set(0, 1, 0);
           const startPos = camera.position.clone();
           const startTarget = orbit.target.clone();
           const endPos = new THREEModule.Vector3(pose.position.x, pose.position.y, pose.position.z);
@@ -1456,6 +1542,7 @@ export default function Model3DViewer({
           cancelCameraAnim();
           setActiveViewIndex(null);
           setIsClippingActive(savedClippingPlanesRef.current.length > 0);
+          camera.up.set(0, 1, 0);
           camera.position.copy(initialCamPos);
           orbit.target.copy(initialTarget);
           orbit.update();
@@ -1470,6 +1557,7 @@ export default function Model3DViewer({
           camera.aspect = nextW / nextH;
           camera.updateProjectionMatrix();
           renderer.setSize(nextW, nextH);
+          orbit.handleResize();
           scheduleRender();
         });
         resizeObserver.observe(container);
