@@ -26,7 +26,11 @@ import {
   createSceneGroupFromSelection,
   removeObjectFromGroup,
   dissolveSceneGroup,
+  serializeSceneProject,
+  serializeSceneProjectToJson,
+  deserializeSceneProject,
 } from './model3dScene';
+import { parseBlocksFromContent } from '../components/EditArticleModal';
 
 describe('model3dScene (7C-0)', () => {
   it('converts units deterministically between mm, cm, m and degrees/radians', () => {
@@ -242,5 +246,177 @@ describe('model3dScene (7C-0)', () => {
     project = removeSceneObject(project, cube.id);
     expect(project.objects).toHaveLength(1);
     expect(project.objects[0].id).toBe(sphere.id);
+  });
+
+  it('serializes and deserializes full scene data preserving objects, materials, transforms, visibility, lock, and groups (7C-5)', () => {
+    let project = createEmptySceneProject('mm');
+    project.settings = { showGrid: false, showAxes: true, gridSizeMeters: 15, gridDivisions: 30 };
+
+    const cube = createDefaultSceneObject('cube', 1, 0);
+    const sphere = createDefaultSceneObject('sphere', 2, 1);
+
+    const movedCube = applyObjectTransformMeters(
+      updateObjectMaterialField(renameSceneObject(cube, 'Pillér A')!, {
+        color: '#22C55E',
+        materialType: 'metal',
+        roughness: 0.2,
+        opacity: 0.75,
+      })!,
+      {
+        position: { x: 1.5, y: 2.0, z: -0.5 },
+        rotation: { x: 0.1, y: degreesToRadians(45), z: 0 },
+        scale: { x: 1.2, y: 2.5, z: 1.2 },
+      },
+    );
+    const hiddenLockedCube = toggleSceneObjectLock(toggleSceneObjectVisibility(movedCube));
+    project.objects.push(hiddenLockedCube, sphere);
+
+    const grouped = createSceneGroupFromSelection(project, [hiddenLockedCube.id, sphere.id], 'Tartószerkezet');
+    expect(grouped).not.toBeNull();
+    project = grouped!.project;
+
+    // Inject non-JSON / runtime fields to ensure serialization strips them
+    const noisyProject = {
+      ...project,
+      objects: project.objects.map((o) => ({ ...o, isMesh: true, geometry: { uuid: 'runtime' } })),
+    } as unknown as typeof project;
+
+    const json = serializeSceneProjectToJson(noisyProject);
+    expect(json).not.toContain('isMesh');
+    expect(json).not.toContain('geometry');
+    expect(json).not.toContain('NaN');
+    expect(json).not.toContain('Infinity');
+
+    const serialized = serializeSceneProject(noisyProject);
+    expect(serialized.groups[0].objectIds).toEqual([hiddenLockedCube.id, sphere.id]);
+
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.unit).toBe('mm');
+    expect(restored.value.settings).toEqual({
+      showGrid: false,
+      showAxes: true,
+      gridSizeMeters: 15,
+      gridDivisions: 30,
+    });
+    expect(restored.value.objects).toHaveLength(2);
+
+    const rCube = restored.value.objects[0];
+    expect(rCube.id).toBe(hiddenLockedCube.id);
+    expect(rCube.name).toBe('Pillér A');
+    expect(rCube.primitiveType).toBe('box');
+    expect(rCube.position).toEqual({ x: 1.5, y: 2.0, z: -0.5 });
+    expect(rCube.rotation.y).toBeCloseTo(degreesToRadians(45), 6);
+    expect(rCube.scale).toEqual({ x: 1.2, y: 2.5, z: 1.2 });
+    expect(rCube.material).toEqual({
+      color: '#22C55E',
+      materialType: 'metal',
+      metalness: 0.85,
+      roughness: 0.2,
+      opacity: 0.75,
+      transparent: true,
+    });
+    expect(rCube.visible).toBe(false);
+    expect(rCube.locked).toBe(true);
+    expect(rCube.groupId).toBe(grouped!.group.id);
+    expect(restored.value.groups[0].objectIds).toEqual([hiddenLockedCube.id, sphere.id]);
+  });
+
+  it('gracefully deserializes legacy, partial, and partially corrupt scene payloads without failing valid objects (7C-5)', () => {
+    const legacyPayload = {
+      // missing version, unit, settings, visible, locked, material
+      objects: [
+        {
+          id: 'obj-legacy-1',
+          name: 'Régi gerenda',
+          primitiveType: 'box',
+          dimensions: { width: 2, height: 0.3, depth: 0.4 },
+          position: { x: 0, y: 1, z: 0 },
+          groupId: 'missing-group-id',
+        },
+        {
+          id: 'obj-broken-shape',
+          name: 'Hibás',
+          primitiveType: 'invalid_primitive',
+        },
+        {
+          id: '',
+          primitiveType: 'box',
+        },
+      ],
+      groups: [
+        {
+          id: 'grp-1',
+          name: 'Üres csoport',
+          objectIds: ['obj-nonexistent'],
+        },
+      ],
+    };
+
+    const res = deserializeSceneProject(legacyPayload);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.value.version).toBe(1);
+    expect(res.value.unit).toBe('cm');
+    expect(res.value.objects).toHaveLength(1);
+    expect(res.value.objects[0].id).toBe('obj-legacy-1');
+    expect(res.value.objects[0].material).toEqual(DEFAULT_MATERIAL_SPEC);
+    expect(res.value.objects[0].visible).toBe(true);
+    expect(res.value.objects[0].locked).toBe(false);
+    expect(res.value.objects[0].groupId).toBeNull();
+    expect(res.value.groups[0].objectIds).toEqual([]);
+    expect(res.warnings.length).toBeGreaterThan(0);
+
+    // Enforces MAX_SCENE_OBJECTS limit
+    const tooMany = Array.from({ length: MAX_SCENE_OBJECTS + 5 }, (_, idx) =>
+      createDefaultSceneObject('cube', idx + 1, idx),
+    );
+    const capped = deserializeSceneProject({ version: 1, unit: 'm', objects: tooMany, groups: [] });
+    expect(capped.ok).toBe(true);
+    if (capped.ok) {
+      expect(capped.value.objects).toHaveLength(MAX_SCENE_OBJECTS);
+    }
+
+    // Rejects invalid JSON string or unsupported future version
+    expect(deserializeSceneProject('{invalid-json').ok).toBe(false);
+    expect(deserializeSceneProject({ version: 99, unit: 'm', objects: [] }).ok).toBe(false);
+  });
+
+  it('preserves legacy model_3d blocks without sceneData and round-trips blocks with sceneData in parseBlocksFromContent (7C-5)', () => {
+    const legacyBlock = {
+      id: 'blk-3d-legacy',
+      type: 'model_3d',
+      modelUrl: 'https://models.epitotudas.hu/test.glb',
+      modelFormat: 'glb',
+      title: 'Régi GLB modell',
+      description: 'Leírás',
+      posterUrl: '',
+      cameraControls: true,
+      autoRotate: false,
+    };
+    const legacyContent = `### 3D modell: Régi GLB modell\n\n[EPITOTUDAS_BLOCKS_DATA:${JSON.stringify({ blocks: [legacyBlock] })}]`;
+    const parsedLegacy = parseBlocksFromContent(legacyContent);
+    expect(parsedLegacy.blocks).toHaveLength(1);
+    expect(parsedLegacy.blocks[0].modelUrl).toBe('https://models.epitotudas.hu/test.glb');
+    expect(parsedLegacy.blocks[0].sceneData).toBeUndefined();
+
+    const project = createEmptySceneProject('cm');
+    project.objects.push(createDefaultSceneObject('cube', 1, 0));
+    const withSceneBlock = {
+      ...legacyBlock,
+      id: 'blk-3d-scene',
+      sceneData: serializeSceneProject(project),
+    };
+    const sceneContent = `### 3D modell: Régi GLB modell\n\n[EPITOTUDAS_BLOCKS_DATA:${JSON.stringify({ blocks: [withSceneBlock] })}]`;
+    const parsedWithScene = parseBlocksFromContent(sceneContent);
+    expect(parsedWithScene.blocks).toHaveLength(1);
+    expect(parsedWithScene.blocks[0].modelUrl).toBe('https://models.epitotudas.hu/test.glb');
+    expect(parsedWithScene.blocks[0].sceneData).toBeDefined();
+    expect(parsedWithScene.blocks[0].sceneData?.objects).toHaveLength(1);
+    expect(parsedWithScene.blocks[0].sceneData?.objects[0].id).toBe(project.objects[0].id);
   });
 });

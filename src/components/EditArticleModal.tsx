@@ -26,6 +26,11 @@ import { hasModuleActionPermission } from '../services/permissionService';
 import ConfirmDialog from './ConfirmDialog';
 import { ArticleContentRenderer } from './ArticleContentRenderer';
 import { MAX_ARTICLE_IMAGE_BYTES, uploadArticleImage } from '../services/articleImageService';
+import {
+  deserializeSceneProject,
+  serializeSceneProject,
+  type Model3DSceneProject,
+} from '../lib/model3dScene';
 
 export interface EditArticleModalProps {
   article: Article | null; // null = create mode
@@ -396,7 +401,7 @@ export interface ContentBlock {
   calcResult?: string;
   calcNote?: string;
 
-  // 3D Model properties (7B-1)
+  // 3D Model properties (7B-1 / 7C-5)
   modelUrl?: string;
   modelFormat?: 'glb';
   title?: string;
@@ -404,9 +409,17 @@ export interface ContentBlock {
   posterUrl?: string;
   cameraControls?: boolean;
   autoRotate?: boolean;
+  sceneData?: Model3DSceneProject;
 }
 
 function normalizeModel3DBlock(blk: ContentBlock): ContentBlock {
+  let normalizedSceneData: Model3DSceneProject | undefined;
+  if (blk.sceneData !== undefined && blk.sceneData !== null) {
+    const res = deserializeSceneProject(blk.sceneData);
+    if (res.ok) {
+      normalizedSceneData = serializeSceneProject(res.value);
+    }
+  }
   return {
     ...blk,
     modelUrl: typeof blk.modelUrl === 'string' ? blk.modelUrl : '',
@@ -416,6 +429,7 @@ function normalizeModel3DBlock(blk: ContentBlock): ContentBlock {
     posterUrl: typeof blk.posterUrl === 'string' ? blk.posterUrl : '',
     cameraControls: typeof blk.cameraControls === 'boolean' ? blk.cameraControls : true,
     autoRotate: typeof blk.autoRotate === 'boolean' ? blk.autoRotate : false,
+    ...(normalizedSceneData ? { sceneData: normalizedSceneData } : {}),
   };
 }
 

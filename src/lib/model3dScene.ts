@@ -63,6 +63,7 @@ export interface Model3DSceneGroup {
   name: string;
   visible: boolean;
   locked: boolean;
+  objectIds?: string[];
 }
 
 export interface Model3DSceneSettings {
@@ -610,6 +611,285 @@ export function parseSceneProjectJson(
   } catch {
     return { ok: false, error: 'Hibás JSON formátum a 3D projektadatokban.' };
   }
+}
+
+function finiteOr(v: unknown, fallback: number): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+function clampUnitInterval(v: unknown, fallback: number): number {
+  const n = finiteOr(v, fallback);
+  return Math.min(1, Math.max(0, n));
+}
+
+function sanitizeVec3(raw: unknown, fallback: Model3DVec3, minVal?: number): Model3DVec3 {
+  const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  let x = finiteOr(obj.x, fallback.x);
+  let y = finiteOr(obj.y, fallback.y);
+  let z = finiteOr(obj.z, fallback.z);
+  if (typeof minVal === 'number') {
+    x = Math.max(minVal, x);
+    y = Math.max(minVal, y);
+    z = Math.max(minVal, z);
+  }
+  return { x, y, z };
+}
+
+function sanitizeMaterialSpec(raw: unknown): Model3DMaterialSpec {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_MATERIAL_SPEC };
+  }
+  const m = raw as Record<string, unknown>;
+  const color =
+    (typeof m.color === 'string' ? normalizeHexColor(m.color) : null) ??
+    DEFAULT_MATERIAL_SPEC.color;
+  const materialType: Model3DMaterialType = m.materialType === 'metal' ? 'metal' : 'standard';
+  const roughness = clampUnitInterval(m.roughness, DEFAULT_MATERIAL_SPEC.roughness);
+  const metalness = clampUnitInterval(m.metalness, DEFAULT_MATERIAL_SPEC.metalness);
+  const opacity = clampUnitInterval(m.opacity, DEFAULT_MATERIAL_SPEC.opacity);
+  const transparent = opacity < 1 || Boolean(m.transparent);
+  return {
+    color,
+    materialType,
+    roughness,
+    metalness,
+    opacity,
+    transparent,
+  };
+}
+
+export function serializeSceneProject(project: Model3DSceneProject): Model3DSceneProject {
+  const unit: Model3DUnit = VALID_UNITS.has(project.unit) ? project.unit : 'cm';
+  const rawObjects = Array.isArray(project.objects) ? project.objects.slice(0, MAX_SCENE_OBJECTS) : [];
+  const rawGroups = Array.isArray(project.groups) ? project.groups : [];
+
+  const validGroupIds = new Set<string>();
+  const baseGroups: Model3DSceneGroup[] = [];
+  for (let i = 0; i < rawGroups.length; i++) {
+    const g = rawGroups[i];
+    if (!g || typeof g !== 'object' || typeof g.id !== 'string' || !g.id.trim()) continue;
+    const gid = g.id.trim();
+    if (validGroupIds.has(gid)) continue;
+    validGroupIds.add(gid);
+    baseGroups.push({
+      id: gid,
+      name: typeof g.name === 'string' && g.name.trim() ? g.name.trim() : `Csoport #${baseGroups.length + 1}`,
+      visible: g.visible !== false,
+      locked: Boolean(g.locked),
+    });
+  }
+
+  const seenObjIds = new Set<string>();
+  const objects: Model3DSceneObject[] = [];
+  for (let i = 0; i < rawObjects.length; i++) {
+    const o = rawObjects[i];
+    if (!o || typeof o !== 'object' || typeof o.id !== 'string' || !o.id.trim()) continue;
+    const oid = o.id.trim();
+    if (seenObjIds.has(oid)) continue;
+    if (!VALID_PRIMITIVES.has(o.primitiveType)) continue;
+    seenObjIds.add(oid);
+
+    const dims = o.dimensions && typeof o.dimensions === 'object' ? o.dimensions : { width: 1, height: 1, depth: 1 };
+    const gid = typeof o.groupId === 'string' && validGroupIds.has(o.groupId.trim()) ? o.groupId.trim() : null;
+
+    objects.push({
+      id: oid,
+      name: typeof o.name === 'string' && o.name.trim() ? o.name.trim() : `Objektum #${objects.length + 1}`,
+      primitiveType: o.primitiveType,
+      dimensions: {
+        width: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.width, 1)),
+        height: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.height, 1)),
+        depth: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.depth, 1)),
+      },
+      position: sanitizeVec3(o.position, { x: 0, y: 0, z: 0 }),
+      rotation: sanitizeVec3(o.rotation, { x: 0, y: 0, z: 0 }),
+      scale: sanitizeVec3(o.scale, { x: 1, y: 1, z: 1 }, MIN_GEOMETRY_SIZE_METERS),
+      material: sanitizeMaterialSpec(o.material),
+      visible: o.visible !== false,
+      locked: Boolean(o.locked),
+      groupId: gid,
+    });
+  }
+
+  const groups: Model3DSceneGroup[] = baseGroups.map((g) => ({
+    ...g,
+    objectIds: objects.filter((o) => o.groupId === g.id).map((o) => o.id),
+  }));
+
+  const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
+  return {
+    version: 1,
+    unit,
+    objects,
+    groups,
+    settings: {
+      showGrid: s.showGrid !== false,
+      showAxes: s.showAxes !== false,
+      gridSizeMeters: Math.max(1, finiteOr(s.gridSizeMeters, 10)),
+      gridDivisions: Math.max(2, Math.round(finiteOr(s.gridDivisions, 20))),
+    },
+  };
+}
+
+export function serializeSceneProjectToJson(project: Model3DSceneProject): string {
+  return JSON.stringify(serializeSceneProject(project));
+}
+
+export function deserializeSceneProject(
+  raw: unknown,
+): { ok: true; value: Model3DSceneProject; warnings: string[] } | { ok: false; error: string } {
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { ok: false, error: 'Hibás JSON formátum a 3D jelenetadatokban.' };
+    }
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Érvénytelen 3D jelenet struktúra.' };
+  }
+
+  const proj = parsed as Record<string, unknown>;
+  const warnings: string[] = [];
+
+  if (
+    proj.version !== undefined &&
+    proj.version !== null &&
+    proj.version !== 1 &&
+    proj.version !== 0
+  ) {
+    return { ok: false, error: `Nem támogatott 3D jelenet verzió: ${String(proj.version)}` };
+  }
+  if (proj.version !== 1) {
+    warnings.push('Régi vagy hiányzó jelenetverzió: 1-es verzióra frissítve.');
+  }
+
+  const unit: Model3DUnit = VALID_UNITS.has(proj.unit as Model3DUnit)
+    ? (proj.unit as Model3DUnit)
+    : 'cm';
+  if (!VALID_UNITS.has(proj.unit as Model3DUnit)) {
+    warnings.push('Hiányzó vagy érvénytelen mértékegység, alapértelmezett (cm) használva.');
+  }
+
+  const rawObjects = Array.isArray(proj.objects) ? proj.objects : [];
+  if (!Array.isArray(proj.objects)) {
+    warnings.push('Hiányzó objektumlista, üres lista betöltve.');
+  }
+  if (rawObjects.length > MAX_SCENE_OBJECTS) {
+    warnings.push(`Az objektumok száma meghaladta a limitet (${MAX_SCENE_OBJECTS}), a többlet levágva.`);
+  }
+
+  const rawGroups = Array.isArray(proj.groups) ? proj.groups : [];
+  const validGroupIds = new Set<string>();
+  const groupMemberHints = new Map<string, string>();
+  const baseGroups: Model3DSceneGroup[] = [];
+
+  for (let i = 0; i < rawGroups.length; i++) {
+    const g = rawGroups[i];
+    if (!g || typeof g !== 'object') continue;
+    const gr = g as Record<string, unknown>;
+    const gid = typeof gr.id === 'string' && gr.id.trim() ? gr.id.trim() : `grp-${i + 1}`;
+    if (validGroupIds.has(gid)) continue;
+    validGroupIds.add(gid);
+    if (Array.isArray(gr.objectIds)) {
+      for (const memberId of gr.objectIds) {
+        if (typeof memberId === 'string' && memberId.trim()) {
+          groupMemberHints.set(memberId.trim(), gid);
+        }
+      }
+    }
+    baseGroups.push({
+      id: gid,
+      name: typeof gr.name === 'string' && gr.name.trim() ? gr.name.trim() : `Csoport #${baseGroups.length + 1}`,
+      visible: gr.visible !== false,
+      locked: Boolean(gr.locked),
+    });
+  }
+
+  const seenIds = new Set<string>();
+  const objects: Model3DSceneObject[] = [];
+  const cappedObjects = rawObjects.slice(0, MAX_SCENE_OBJECTS);
+
+  for (let i = 0; i < cappedObjects.length; i++) {
+    const item = cappedObjects[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      warnings.push(`Hibás objektum kihagyva (index: ${i}).`);
+      continue;
+    }
+    const o = item as Record<string, unknown>;
+    const oid = typeof o.id === 'string' ? o.id.trim() : '';
+    if (!oid) {
+      warnings.push(`Hiányzó azonosítójú objektum kihagyva (index: ${i}).`);
+      continue;
+    }
+    if (seenIds.has(oid)) {
+      warnings.push(`Duplikált objektumazonosító kihagyva: ${oid}.`);
+      continue;
+    }
+    const primitiveRaw = (o.primitiveType ?? o.type) as Model3DPrimitiveType;
+    if (!VALID_PRIMITIVES.has(primitiveRaw)) {
+      warnings.push(`Ismeretlen típusú objektum kihagyva (${oid}).`);
+      continue;
+    }
+    seenIds.add(oid);
+
+    const dims = (o.dimensions && typeof o.dimensions === 'object' ? o.dimensions : {}) as Record<string, unknown>;
+    const rawGroupId = typeof o.groupId === 'string' && o.groupId.trim() ? o.groupId.trim() : null;
+    let resolvedGroupId: string | null = null;
+    if (rawGroupId) {
+      if (validGroupIds.has(rawGroupId)) {
+        resolvedGroupId = rawGroupId;
+      } else {
+        warnings.push(`Érvénytelen csoporthivatkozás eltávolítva (${oid} -> ${rawGroupId}).`);
+      }
+    } else if (groupMemberHints.has(oid)) {
+      resolvedGroupId = groupMemberHints.get(oid) ?? null;
+    }
+
+    objects.push({
+      id: oid,
+      name: typeof o.name === 'string' && o.name.trim() ? o.name.trim() : `Objektum #${objects.length + 1}`,
+      primitiveType: primitiveRaw,
+      dimensions: {
+        width: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.width, 1)),
+        height: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.height, 1)),
+        depth: Math.max(MIN_GEOMETRY_SIZE_METERS, finiteOr(dims.depth, 1)),
+      },
+      position: sanitizeVec3(o.position, { x: 0, y: 0, z: 0 }),
+      rotation: sanitizeVec3(o.rotation, { x: 0, y: 0, z: 0 }),
+      scale: sanitizeVec3(o.scale, { x: 1, y: 1, z: 1 }, MIN_GEOMETRY_SIZE_METERS),
+      material: sanitizeMaterialSpec(o.material),
+      visible: o.visible !== false,
+      locked: Boolean(o.locked),
+      groupId: resolvedGroupId,
+    });
+  }
+
+  const groups: Model3DSceneGroup[] = baseGroups.map((g) => ({
+    ...g,
+    objectIds: objects.filter((o) => o.groupId === g.id).map((o) => o.id),
+  }));
+
+  const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
+
+  return {
+    ok: true,
+    warnings,
+    value: {
+      version: 1,
+      unit,
+      objects,
+      groups,
+      settings: {
+        showGrid: rawSettings.showGrid !== false,
+        showAxes: rawSettings.showAxes !== false,
+        gridSizeMeters: Math.max(1, finiteOr(rawSettings.gridSizeMeters, 10)),
+        gridDivisions: Math.max(2, Math.round(finiteOr(rawSettings.gridDivisions, 20))),
+      },
+    },
+  };
 }
 
 export function renameSceneObject(

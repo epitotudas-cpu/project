@@ -25,6 +25,9 @@ import {
   ChevronDown,
   ChevronRight,
   Ungroup,
+  Save,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
@@ -35,6 +38,7 @@ import {
   createDefaultSceneObject,
   createEmptySceneProject,
   createSceneGroupFromSelection,
+  deserializeSceneProject,
   dissolveSceneGroup,
   duplicateSceneObject,
   fromMeters,
@@ -43,6 +47,8 @@ import {
   removeObjectFromGroup,
   removeSceneObject,
   renameSceneObject,
+  serializeSceneProject,
+  serializeSceneProjectToJson,
   toggleSceneObjectLock,
   toggleSceneObjectVisibility,
   updateObjectMaterialField,
@@ -185,6 +191,8 @@ function NumericAxisInput({
 
 export interface Model3DEditorModalProps {
   isOpen: boolean;
+  initialSceneData?: Model3DSceneProject | null;
+  onSaveScene?: (sceneData: Model3DSceneProject) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -201,7 +209,12 @@ const PRIMITIVE_BUTTONS: Array<{
   { preset: 'plane', label: 'Sík', icon: Square },
 ];
 
-export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorModalProps) {
+export default function Model3DEditorModal({
+  isOpen,
+  initialSceneData,
+  onSaveScene,
+  onClose,
+}: Model3DEditorModalProps) {
   const [project, setProject] = useState<Model3DSceneProject>(() => createEmptySceneProject('cm'));
   const [selectedObjectIds, setSelectedObjectIds] = useState<string[]>([]);
   const [transformMode, setTransformMode] = useState<Model3DTransformMode>('translate');
@@ -210,8 +223,55 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
   const [renameDraft, setRenameDraft] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const lastClickedIdRef = useRef<string | null>(null);
   const escapeCancelRef = useRef(false);
+  const lastSavedJsonRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialSceneData) {
+      const res = deserializeSceneProject(initialSceneData);
+      if (res.ok) {
+        const clean = serializeSceneProject(res.value);
+        setProject(clean);
+        lastSavedJsonRef.current = JSON.stringify(clean);
+        setSaveError(null);
+      } else {
+        const fallback = createEmptySceneProject('cm');
+        setProject(fallback);
+        lastSavedJsonRef.current = JSON.stringify(fallback);
+        setSaveError(res.error);
+      }
+    } else {
+      const empty = createEmptySceneProject('cm');
+      setProject(empty);
+      lastSavedJsonRef.current = JSON.stringify(empty);
+      setSaveError(null);
+    }
+    setSelectedObjectIds([]);
+    setRenamingId(null);
+    setPendingDeleteId(null);
+    setCollapsedGroupIds({});
+    setConfirmDiscardOpen(false);
+    setSaveNotice(null);
+    setIsSaving(false);
+    lastClickedIdRef.current = null;
+  }, [isOpen, initialSceneData]);
+
+  const isDirty = serializeSceneProjectToJson(project) !== lastSavedJsonRef.current;
+
+  const handleRequestClose = useCallback(() => {
+    if (isSaving) return;
+    if (isDirty) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  }, [isSaving, isDirty, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -229,11 +289,15 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
         setPendingDeleteId(null);
         return;
       }
-      onClose();
+      if (confirmDiscardOpen) {
+        setConfirmDiscardOpen(false);
+        return;
+      }
+      handleRequestClose();
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, renamingId, pendingDeleteId, onClose]);
+  }, [isOpen, renamingId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -350,6 +414,30 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
     setProject((prev) => ({ ...prev, unit }));
   };
 
+  const handleSaveScene = async () => {
+    if (!onSaveScene || isSaving) return;
+    setIsSaving(true);
+    setSaveError(null);
+    setSaveNotice(null);
+    try {
+      const cleanScene = serializeSceneProject(project);
+      await onSaveScene(cleanScene);
+      lastSavedJsonRef.current = JSON.stringify(cleanScene);
+      setProject(cleanScene);
+      setSaveNotice(
+        'Jelenet átadva a tananyagszerkesztőnek. A végleges mentéshez mentsd a tananyagot!',
+      );
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : 'Nem sikerült elmenteni a 3D jelenetet. Próbáld újra!',
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const modalContent = (
     <div
       className="fixed inset-0 z-[1150] flex flex-col w-full h-[100dvh] bg-[#020617] text-[#f8fafc] overflow-hidden"
@@ -460,16 +548,60 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
             <span>Alapnézet</span>
           </button>
 
+          {onSaveScene && (
+            <button
+              type="button"
+              disabled={isSaving}
+              onClick={handleSaveScene}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              <Save size={13} />
+              <span>{isSaving ? 'Mentés...' : 'Jelenet mentése'}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={onClose}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+            disabled={isSaving}
+            onClick={handleRequestClose}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white disabled:opacity-50 cursor-pointer"
           >
             <X size={14} />
             <span>Bezárás</span>
           </button>
         </div>
       </header>
+
+      {(saveError || saveNotice) && (
+        <div
+          role={saveError ? 'alert' : 'status'}
+          className={`shrink-0 px-4 py-2 text-xs font-semibold flex items-center justify-between gap-3 border-b ${
+            saveError
+              ? 'bg-red-950/80 border-red-500/40 text-red-200'
+              : 'bg-[#0b2a4a] border-[#14b8a6]/40 text-[#99f6e4]'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {saveError ? (
+              <AlertCircle size={14} className="shrink-0 text-red-400" />
+            ) : (
+              <CheckCircle2 size={14} className="shrink-0 text-[#2dd4bf]" />
+            )}
+            <span className="truncate">{saveError || saveNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSaveError(null);
+              setSaveNotice(null);
+            }}
+            className="text-slate-300 hover:text-white cursor-pointer shrink-0"
+            aria-label="Értesítés bezárása"
+          >
+            <X size={13} />
+          </button>
+        </div>
+      )}
 
       {/* Main 3-column Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
@@ -1146,6 +1278,20 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
             lastClickedIdRef.current = null;
           }
           setPendingDeleteId(null);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        title="Nem mentett 3D változtatások"
+        message="A 3D jelenetben vannak még át nem adott módosítások. Biztosan bezárod a szerkesztőt mentés nélkül?"
+        confirmLabel="Bezárás mentés nélkül"
+        cancelLabel="Maradok"
+        destructive
+        onCancel={() => setConfirmDiscardOpen(false)}
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          onClose();
         }}
       />
     </div>

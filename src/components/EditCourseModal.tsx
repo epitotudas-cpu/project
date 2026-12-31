@@ -2990,17 +2990,28 @@ export default function EditCourseModal({
                             {block.type === 'model_3d' && (
                               <div className="space-y-3">
                                 <div className="flex flex-wrap items-center justify-between gap-2">
-                                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30">
-                                    <Box size={12} />
-                                    Formátum: {(block.modelFormat || 'glb').toUpperCase()}
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30">
+                                      <Box size={12} />
+                                      Formátum: {(block.modelFormat || 'glb').toUpperCase()}
+                                    </span>
+                                    {block.sceneData && (
+                                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#8b5cf6]/20 text-[#ddd6fe] border border-[#8b5cf6]/35">
+                                        Szerkeszthető jelenet: {block.sceneData.objects.length} objektum
+                                      </span>
+                                    )}
+                                  </div>
                                   <button
                                     type="button"
                                     onClick={() => setActive3dEditorBlockId(block.id)}
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0b2a4a] text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/20 transition-colors cursor-pointer"
                                   >
                                     <Box size={12} />
-                                    <span>3D szerkesztő megnyitása</span>
+                                    <span>
+                                      {block.sceneData
+                                        ? '3D jelenet szerkesztése'
+                                        : '3D szerkesztő megnyitása'}
+                                    </span>
                                   </button>
                                 </div>
 
@@ -4000,6 +4011,12 @@ export default function EditCourseModal({
         <Suspense fallback={null}>
           <Model3DEditorModal
             isOpen={true}
+            initialSceneData={
+              activeChapterBlocks.find((b) => b.id === active3dEditorBlockId)?.sceneData ?? null
+            }
+            onSaveScene={(sceneData) => {
+              handleUpdateCourseBlock(active3dEditorBlockId, { sceneData });
+            }}
             onClose={() => setActive3dEditorBlockId(null)}
           />
         </Suspense>
