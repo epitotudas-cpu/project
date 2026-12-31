@@ -15,6 +15,9 @@ import {
   updateObjectRotationField,
   updateObjectScaleField,
   applyObjectTransformMeters,
+  DEFAULT_MATERIAL_SPEC,
+  normalizeHexColor,
+  updateObjectMaterialField,
 } from './model3dScene';
 
 describe('model3dScene (7C-0)', () => {
@@ -121,5 +124,49 @@ describe('model3dScene (7C-0)', () => {
     expect(applied.position.x).toBe(1.2);
     expect(applied.scale.x).toBe(MIN_GEOMETRY_SIZE_METERS);
     expect(applied.scale.y).toBe(2);
+  });
+
+  it('validates and updates per-object materials, HEX colors, and backward compatibility', () => {
+    expect(normalizeHexColor('#abc')).toBe('#AABBCC');
+    expect(normalizeHexColor('#14b8a6')).toBe('#14B8A6');
+    expect(normalizeHexColor('not-a-color')).toBeNull();
+    expect(normalizeHexColor('#12345')).toBeNull();
+
+    const obj1 = createDefaultSceneObject('cube', 1, 0);
+    const obj2 = createDefaultSceneObject('sphere', 2, 1);
+
+    // Legacy object without material property falls back safely to DEFAULT_MATERIAL_SPEC
+    const legacyRaw = { ...obj1, material: undefined };
+    const legacyValidated = validateSceneObject(legacyRaw);
+    expect(legacyValidated.ok).toBe(true);
+    if (legacyValidated.ok) {
+      expect(legacyValidated.value.material).toEqual(DEFAULT_MATERIAL_SPEC);
+    }
+
+    // Per-object material update does not affect another object
+    const updated1 = updateObjectMaterialField(obj1, {
+      color: '#ff5500',
+      materialType: 'metal',
+      roughness: 0.25,
+      opacity: 0.5,
+    });
+    expect(updated1).not.toBeNull();
+    expect(updated1!.material.color).toBe('#FF5500');
+    expect(updated1!.material.materialType).toBe('metal');
+    expect(updated1!.material.metalness).toBe(0.85);
+    expect(updated1!.material.roughness).toBe(0.25);
+    expect(updated1!.material.opacity).toBe(0.5);
+    expect(updated1!.material.transparent).toBe(true);
+    expect(obj2.material.color).toBe('#3b82f6');
+
+    // Switching back to standard preserves color and lowers default metalness
+    const backToStandard = updateObjectMaterialField(updated1!, { materialType: 'standard' });
+    expect(backToStandard!.material.color).toBe('#FF5500');
+    expect(backToStandard!.material.metalness).toBe(0);
+
+    // Invalid inputs rejected
+    expect(updateObjectMaterialField(obj1, { color: 'bad' })).toBeNull();
+    expect(updateObjectMaterialField(obj1, { roughness: Number.NaN })).toBeNull();
+    expect(updateObjectMaterialField(obj1, { opacity: Number.POSITIVE_INFINITY })).toBeNull();
   });
 });

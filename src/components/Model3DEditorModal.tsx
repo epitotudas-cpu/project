@@ -23,16 +23,88 @@ import {
   createDefaultSceneObject,
   createEmptySceneProject,
   fromMeters,
+  normalizeHexColor,
   radiansToDegrees,
+  updateObjectMaterialField,
   updateObjectPositionField,
   updateObjectRotationField,
   updateObjectScaleField,
+  type Model3DMaterialType,
   type Model3DObjectPreset,
   type Model3DSceneProject,
   type Model3DTransformMode,
   type Model3DUnit,
   type Model3DVec3,
 } from '../lib/model3dScene';
+
+function HexColorInput({
+  color,
+  onCommit,
+}: {
+  color: string;
+  onCommit: (hex: string) => void;
+}) {
+  const [draft, setDraft] = useState(color);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(color);
+    }
+  }, [color, focused]);
+
+  const trimmed = draft.trim();
+  const isValid = normalizeHexColor(trimmed) !== null;
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label="Színválasztó"
+          value={normalizeHexColor(color) ?? '#8B9AAF'}
+          onChange={(e) => {
+            const next = e.target.value.toUpperCase();
+            setDraft(next);
+            onCommit(next);
+          }}
+          className="w-9 h-8 rounded-lg border border-white/15 bg-[#020617] cursor-pointer shrink-0 p-0.5"
+        />
+        <input
+          type="text"
+          aria-label="HEX színkód"
+          value={draft}
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            setFocused(false);
+            const normalized = normalizeHexColor(draft);
+            if (normalized) {
+              setDraft(normalized);
+              onCommit(normalized);
+            } else {
+              setDraft(color);
+            }
+          }}
+          onChange={(e) => {
+            const next = e.target.value;
+            setDraft(next);
+            const normalized = normalizeHexColor(next);
+            if (normalized) {
+              onCommit(normalized);
+            }
+          }}
+          placeholder="#8B9AAF"
+          className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+        />
+      </div>
+      {focused && !isValid && (
+        <p className="text-[10px] text-amber-400">
+          Érvényes HEX formátum: #RGB vagy #RRGGBB
+        </p>
+      )}
+    </div>
+  );
+}
 
 function NumericAxisInput({
   label,
@@ -461,6 +533,143 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
                     />
                   ))}
                 </div>
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2.5">
+                <p className="text-[11px] font-bold text-[#2dd4bf]">
+                  Anyag és szín
+                </p>
+
+                <HexColorInput
+                  key={`color-${selectedObject.id}`}
+                  color={selectedObject.material.color}
+                  onCommit={(hex) =>
+                    setProject((prev) => ({
+                      ...prev,
+                      objects: prev.objects.map((o) => {
+                        if (o.id !== selectedObject.id) return o;
+                        return updateObjectMaterialField(o, { color: hex }) ?? o;
+                      }),
+                    }))
+                  }
+                />
+
+                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Anyagtípus">
+                  {(
+                    [
+                      { type: 'standard', label: 'Standard' },
+                      { type: 'metal', label: 'Metal' },
+                    ] as Array<{ type: Model3DMaterialType; label: string }>
+                  ).map(({ type, label }) => {
+                    const active = (selectedObject.material.materialType ?? 'standard') === type;
+                    return (
+                      <button
+                        key={type}
+                        type="button"
+                        onClick={() =>
+                          setProject((prev) => ({
+                            ...prev,
+                            objects: prev.objects.map((o) => {
+                              if (o.id !== selectedObject.id) return o;
+                              return updateObjectMaterialField(o, { materialType: type }) ?? o;
+                            }),
+                          }))
+                        }
+                        className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#14b8a6] text-[#051a2e] border-[#2dd4bf]'
+                            : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/60'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300 font-semibold">Érdesség (Roughness)</span>
+                    <span className="font-mono text-[#2dd4bf]">
+                      {selectedObject.material.roughness.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Roughness"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={selectedObject.material.roughness}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setProject((prev) => ({
+                        ...prev,
+                        objects: prev.objects.map((o) => {
+                          if (o.id !== selectedObject.id) return o;
+                          return updateObjectMaterialField(o, { roughness: val }) ?? o;
+                        }),
+                      }));
+                    }}
+                    className="w-full accent-[#14b8a6] cursor-pointer"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300 font-semibold">Fémesség (Metalness)</span>
+                    <span className="font-mono text-[#2dd4bf]">
+                      {selectedObject.material.metalness.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Metalness"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={selectedObject.material.metalness}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setProject((prev) => ({
+                        ...prev,
+                        objects: prev.objects.map((o) => {
+                          if (o.id !== selectedObject.id) return o;
+                          return updateObjectMaterialField(o, { metalness: val }) ?? o;
+                        }),
+                      }));
+                    }}
+                    className="w-full accent-[#14b8a6] cursor-pointer"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300 font-semibold">Átlátszóság (Opacity)</span>
+                    <span className="font-mono text-[#2dd4bf]">
+                      {selectedObject.material.opacity.toFixed(2)}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Opacity"
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    value={selectedObject.material.opacity}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setProject((prev) => ({
+                        ...prev,
+                        objects: prev.objects.map((o) => {
+                          if (o.id !== selectedObject.id) return o;
+                          return updateObjectMaterialField(o, { opacity: val }) ?? o;
+                        }),
+                      }));
+                    }}
+                    className="w-full accent-[#14b8a6] cursor-pointer"
+                  />
+                </label>
               </div>
             </div>
           ) : (

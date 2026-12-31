@@ -73,12 +73,14 @@ function buildMeshForObject(
       break;
   }
 
+  const isTransparent = item.material.transparent || item.material.opacity < 1;
   const material = new THREEModule.MeshStandardMaterial({
     color: item.material.color,
     metalness: item.material.metalness,
     roughness: item.material.roughness,
     opacity: item.material.opacity,
-    transparent: item.material.transparent || item.material.opacity < 1,
+    transparent: isTransparent,
+    depthWrite: !isTransparent,
     side: item.primitiveType === 'plane' ? THREEModule.DoubleSide : THREEModule.FrontSide,
   });
 
@@ -503,6 +505,20 @@ export default function Model3DEditorCanvas({
         mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
         mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
         mesh.visible = item.visible;
+
+        const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+        if (mat && mat.isMeshStandardMaterial) {
+          mat.color.set(item.material.color);
+          mat.metalness = item.material.metalness;
+          mat.roughness = item.material.roughness;
+          mat.opacity = item.material.opacity;
+          const isTransparent = item.material.opacity < 1;
+          if (mat.transparent !== isTransparent) {
+            mat.transparent = isTransparent;
+            mat.needsUpdate = true;
+          }
+          mat.depthWrite = !isTransparent;
+        }
       });
     } else {
       transformRef.current?.detach();

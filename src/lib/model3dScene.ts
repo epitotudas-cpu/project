@@ -6,6 +6,8 @@ export type Model3DObjectPreset = 'cube' | 'box' | 'sphere' | 'cylinder' | 'cone
 
 export type Model3DTransformMode = 'translate' | 'rotate' | 'scale';
 
+export type Model3DMaterialType = 'standard' | 'metal';
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -20,11 +22,21 @@ export interface Model3DDimensions {
 
 export interface Model3DMaterialSpec {
   color: string;
+  materialType?: Model3DMaterialType;
   metalness: number;
   roughness: number;
   opacity: number;
   transparent: boolean;
 }
+
+export const DEFAULT_MATERIAL_SPEC: Model3DMaterialSpec = {
+  color: '#8B9AAF',
+  materialType: 'standard',
+  roughness: 0.65,
+  metalness: 0,
+  opacity: 1,
+  transparent: false,
+};
 
 /**
  * 3D objektum belső adatmodellje.
@@ -86,7 +98,19 @@ const VALID_PRIMITIVES = new Set<Model3DPrimitiveType>([
 ]);
 
 const VALID_UNITS = new Set<Model3DUnit>(['mm', 'cm', 'm']);
-const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+const HEX_COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+
+export function normalizeHexColor(raw: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  const match = trimmed.match(HEX_COLOR_RE);
+  if (!match) return null;
+  const hex = match[1];
+  if (hex.length === 3) {
+    return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`.toUpperCase();
+  }
+  return `#${hex.toUpperCase()}`;
+}
 
 export function toMeters(value: number, unit: Model3DUnit): number {
   return value * UNIT_TO_METERS[unit];
@@ -184,6 +208,55 @@ export function applyObjectTransformMeters(
       x: safeScale(transform.scale.x, obj.scale.x),
       y: safeScale(transform.scale.y, obj.scale.y),
       z: safeScale(transform.scale.z, obj.scale.z),
+    },
+  };
+}
+
+export function updateObjectMaterialField(
+  obj: Model3DSceneObject,
+  updates: Partial<Model3DMaterialSpec>,
+): Model3DSceneObject | null {
+  let nextColor = obj.material.color;
+  if (updates.color !== undefined) {
+    const normalized = normalizeHexColor(updates.color);
+    if (!normalized) return null;
+    nextColor = normalized;
+  }
+
+  const nextMaterialType: Model3DMaterialType =
+    updates.materialType ?? obj.material.materialType ?? 'standard';
+
+  let nextMetalness = obj.material.metalness;
+  if (updates.metalness !== undefined) {
+    if (!isFiniteNumber(updates.metalness)) return null;
+    nextMetalness = Math.max(0, Math.min(1, updates.metalness));
+  } else if (updates.materialType === 'metal' && nextMetalness < 0.5) {
+    nextMetalness = 0.85;
+  } else if (updates.materialType === 'standard' && nextMetalness > 0.5) {
+    nextMetalness = 0;
+  }
+
+  let nextRoughness = obj.material.roughness;
+  if (updates.roughness !== undefined) {
+    if (!isFiniteNumber(updates.roughness)) return null;
+    nextRoughness = Math.max(0, Math.min(1, updates.roughness));
+  }
+
+  let nextOpacity = obj.material.opacity;
+  if (updates.opacity !== undefined) {
+    if (!isFiniteNumber(updates.opacity)) return null;
+    nextOpacity = Math.max(0, Math.min(1, updates.opacity));
+  }
+
+  return {
+    ...obj,
+    material: {
+      color: nextColor,
+      materialType: nextMaterialType,
+      metalness: Math.round(nextMetalness * 100) / 100,
+      roughness: Math.round(nextRoughness * 100) / 100,
+      opacity: Math.round(nextOpacity * 100) / 100,
+      transparent: nextOpacity < 1,
     },
   };
 }
@@ -394,22 +467,45 @@ export function validateSceneObject(
     return { ok: false, error: 'Érvénytelen skálázási értékek.' };
   }
 
-  const mat = obj.material as Record<string, unknown> | undefined;
-  if (
-    !mat ||
-    typeof mat.color !== 'string' ||
-    !HEX_COLOR_RE.test(mat.color) ||
-    !isFiniteNumber(mat.metalness) ||
-    mat.metalness < 0 ||
-    mat.metalness > 1 ||
-    !isFiniteNumber(mat.roughness) ||
-    mat.roughness < 0 ||
-    mat.roughness > 1 ||
-    !isFiniteNumber(mat.opacity) ||
-    mat.opacity < 0 ||
-    mat.opacity > 1
-  ) {
+  const rawMat = obj.material as Record<string, unknown> | undefined;
+  let validatedMaterial: Model3DMaterialSpec;
+
+  if (rawMat === undefined || rawMat === null) {
+    validatedMaterial = { ...DEFAULT_MATERIAL_SPEC };
+  } else if (typeof rawMat !== 'object') {
     return { ok: false, error: 'Érvénytelen anyagbeállítások.' };
+  } else {
+    const normalizedColor =
+      typeof rawMat.color === 'string' ? normalizeHexColor(rawMat.color) : null;
+    if (!normalizedColor) {
+      return { ok: false, error: 'Érvénytelen HEX színkód az anyagbeállításban.' };
+    }
+    const roughness = rawMat.roughness ?? DEFAULT_MATERIAL_SPEC.roughness;
+    const metalness = rawMat.metalness ?? DEFAULT_MATERIAL_SPEC.metalness;
+    const opacity = rawMat.opacity ?? DEFAULT_MATERIAL_SPEC.opacity;
+    if (
+      !isFiniteNumber(metalness) ||
+      metalness < 0 ||
+      metalness > 1 ||
+      !isFiniteNumber(roughness) ||
+      roughness < 0 ||
+      roughness > 1 ||
+      !isFiniteNumber(opacity) ||
+      opacity < 0 ||
+      opacity > 1
+    ) {
+      return { ok: false, error: 'Érvénytelen anyagbeállítások.' };
+    }
+    const materialType: Model3DMaterialType =
+      rawMat.materialType === 'metal' ? 'metal' : 'standard';
+    validatedMaterial = {
+      color: normalizedColor,
+      materialType,
+      metalness,
+      roughness,
+      opacity,
+      transparent: opacity < 1 || Boolean(rawMat.transparent),
+    };
   }
 
   return {
@@ -426,13 +522,7 @@ export function validateSceneObject(
       position: { ...obj.position },
       rotation: { ...obj.rotation },
       scale: { ...obj.scale },
-      material: {
-        color: mat.color,
-        metalness: mat.metalness,
-        roughness: mat.roughness,
-        opacity: mat.opacity,
-        transparent: Boolean(mat.transparent) || mat.opacity < 1,
-      },
+      material: validatedMaterial,
       visible: obj.visible !== false,
       locked: Boolean(obj.locked),
       groupId: typeof obj.groupId === 'string' && obj.groupId.trim() ? obj.groupId.trim() : null,
