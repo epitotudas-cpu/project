@@ -4015,6 +4015,9 @@ export default function EditCourseModal({
             initialSceneData={
               activeChapterBlocks.find((b) => b.id === active3dEditorBlockId)?.sceneData ?? null
             }
+            externalModelUrl={
+              activeChapterBlocks.find((b) => b.id === active3dEditorBlockId)?.modelUrl ?? null
+            }
             partnerId={partnerId}
             onSaveScene={(sceneData) => {
               handleUpdateCourseBlock(active3dEditorBlockId, { sceneData });

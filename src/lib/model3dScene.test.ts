@@ -63,6 +63,9 @@ import {
   evaluateProcessDecisionTask,
   sanitizeDiagnosisOptions,
   sanitizeDecisionOptions,
+  sanitizeExternalObjectIds,
+  extractUniqueGlbMeshNodeNames,
+  serializeSceneProject,
   setSceneLayerColor,
   toggleSceneLayerVisibility,
   toggleSceneLayerLock,
@@ -1635,5 +1638,188 @@ describe('7F-4/B process_decision tasks & scoring', () => {
       evaluateProcessDecisionTask({ ...multiTask, allowPartialCredit: false }, ['md-1'])
         .earnedPoints,
     ).toBe(0);
+  });
+});
+
+describe('External GLB objectId support (extractUniqueGlbMeshNodeNames, sanitizeExternalObjectIds, persistence)', () => {
+  it('A) extractUniqueGlbMeshNodeNames handles 38 meshes, skips world, non-mesh, empty, and duplicates', () => {
+    const meshNames = Array.from({ length: 38 }, (_, i) =>
+      i === 33 ? 'FAULTY_diagonal_brace_front_right_loose_upper_connection' : `brace_mesh_${i + 1}`,
+    );
+    const mockNodes: Array<{ name?: string; isMesh?: boolean }> = [
+      { name: 'world', isMesh: false },
+      { name: 'helper_group_no_geom', isMesh: false },
+      { name: '   ', isMesh: true },
+      { name: undefined, isMesh: true },
+      { name: 'duplicate_mesh', isMesh: true },
+      { name: 'duplicate_mesh', isMesh: true },
+      ...meshNames.map((name) => ({ name, isMesh: true })),
+    ];
+
+    const extracted = extractUniqueGlbMeshNodeNames({
+      traverse: (cb) => {
+        for (const node of mockNodes) cb(node);
+      },
+    });
+
+    expect(extracted).toHaveLength(38);
+    expect(extracted).toEqual(meshNames);
+    expect(extracted).not.toContain('world');
+    expect(extracted).not.toContain('helper_group_no_geom');
+    expect(extracted).not.toContain('duplicate_mesh');
+    expect(extracted).toContain('FAULTY_diagonal_brace_front_right_loose_upper_connection');
+  });
+
+  it('B) sanitizeExternalObjectIds filters empty, world, duplicates, and invalid types', () => {
+    expect(sanitizeExternalObjectIds(null)).toBeUndefined();
+    expect(sanitizeExternalObjectIds('not-an-array')).toBeUndefined();
+    expect(sanitizeExternalObjectIds(['', '  ', 'world', 123, null, {}])).toBeUndefined();
+
+    const clean = sanitizeExternalObjectIds([
+      'FAULTY_diagonal_brace_front_right_loose_upper_connection',
+      '  diagonal_brace_front_left  ',
+      'diagonal_brace_front_left',
+      'world',
+      '',
+      42,
+      'form_panel_front',
+    ]);
+    expect(clean).toEqual([
+      'FAULTY_diagonal_brace_front_right_loose_upper_connection',
+      'diagonal_brace_front_left',
+      'form_panel_front',
+    ]);
+  });
+
+  it('C) preserves external objectIds in interactiveTasks when objects=[] and rejects unknown/primitive leaks', () => {
+    const base = createEmptySceneProject('m');
+    const faultyId = 'FAULTY_diagonal_brace_front_right_loose_upper_connection';
+    const otherId = 'diagonal_brace_front_left';
+
+    const errTask = createInteractiveTask([], [faultyId], {
+      type: 'error_identification',
+      title: 'Oszlopzsaluzat hibás merevítése',
+      prompt: 'Jelöld ki a hibás ferde támaszt!',
+      errorCategory: 'execution',
+      diagnosisOptions: [
+        { id: 'd1', label: 'A ferde támasz felső csatlakozása nincs megfelelően rögzítve.', isCorrect: true },
+        { id: 'd2', label: 'A talplemez színe nem megfelelő.', isCorrect: false },
+      ],
+      points: 100,
+    })!;
+
+    const multiTask = createInteractiveTask([errTask], [faultyId, otherId], {
+      type: 'multi_object_recognition',
+      prompt: 'Jelöld ki mindkét elemet!',
+      points: 20,
+    })!;
+
+    const seqTask = createInteractiveTask([errTask, multiTask], '', {
+      type: 'execution_sequence',
+      prompt: 'Állítsd sorrendbe!',
+      sequenceItems: [
+        { id: 's1', label: '1. lépés' },
+        { id: 's2', label: '2. lépés' },
+      ],
+      points: 20,
+    })!;
+
+    const unknownTask = createInteractiveTask([errTask, multiTask, seqTask], 'UNKNOWN_EXTERNAL_ID', {
+      type: 'object_recognition',
+      prompt: 'Ismeretlen külső elem',
+      points: 10,
+    })!;
+
+    const externalProject = {
+      ...base,
+      objects: [],
+      externalObjectIds: [faultyId, otherId],
+      interactiveTasks: [errTask, multiTask, seqTask, unknownTask],
+    };
+
+    const serialized = serializeSceneProject(externalProject);
+    expect(serialized.externalObjectIds).toEqual([faultyId, otherId]);
+    // Unknown external ID is rejected, valid external IDs + sequence task are preserved
+    expect(serialized.interactiveTasks).toHaveLength(3);
+    expect(serialized.interactiveTasks![0].targetObjectId).toBe(faultyId);
+    expect(serialized.interactiveTasks![0].targetObjectIds).toEqual([faultyId]);
+    expect(serialized.interactiveTasks![1].targetObjectIds).toEqual([faultyId, otherId]);
+    expect(serialized.interactiveTasks![2].type).toBe('execution_sequence');
+
+    const restored = deserializeSceneProject(JSON.stringify(serialized));
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.externalObjectIds).toEqual([faultyId, otherId]);
+    expect(restored.value.interactiveTasks).toHaveLength(3);
+    expect(restored.value.interactiveTasks![0].targetObjectId).toBe(faultyId);
+
+    // Primitive scene: externalObjectIds must NOT be accepted when objects.length > 0
+    const primObj = createDefaultSceneObject('box', 1, 0);
+    const primTask = createInteractiveTask([], primObj.id, {
+      type: 'object_recognition',
+      prompt: 'Primitív elem',
+      points: 10,
+    })!;
+    const mixedProject = {
+      ...base,
+      objects: [primObj],
+      externalObjectIds: [faultyId],
+      interactiveTasks: [primTask, errTask],
+    };
+    const mixedSerialized = serializeSceneProject(mixedProject);
+    expect(mixedSerialized.externalObjectIds).toBeUndefined();
+    expect(mixedSerialized.interactiveTasks).toHaveLength(1);
+    expect(mixedSerialized.interactiveTasks![0].targetObjectId).toBe(primObj.id);
+  });
+
+  it('D) regression: primitive tasks (object_recognition, error_identification, multi_object_recognition, execution_sequence) remain intact', () => {
+    const base = createEmptySceneProject('cm');
+    const o1 = createDefaultSceneObject('box', 1, 0);
+    const o2 = createDefaultSceneObject('cylinder', 2, 1);
+
+    const t1 = createInteractiveTask([], o1.id, {
+      type: 'object_recognition',
+      prompt: 'Egy',
+      points: 10,
+    })!;
+    const t2 = createInteractiveTask([t1], [o1.id, o2.id], {
+      type: 'multi_object_recognition',
+      prompt: 'Több',
+      points: 20,
+    })!;
+    const t3 = createInteractiveTask([t1, t2], [o1.id], {
+      type: 'error_identification',
+      prompt: 'Hiba',
+      diagnosisOptions: [
+        { id: 'a', label: 'Helyes', isCorrect: true },
+        { id: 'b', label: 'Hibás', isCorrect: false },
+      ],
+      points: 30,
+    })!;
+    const t4 = createInteractiveTask([t1, t2, t3], '', {
+      type: 'execution_sequence',
+      prompt: 'Sorrend',
+      sequenceItems: [
+        { id: 'x1', label: 'Első' },
+        { id: 'x2', label: 'Második' },
+      ],
+      points: 40,
+    })!;
+
+    const json = serializeSceneProjectToJson({
+      ...base,
+      objects: [o1, o2],
+      interactiveTasks: [t1, t2, t3, t4],
+    });
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.interactiveTasks).toHaveLength(4);
+    expect(restored.value.interactiveTasks!.map((t) => t.type)).toEqual([
+      'object_recognition',
+      'multi_object_recognition',
+      'error_identification',
+      'execution_sequence',
+    ]);
   });
 });

@@ -92,6 +92,7 @@ import {
   evaluateErrorIdentificationObjectSelection,
   evaluateErrorIdentificationTask,
   evaluateProcessDecisionTask,
+  extractUniqueGlbMeshNodeNames,
   MAX_DECISION_OPTIONS,
   MIN_DECISION_OPTIONS,
   MAX_ERROR_DIAGNOSIS_OPTIONS,
@@ -354,6 +355,7 @@ function NumericAxisInput({
 export interface Model3DEditorModalProps {
   isOpen: boolean;
   initialSceneData?: Model3DSceneProject | null;
+  externalModelUrl?: string | null;
   partnerId?: string | null;
   onSaveScene?: (sceneData: Model3DSceneProject) => Promise<void> | void;
   onApplyExportedGlb?: (url: string, sceneData: Model3DSceneProject) => Promise<void> | void;
@@ -376,6 +378,7 @@ const PRIMITIVE_BUTTONS: Array<{
 export default function Model3DEditorModal({
   isOpen,
   initialSceneData,
+  externalModelUrl,
   partnerId,
   onSaveScene,
   onApplyExportedGlb,
@@ -420,6 +423,11 @@ export default function Model3DEditorModal({
   const [newTaskViewId, setNewTaskViewId] = useState('');
   const [newTaskAnimationStepId, setNewTaskAnimationStepId] = useState('');
   const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
+  const [externalGlbNodeNames, setExternalGlbNodeNames] = useState<string[]>([]);
+  const [externalGlbLoading, setExternalGlbLoading] = useState(false);
+  const [externalGlbError, setExternalGlbError] = useState<string | null>(null);
+  const [externalGlbSearch, setExternalGlbSearch] = useState('');
+  const [selectedExternalObjectId, setSelectedExternalObjectId] = useState<string | null>(null);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
@@ -500,8 +508,97 @@ export default function Model3DEditorModal({
     setIsUploadingGlb(false);
     setExportedGlb(null);
     setUploadedGlbUrl(null);
+    setExternalGlbNodeNames(initialSceneData?.externalObjectIds ?? []);
+    setExternalGlbLoading(false);
+    setExternalGlbError(null);
+    setExternalGlbSearch('');
+    setSelectedExternalObjectId(null);
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
+
+  useEffect(() => {
+    if (!isOpen || !externalModelUrl || project.objects.length > 0) return;
+    const trimmedUrl = externalModelUrl.trim();
+    if (!trimmedUrl) return;
+
+    let cancelled = false;
+    const abortController = new AbortController();
+    setExternalGlbLoading(true);
+    setExternalGlbError(null);
+
+    (async () => {
+      try {
+        const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+          import('three/examples/jsm/loaders/GLTFLoader.js'),
+          import('three/examples/jsm/loaders/DRACOLoader.js'),
+        ]);
+        const response = await fetch(trimmedUrl, { signal: abortController.signal });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const buffer = await response.arrayBuffer();
+        if (cancelled) return;
+
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('/draco/gltf/');
+        const gltfLoader = new GLTFLoader();
+        gltfLoader.setDRACOLoader(dracoLoader);
+
+        try {
+          const gltf = await new Promise<{
+            scene: {
+              traverse: (
+                cb: (obj: {
+                  name?: string;
+                  isMesh?: boolean;
+                  geometry?: { dispose?: () => void };
+                  material?: unknown;
+                }) => void,
+              ) => void;
+            };
+          }>((resolve, reject) => {
+            gltfLoader.parse(buffer, '', resolve, reject);
+          });
+
+          if (!cancelled) {
+            const names = extractUniqueGlbMeshNodeNames(gltf.scene);
+            setExternalGlbNodeNames(names);
+            setProject((prev) =>
+              prev.objects.length === 0 ? { ...prev, externalObjectIds: names } : prev,
+            );
+          }
+
+          gltf.scene.traverse((obj) => {
+            obj.geometry?.dispose?.();
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => (m as { dispose?: () => void })?.dispose?.());
+            } else if (obj.material) {
+              (obj.material as { dispose?: () => void }).dispose?.();
+            }
+          });
+        } finally {
+          dracoLoader.dispose();
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        setExternalGlbError(
+          err instanceof Error && err.message
+            ? `Külső GLB objektumok beolvasása sikertelen (${err.message}).`
+            : 'Külső GLB objektumok beolvasása sikertelen.',
+        );
+      } finally {
+        if (!cancelled) {
+          setExternalGlbLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
+  }, [isOpen, externalModelUrl, project.objects.length]);
 
   const currentProjectJson = useMemo(() => serializeSceneProjectToJson(project), [project]);
   const sortedLayers = useMemo(
@@ -2042,12 +2139,14 @@ export default function Model3DEditorModal({
                       <span className="text-[11px] font-bold text-[#E2E4E8] truncate">
                         {selectedObject
                           ? `${selectedObject.name}`
-                          : 'Kattints egy elemre a 3D-ben'}
+                          : selectedExternalObjectId
+                            ? selectedExternalObjectId
+                            : 'Kattints egy elemre vagy válassz lent'}
                       </span>
                     </div>
-                    {selectedObject && (
+                    {(selectedObject || selectedExternalObjectId) && (
                       <p className="text-[10px] font-mono text-[#AEB2BA] truncate">
-                        ID: {selectedObject.id}
+                        ID: {selectedObject ? selectedObject.id : selectedExternalObjectId}
                       </p>
                     )}
                   </>
@@ -2557,7 +2656,7 @@ export default function Model3DEditorModal({
                     !newTaskPrompt.trim() ||
                     sortedInteractiveTasks.length >= MAX_INTERACTIVE_TASKS ||
                     (newTaskType === 'object_recognition'
-                      ? !selectedObject
+                      ? !selectedObject && !selectedExternalObjectId
                       : newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds.length < 2
                         : newTaskType === 'execution_sequence'
@@ -2565,23 +2664,26 @@ export default function Model3DEditorModal({
                           : newTaskType === 'process_decision'
                             ? newTaskDecisionOptions.length < MIN_DECISION_OPTIONS ||
                               !newTaskDecisionOptions.some((o) => o.isCorrect)
-                            : (newTaskTargetIds.length === 0 && !selectedObject) ||
+                            : (newTaskTargetIds.length === 0 &&
+                                !selectedObject &&
+                                !selectedExternalObjectId) ||
                               newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
                               !newTaskDiagnosisOptions.some((o) => o.isCorrect))
                   }
                   onClick={() => {
                     const parsedPts = Number(newTaskPoints);
+                    const fallbackSingleId = selectedObject?.id ?? selectedExternalObjectId ?? '';
                     const targetArg =
                       newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds
                         : newTaskType === 'error_identification'
                           ? newTaskTargetIds.length > 0
                             ? newTaskTargetIds
-                            : selectedObject
-                              ? [selectedObject.id]
+                            : fallbackSingleId
+                              ? [fallbackSingleId]
                               : []
                           : newTaskType === 'object_recognition'
-                            ? selectedObject?.id ?? ''
+                            ? fallbackSingleId
                             : '';
                     const created = createInteractiveTask(
                       project.interactiveTasks ?? [],
@@ -2654,6 +2756,87 @@ export default function Model3DEditorModal({
                   <span>Új feladat hozzáadása</span>
                 </button>
               </div>
+
+              {project.objects.length === 0 &&
+                (externalModelUrl || externalGlbNodeNames.length > 0) && (() => {
+                  const query = externalGlbSearch.trim().toLowerCase();
+                  const filteredNodes = query
+                    ? externalGlbNodeNames.filter((n) => n.toLowerCase().includes(query))
+                    : externalGlbNodeNames;
+                  const isMultiTargetType =
+                    newTaskType === 'multi_object_recognition' ||
+                    newTaskType === 'error_identification';
+
+                  return (
+                    <div className="rounded-xl border border-[#55575E] bg-[#383A40] p-2.5 space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#E2E4E8]">
+                          Külső GLB objektumok ({externalGlbNodeNames.length} db)
+                        </span>
+                        {externalGlbLoading && (
+                          <span className="text-[10px] text-[#35C6A0]">Betöltés...</span>
+                        )}
+                      </div>
+                      {externalGlbError && (
+                        <p className="text-[10px] text-[#E05252]">{externalGlbError}</p>
+                      )}
+                      {externalGlbNodeNames.length > 0 && (
+                        <>
+                          <input
+                            type="text"
+                            placeholder="Keresés objektumnévre..."
+                            aria-label="Külső GLB objektumok keresése"
+                            value={externalGlbSearch}
+                            onChange={(e) => setExternalGlbSearch(e.target.value)}
+                            className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                          />
+                          <div className="max-h-40 overflow-y-auto space-y-1 pr-0.5">
+                            {filteredNodes.length === 0 ? (
+                              <p className="text-[10px] text-[#AEB2BA] italic">
+                                Nincs találat a keresésre.
+                              </p>
+                            ) : (
+                              filteredNodes.map((nodeName) => {
+                                const isChecked = isMultiTargetType
+                                  ? newTaskTargetIds.includes(nodeName)
+                                  : selectedExternalObjectId === nodeName;
+                                return (
+                                  <label
+                                    key={nodeName}
+                                    className={`flex items-center gap-1.5 rounded px-2 py-1 border text-[10px] font-mono cursor-pointer transition-colors ${
+                                      isChecked
+                                        ? 'border-[#397FE0] bg-[#397FE0]/20 text-white'
+                                        : 'border-[#55575E]/60 bg-[#282A2F] text-[#E2E4E8] hover:border-[#397FE0]/60'
+                                    }`}
+                                  >
+                                    <input
+                                      type={isMultiTargetType ? 'checkbox' : 'radio'}
+                                      name="external-glb-node-picker"
+                                      checked={isChecked}
+                                      onChange={() => {
+                                        if (isMultiTargetType) {
+                                          setNewTaskTargetIds((prev) =>
+                                            prev.includes(nodeName)
+                                              ? prev.filter((x) => x !== nodeName)
+                                              : [...prev, nodeName],
+                                          );
+                                        } else {
+                                          setSelectedExternalObjectId(nodeName);
+                                        }
+                                      }}
+                                      className="accent-[#397FE0] shrink-0"
+                                    />
+                                    <span className="truncate">{nodeName}</span>
+                                  </label>
+                                );
+                              })
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
 
               {isTaskPreviewActive && (() => {
                 const activePreviewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
@@ -3112,7 +3295,9 @@ export default function Model3DEditorModal({
                                     ? `Több objektum (${taskTargetIds.length} db)`
                                     : targetObj
                                       ? targetObj.name
-                                      : 'Ismeretlen objektum'}
+                                      : externalGlbNodeNames.includes(task.targetObjectId)
+                                        ? task.targetObjectId
+                                        : 'Ismeretlen objektum'}
                           </span>
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button

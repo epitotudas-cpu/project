@@ -225,6 +225,7 @@ export interface Model3DSceneProject {
   educationalViews?: Model3DEducationalView[];
   animationSteps?: Model3DAnimationStep[];
   interactiveTasks?: Model3DInteractiveTask[];
+  externalObjectIds?: string[];
   settings: Model3DSceneSettings;
 }
 
@@ -1557,6 +1558,40 @@ function dedupeValidObjectIds(rawIds: unknown, validObjectIds?: Set<string>): st
   return result;
 }
 
+export function sanitizeExternalObjectIds(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const trimmed = item.trim();
+    if (!trimmed || trimmed === 'world' || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result.length > 0 ? result : undefined;
+}
+
+export function extractUniqueGlbMeshNodeNames(root: {
+  traverse: (cb: (obj: { name?: string; isMesh?: boolean }) => void) => void;
+}): string[] {
+  const counts = new Map<string, number>();
+  const order: string[] = [];
+
+  root.traverse((obj) => {
+    if (!obj.isMesh || typeof obj.name !== 'string') return;
+    const trimmed = obj.name.trim();
+    if (!trimmed || trimmed === 'world') return;
+    const nextCount = (counts.get(trimmed) ?? 0) + 1;
+    counts.set(trimmed, nextCount);
+    if (nextCount === 1) {
+      order.push(trimmed);
+    }
+  });
+
+  return order.filter((name) => counts.get(name) === 1);
+}
+
 export function sanitizeInteractiveTasks(
   raw: unknown,
   validObjectIds: Set<string>,
@@ -2580,11 +2615,16 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   }));
 
   const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
+  const externalObjectIds =
+    objects.length === 0 ? sanitizeExternalObjectIds(project.externalObjectIds) : undefined;
+  const validTaskObjectIds = externalObjectIds
+    ? new Set([...seenObjIds, ...externalObjectIds])
+    : seenObjIds;
   const explodeConfig = sanitizeExplodeConfig(project.explodeConfig, seenObjIds);
   const clippingPlanes = sanitizeClippingPlanes(project.clippingPlanes);
   const educationalViews = sanitizeEducationalViews(project.educationalViews, seenObjIds);
   const animationSteps = sanitizeAnimationSteps(project.animationSteps, seenObjIds);
-  const interactiveTasks = sanitizeInteractiveTasks(project.interactiveTasks, seenObjIds);
+  const interactiveTasks = sanitizeInteractiveTasks(project.interactiveTasks, validTaskObjectIds);
   return {
     version: 1,
     unit,
@@ -2596,6 +2636,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     ...(educationalViews ? { educationalViews } : {}),
     ...(animationSteps ? { animationSteps } : {}),
     ...(interactiveTasks ? { interactiveTasks } : {}),
+    ...(externalObjectIds ? { externalObjectIds } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -2779,11 +2820,16 @@ export function deserializeSceneProject(
   }));
 
   const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
+  const externalObjectIds =
+    objects.length === 0 ? sanitizeExternalObjectIds(proj.externalObjectIds) : undefined;
+  const validTaskObjectIds = externalObjectIds
+    ? new Set([...seenIds, ...externalObjectIds])
+    : seenIds;
   const explodeConfig = sanitizeExplodeConfig(proj.explodeConfig, seenIds);
   const clippingPlanes = sanitizeClippingPlanes(proj.clippingPlanes);
   const educationalViews = sanitizeEducationalViews(proj.educationalViews, seenIds);
   const animationSteps = sanitizeAnimationSteps(proj.animationSteps, seenIds);
-  const interactiveTasks = sanitizeInteractiveTasks(proj.interactiveTasks, seenIds);
+  const interactiveTasks = sanitizeInteractiveTasks(proj.interactiveTasks, validTaskObjectIds);
 
   return {
     ok: true,
@@ -2799,6 +2845,7 @@ export function deserializeSceneProject(
       ...(educationalViews ? { educationalViews } : {}),
       ...(animationSteps ? { animationSteps } : {}),
       ...(interactiveTasks ? { interactiveTasks } : {}),
+      ...(externalObjectIds ? { externalObjectIds } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,

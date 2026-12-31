@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import fs from 'node:fs';
 import {
   createEmptySceneProject,
   createDefaultSceneObject,
@@ -514,5 +515,124 @@ test.describe('7F-3 Student Model3DViewer E2E (isolated local mock data)', () =>
     await setupIsolatedRoutes(page, courseData, glbBytes, attemptedWrites);
     await runFullStudentFlow(page);
     expect(attemptedWrites).toEqual([]);
+  });
+});
+
+test.describe('External GLB (objects: []) student Model3DViewer E2E', () => {
+  const realGlbPath =
+    'C:/Users/User/.gemini/antigravity/brain/8d78cc17-2448-4a3e-81a7-ad1909408243/.user_uploaded/media_1798736150855_0506cfdc.glb';
+
+  async function verifyExternalGlbViewer(page: Page, viewport: { width: number; height: number }) {
+    test.skip(!fs.existsSync(realGlbPath), 'Real column formwork GLB fixture not present on disk');
+    const glbBytes = fs.readFileSync(realGlbPath);
+    const faultyId = 'FAULTY_diagonal_brace_front_right_loose_upper_connection';
+
+    const base = createEmptySceneProject('m');
+    const errTask = createInteractiveTask([], [faultyId], {
+      type: 'error_identification',
+      title: 'Oszlopzsaluzat hibás merevítése',
+      prompt:
+        'Vizsgáld meg a 3D oszlopzsaluzatot, keresd meg a hibás merevítési kapcsolatot, majd válaszd ki a hiba szakmai okát.',
+      errorCategory: 'execution',
+      diagnosisOptions: [
+        {
+          id: 'd1',
+          label: 'A ferde támasz felső csatlakozása nincs megfelelően rögzítve.',
+          isCorrect: true,
+        },
+        { id: 'd2', label: 'A zsalutábla felülete túl sima.', isCorrect: false },
+        { id: 'd3', label: 'A zsaluzat magassága miatt minden ferde támasz felesleges.', isCorrect: false },
+        { id: 'd4', label: 'A talplemez színe nem megfelelő.', isCorrect: false },
+      ],
+      points: 100,
+    })!;
+
+    const project: Model3DSceneProject = {
+      ...base,
+      objects: [],
+      externalObjectIds: [faultyId, 'diagonal_brace_front_left', 'form_panel_front'],
+      interactiveTasks: [errTask],
+    };
+
+    const course = {
+      id: 'course-e2e-external-glb',
+      slug: MOCK_COURSE_SLUG,
+      title: 'Oszlopzsaluzat hibás merevítése',
+      subtitle: 'Zsaluzás és dúcolás',
+      category: 'Zsaluzás és dúcolás',
+      difficulty: 'Kezdő',
+      audience: 'Mindenki',
+      status: 'published',
+      estimated_minutes: 10,
+      related_quiz_ids: [],
+      created_at: '2026-12-31T10:00:00.000Z',
+      updated_at: '2026-12-31T10:00:00.000Z',
+      chapters: [
+        {
+          id: 'ch-ext-1',
+          title: '3D Hibaazonosítás',
+          duration_minutes: 10,
+          content: `[EPITOTUDAS_BLOCKS_DATA:${JSON.stringify({
+            blocks: [
+              {
+                id: 'blk-ext-1',
+                type: 'model_3d',
+                modelUrl: MOCK_MODEL_URL,
+                modelFormat: 'glb',
+                title: 'Oszlopzsaluzat hibás merevítése',
+                cameraControls: true,
+                autoRotate: false,
+                sceneData: project,
+              },
+            ],
+            seo: {},
+            sources: [],
+          })}]`,
+        },
+      ],
+    };
+
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+    const attemptedWrites: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.setViewportSize(viewport);
+    await setupIsolatedRoutes(page, course, glbBytes, attemptedWrites);
+    await page.goto(`/#course-detail/${MOCK_COURSE_SLUG}`, { waitUntil: 'domcontentloaded' });
+
+    const loadBtn = page.getByRole('button', { name: /3D modell betöltése/i });
+    await expect(loadBtn).toBeVisible({ timeout: 20_000 });
+    await loadBtn.click();
+
+    const taskRegion = page.getByRole('region', { name: 'Interaktív 3D feladatok' });
+    await expect(taskRegion).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20_000 });
+    await expect(taskRegion.getByText('1 / 1')).toBeVisible();
+    await expect(taskRegion.getByText('Pontszám: 0 / 100')).toBeVisible();
+    await expect(taskRegion.getByText('Oszlopzsaluzat hibás merevítése')).toBeVisible();
+
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasOverflow).toBe(false);
+    expect(consoleErrors).toEqual([]);
+    expect(pageErrors).toEqual([]);
+    expect(attemptedWrites).toEqual([]);
+  }
+
+  test('Desktop (1280x800): loads real external GLB and activates error_identification task without primitives', async ({
+    page,
+  }) => {
+    await verifyExternalGlbViewer(page, { width: 1280, height: 800 });
+  });
+
+  test('Mobile (390x844): loads real external GLB and activates error_identification task without overflow', async ({
+    page,
+  }) => {
+    await verifyExternalGlbViewer(page, { width: 390, height: 844 });
   });
 });

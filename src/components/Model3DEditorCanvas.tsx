@@ -375,6 +375,7 @@ export default function Model3DEditorCanvas({
       canvasEl.style.display = 'block';
       canvasEl.style.width = '100%';
       canvasEl.style.height = '100%';
+      canvasEl.style.touchAction = 'none';
       canvasEl.addEventListener('webglcontextlost', onContextLost);
       canvasEl.addEventListener('webglcontextrestored', onContextRestored);
 
@@ -427,6 +428,23 @@ export default function Model3DEditorCanvas({
       const orbit = new OrbitControls(camera, renderer.domElement);
       orbit.enableDamping = true;
       orbit.dampingFactor = 0.08;
+      orbit.enableRotate = true;
+      orbit.enableZoom = true;
+      orbit.enablePan = true;
+      orbit.rotateSpeed = 0.85;
+      orbit.minAzimuthAngle = -Infinity;
+      orbit.maxAzimuthAngle = Infinity;
+      orbit.minPolarAngle = 0.05;
+      orbit.maxPolarAngle = Math.PI - 0.05;
+      orbit.mouseButtons = {
+        LEFT: THREEModule.MOUSE.ROTATE,
+        MIDDLE: THREEModule.MOUSE.DOLLY,
+        RIGHT: THREEModule.MOUSE.PAN,
+      };
+      orbit.touches = {
+        ONE: THREEModule.TOUCH.ROTATE,
+        TWO: THREEModule.TOUCH.DOLLY_PAN,
+      };
       orbit.target.copy(defaultTarget);
       orbit.update();
       controls = orbit;
@@ -501,6 +519,7 @@ export default function Model3DEditorCanvas({
           suppressNextClick = false;
           return;
         }
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (isGizmoDraggingRef.current || isPreviewActiveRef.current || !canvasEl) return;
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
@@ -538,10 +557,10 @@ export default function Model3DEditorCanvas({
           rafId = null;
           return;
         }
+        rafId = null;
         renderNeeded = false;
         controls.update();
         renderer.render(scene, camera);
-        rafId = null;
       };
 
       const scheduleRender = () => {
