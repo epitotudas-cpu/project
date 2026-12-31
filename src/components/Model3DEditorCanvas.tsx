@@ -13,7 +13,7 @@ export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
-  onSelectObject: (id: string | null) => void;
+  onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
   onObjectTransform: (
     id: string,
     transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
@@ -137,12 +137,17 @@ export default function Model3DEditorCanvas({
     if (!transform || !boxHelper || !group) return;
 
     const targetId = selectedIdRef.current;
+    const targetObj = targetId
+      ? objectsRef.current.find((o) => o.id === targetId)
+      : undefined;
     const targetMesh = targetId
       ? group.children.find((c) => c.userData?.objectId === targetId)
       : undefined;
 
     if (targetMesh && targetMesh.visible) {
-      if (transform.object !== targetMesh) {
+      if (targetObj?.locked) {
+        transform.detach();
+      } else if (transform.object !== targetMesh) {
         transform.attach(targetMesh);
       }
       boxHelper.setFromObject(targetMesh);
@@ -305,6 +310,8 @@ export default function Model3DEditorCanvas({
         if (!attached) return;
         const objId = attached.userData?.objectId as string | undefined;
         if (!objId) return;
+        const targetObj = objectsRef.current.find((o) => o.id === objId);
+        if (targetObj?.locked) return;
         attached.scale.set(
           Math.max(attached.scale.x, MIN_GEOMETRY_SIZE_METERS),
           Math.max(attached.scale.y, MIN_GEOMETRY_SIZE_METERS),
@@ -347,6 +354,7 @@ export default function Model3DEditorCanvas({
         const firstHit = hits.find((h) => h.object.visible && h.object.userData?.objectId);
         onSelectObjectRef.current(
           firstHit ? String(firstHit.object.userData.objectId) : null,
+          { multi: e.ctrlKey || e.metaKey },
         );
       };
       canvasEl.addEventListener('pointerdown', onPointerDown);

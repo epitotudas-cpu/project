@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Box,
@@ -14,7 +14,19 @@ import {
   Move,
   X,
   Info,
+  Edit2,
+  Copy,
+  Trash2,
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  FolderPlus,
+  ChevronDown,
+  ChevronRight,
+  Ungroup,
 } from 'lucide-react';
+import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
 import {
   MAX_SCENE_OBJECTS,
@@ -22,15 +34,24 @@ import {
   applyObjectTransformMeters,
   createDefaultSceneObject,
   createEmptySceneProject,
+  createSceneGroupFromSelection,
+  dissolveSceneGroup,
+  duplicateSceneObject,
   fromMeters,
   normalizeHexColor,
   radiansToDegrees,
+  removeObjectFromGroup,
+  removeSceneObject,
+  renameSceneObject,
+  toggleSceneObjectLock,
+  toggleSceneObjectVisibility,
   updateObjectMaterialField,
   updateObjectPositionField,
   updateObjectRotationField,
   updateObjectScaleField,
   type Model3DMaterialType,
   type Model3DObjectPreset,
+  type Model3DSceneObject,
   type Model3DSceneProject,
   type Model3DTransformMode,
   type Model3DUnit,
@@ -111,12 +132,14 @@ function NumericAxisInput({
   value,
   step,
   min,
+  disabled = false,
   onCommit,
 }: {
   label: string;
   value: number;
   step?: number;
   min?: number;
+  disabled?: boolean;
   onCommit: (num: number) => void;
 }) {
   const [draft, setDraft] = useState<string>(() => String(value));
@@ -135,6 +158,7 @@ function NumericAxisInput({
         type="number"
         step={step ?? 'any'}
         min={min}
+        disabled={disabled}
         value={draft}
         onFocus={() => setFocused(true)}
         onBlur={() => {
@@ -153,7 +177,7 @@ function NumericAxisInput({
           if (typeof min === 'number' && parsed < min) return;
           onCommit(parsed);
         }}
-        className="w-full px-2 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+        className="w-full px-2 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
       />
     </label>
   );
@@ -179,9 +203,37 @@ const PRIMITIVE_BUTTONS: Array<{
 
 export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorModalProps) {
   const [project, setProject] = useState<Model3DSceneProject>(() => createEmptySceneProject('cm'));
-  const [selectedObjectId, setSelectedObjectId] = useState<string | null>(null);
+  const [selectedObjectIds, setSelectedObjectIds] = useState<string[]>([]);
   const [transformMode, setTransformMode] = useState<Model3DTransformMode>('translate');
   const [resetSignal, setResetSignal] = useState(0);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
+  const lastClickedIdRef = useRef<string | null>(null);
+  const escapeCancelRef = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (renamingId !== null) {
+        escapeCancelRef.current = true;
+        setRenamingId(null);
+        return;
+      }
+      if (pendingDeleteId !== null) {
+        setPendingDeleteId(null);
+        return;
+      }
+      onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
+  }, [isOpen, renamingId, pendingDeleteId, onClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -198,9 +250,47 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
     [],
   );
 
+  const handleSelectObject = useCallback(
+    (id: string | null, opts?: { multi?: boolean; shift?: boolean }) => {
+      if (!id) {
+        setSelectedObjectIds([]);
+        lastClickedIdRef.current = null;
+        return;
+      }
+
+      if (opts?.shift && lastClickedIdRef.current) {
+        const list = project.objects;
+        const startIdx = list.findIndex((o) => o.id === lastClickedIdRef.current);
+        const endIdx = list.findIndex((o) => o.id === id);
+        if (startIdx >= 0 && endIdx >= 0) {
+          const [lo, hi] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+          setSelectedObjectIds(list.slice(lo, hi + 1).map((o) => o.id));
+          return;
+        }
+      }
+
+      if (opts?.multi) {
+        setSelectedObjectIds((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+        );
+        lastClickedIdRef.current = id;
+        return;
+      }
+
+      setSelectedObjectIds([id]);
+      lastClickedIdRef.current = id;
+    },
+    [project.objects],
+  );
+
   if (!isOpen) return null;
 
-  const selectedObject = project.objects.find((o) => o.id === selectedObjectId) || null;
+  const primarySelectedId =
+    selectedObjectIds.length > 0 ? selectedObjectIds[selectedObjectIds.length - 1] : null;
+  const selectedObject = project.objects.find((o) => o.id === primarySelectedId) || null;
+  const pendingDeleteObject = pendingDeleteId
+    ? project.objects.find((o) => o.id === pendingDeleteId) || null
+    : null;
 
   const handleAddObject = (preset: Model3DObjectPreset) => {
     const nextObj = createDefaultSceneObject(
@@ -215,7 +305,45 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
         objects: [...prev.objects, nextObj],
       };
     });
-    setSelectedObjectId(nextObj.id);
+    setSelectedObjectIds([nextObj.id]);
+    lastClickedIdRef.current = nextObj.id;
+  };
+
+  const handleDuplicateObject = (obj: Model3DSceneObject) => {
+    const dup = duplicateSceneObject(obj, project.objects.length, project.unit);
+    if (!dup) return;
+    setProject((prev) => {
+      if (prev.objects.length >= MAX_SCENE_OBJECTS) return prev;
+      return {
+        ...prev,
+        objects: [...prev.objects, dup],
+      };
+    });
+    setSelectedObjectIds([dup.id]);
+    lastClickedIdRef.current = dup.id;
+  };
+
+  const handleCommitRename = (objId: string) => {
+    if (escapeCancelRef.current) {
+      escapeCancelRef.current = false;
+      setRenamingId(null);
+      return;
+    }
+    setProject((prev) => ({
+      ...prev,
+      objects: prev.objects.map((o) => {
+        if (o.id !== objId) return o;
+        return renameSceneObject(o, renameDraft) ?? o;
+      }),
+    }));
+    setRenamingId(null);
+  };
+
+  const handleCreateGroup = () => {
+    if (selectedObjectIds.length < 2) return;
+    const res = createSceneGroupFromSelection(project, selectedObjectIds);
+    if (!res) return;
+    setProject(res.project);
   };
 
   const handleUnitChange = (unit: Model3DUnit) => {
@@ -224,7 +352,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[1250] flex flex-col w-full h-[100dvh] bg-[#020617] text-[#f8fafc] overflow-hidden"
+      className="fixed inset-0 z-[1150] flex flex-col w-full h-[100dvh] bg-[#020617] text-[#f8fafc] overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="3D Szerkesztő Stúdió"
@@ -368,13 +496,26 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
           </div>
 
           <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                 Jelenet objektumai
               </p>
-              <span className="text-[11px] font-bold text-[#2dd4bf]">
-                {project.objects.length} / {MAX_SCENE_OBJECTS}
-              </span>
+              <div className="flex items-center gap-2">
+                {selectedObjectIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={handleCreateGroup}
+                    title="Kijelöltek csoportosítása"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#14b8a6]/20 text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/30 cursor-pointer"
+                  >
+                    <FolderPlus size={11} />
+                    <span>Csoport</span>
+                  </button>
+                )}
+                <span className="text-[11px] font-bold text-[#2dd4bf]">
+                  {project.objects.length} / {MAX_SCENE_OBJECTS}
+                </span>
+              </div>
             </div>
 
             {project.objects.length === 0 ? (
@@ -382,36 +523,319 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
                 Még nincs objektum a jelenetben. Kattints egy fenti formára!
               </p>
             ) : (
-              <ul className="space-y-1.5 max-h-40 lg:max-h-none overflow-y-auto">
-                {project.objects.map((obj) => {
-                  const isSelected = selectedObject?.id === obj.id;
+              <div className="space-y-2 max-h-48 lg:max-h-none overflow-y-auto">
+                {project.groups.map((grp) => {
+                  const groupObjects = project.objects.filter((o) => o.groupId === grp.id);
+                  const isCollapsed = Boolean(collapsedGroupIds[grp.id]);
                   return (
-                    <li key={obj.id}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedObjectId(obj.id)}
-                        className={`w-full text-left rounded-lg border px-2.5 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                          isSelected
-                            ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
-                            : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: obj.material.color }}
-                          />
-                          <span className="font-semibold truncate">{obj.name}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-400 shrink-0">
-                          {fromMeters(obj.dimensions.width, project.unit)}×
-                          {fromMeters(obj.dimensions.height, project.unit)} {project.unit}
-                        </span>
-                      </button>
-                    </li>
+                    <div key={grp.id} className="rounded-lg border border-white/10 bg-[#0f172a]/70 p-1.5 space-y-1">
+                      <div className="flex items-center justify-between gap-1 px-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCollapsedGroupIds((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))
+                          }
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200 hover:text-white cursor-pointer min-w-0"
+                        >
+                          {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                          <span className="truncate">{grp.name}</span>
+                          <span className="text-[10px] text-slate-400">({groupObjects.length})</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Csoport feloszlatása"
+                          onClick={() => setProject((prev) => dissolveSceneGroup(prev, grp.id))}
+                          className="p-1 rounded text-slate-400 hover:text-amber-300 hover:bg-white/5 cursor-pointer"
+                        >
+                          <Ungroup size={11} />
+                        </button>
+                      </div>
+                      {!isCollapsed && (
+                        <ul className="space-y-1 pl-1">
+                          {groupObjects.map((obj) => {
+                            const isSelected = selectedObjectIds.includes(obj.id);
+                            const isRenaming = renamingId === obj.id;
+                            return (
+                              <li
+                                key={obj.id}
+                                className={`rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+                                  isSelected
+                                    ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
+                                    : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
+                                } ${!obj.visible ? 'opacity-55' : ''}`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  {isRenaming ? (
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      aria-label="Objektum átnevezése"
+                                      value={renameDraft}
+                                      onFocus={() => {
+                                        escapeCancelRef.current = false;
+                                      }}
+                                      onChange={(e) => setRenameDraft(e.target.value)}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          e.nativeEvent.stopImmediatePropagation();
+                                          handleCommitRename(obj.id);
+                                        } else if (e.key === 'Escape') {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          e.nativeEvent.stopImmediatePropagation();
+                                          escapeCancelRef.current = true;
+                                          setRenamingId(null);
+                                        }
+                                      }}
+                                      onBlur={() => handleCommitRename(obj.id)}
+                                      className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={(e) =>
+                                        handleSelectObject(obj.id, {
+                                          multi: e.ctrlKey || e.metaKey,
+                                          shift: e.shiftKey,
+                                        })
+                                      }
+                                      onDoubleClick={() => {
+                                        setRenamingId(obj.id);
+                                        setRenameDraft(obj.name);
+                                      }}
+                                      className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                                    >
+                                      <span
+                                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                                        style={{ backgroundColor: obj.material.color }}
+                                      />
+                                      <span className="font-semibold truncate">{obj.name}</span>
+                                    </button>
+                                  )}
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      title="Kivétel a csoportból"
+                                      onClick={() =>
+                                        setProject((prev) => removeObjectFromGroup(prev, obj.id))
+                                      }
+                                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                    >
+                                      <Ungroup size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Átnevezés"
+                                      onClick={() => {
+                                        setRenamingId(obj.id);
+                                        setRenameDraft(obj.name);
+                                      }}
+                                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                    >
+                                      <Edit2 size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={obj.visible ? 'Elrejtés' : 'Megjelenítés'}
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          objects: prev.objects.map((o) =>
+                                            o.id === obj.id ? toggleSceneObjectVisibility(o) : o,
+                                          ),
+                                        }))
+                                      }
+                                      className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                                    >
+                                      {obj.visible ? <Eye size={11} /> : <EyeOff size={11} />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title={obj.locked ? 'Feloldás' : 'Zárolás'}
+                                      onClick={() =>
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          objects: prev.objects.map((o) =>
+                                            o.id === obj.id ? toggleSceneObjectLock(o) : o,
+                                          ),
+                                        }))
+                                      }
+                                      className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
+                                        obj.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                                      }`}
+                                    >
+                                      {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Duplikálás"
+                                      disabled={project.objects.length >= MAX_SCENE_OBJECTS}
+                                      onClick={() => handleDuplicateObject(obj)}
+                                      className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <Copy size={11} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      title="Törlés"
+                                      onClick={() => setPendingDeleteId(obj.id)}
+                                      className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  </div>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
                   );
                 })}
-              </ul>
+
+                <ul className="space-y-1.5">
+                  {project.objects
+                    .filter((o) => !o.groupId || !project.groups.some((g) => g.id === o.groupId))
+                    .map((obj) => {
+                      const isSelected = selectedObjectIds.includes(obj.id);
+                      const isRenaming = renamingId === obj.id;
+                      return (
+                        <li
+                          key={obj.id}
+                          className={`rounded-lg border px-2 py-1.5 text-xs transition-colors ${
+                            isSelected
+                              ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
+                              : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
+                          } ${!obj.visible ? 'opacity-55' : ''}`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            {isRenaming ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                aria-label="Objektum átnevezése"
+                                value={renameDraft}
+                                onFocus={() => {
+                                  escapeCancelRef.current = false;
+                                }}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.nativeEvent.stopImmediatePropagation();
+                                    handleCommitRename(obj.id);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.nativeEvent.stopImmediatePropagation();
+                                    escapeCancelRef.current = true;
+                                    setRenamingId(null);
+                                  }
+                                }}
+                                onBlur={() => handleCommitRename(obj.id)}
+                                className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) =>
+                                  handleSelectObject(obj.id, {
+                                    multi: e.ctrlKey || e.metaKey,
+                                    shift: e.shiftKey,
+                                  })
+                                }
+                                onDoubleClick={() => {
+                                  setRenamingId(obj.id);
+                                  setRenameDraft(obj.name);
+                                }}
+                                className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: obj.material.color }}
+                                />
+                                <span className="font-semibold truncate">{obj.name}</span>
+                              </button>
+                            )}
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              <button
+                                type="button"
+                                title="Átnevezés"
+                                onClick={() => {
+                                  setRenamingId(obj.id);
+                                  setRenameDraft(obj.name);
+                                }}
+                                className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                              >
+                                <Edit2 size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                title={obj.visible ? 'Elrejtés' : 'Megjelenítés'}
+                                onClick={() =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    objects: prev.objects.map((o) =>
+                                      o.id === obj.id ? toggleSceneObjectVisibility(o) : o,
+                                    ),
+                                  }))
+                                }
+                                className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                              >
+                                {obj.visible ? <Eye size={11} /> : <EyeOff size={11} />}
+                              </button>
+                              <button
+                                type="button"
+                                title={obj.locked ? 'Feloldás' : 'Zárolás'}
+                                onClick={() =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    objects: prev.objects.map((o) =>
+                                      o.id === obj.id ? toggleSceneObjectLock(o) : o,
+                                    ),
+                                  }))
+                                }
+                                className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
+                                  obj.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                                }`}
+                              >
+                                {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                              </button>
+                              <button
+                                type="button"
+                                title="Duplikálás"
+                                disabled={project.objects.length >= MAX_SCENE_OBJECTS}
+                                onClick={() => handleDuplicateObject(obj)}
+                                className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              >
+                                <Copy size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                title="Törlés"
+                                onClick={() => setPendingDeleteId(obj.id)}
+                                className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 pl-4">
+                            <span>{obj.primitiveType}</span>
+                            <span>
+                              {fromMeters(obj.dimensions.width, project.unit)}×
+                              {fromMeters(obj.dimensions.height, project.unit)} {project.unit}
+                            </span>
+                          </div>
+                        </li>
+                      );
+                    })}
+                </ul>
+              </div>
             )}
           </div>
         </aside>
@@ -422,7 +846,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
             objects={project.objects}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
-            onSelectObject={setSelectedObjectId}
+            onSelectObject={handleSelectObject}
             onObjectTransform={handleObjectTransform}
             showGrid={project.settings.showGrid}
             showAxes={project.settings.showAxes}
@@ -432,7 +856,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
           />
         </main>
 
-        {/* Right Panel: Numeric Inspector */}
+        {/* Right Panel: Numeric & Material Inspector */}
         <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0b1324] p-3 flex flex-col gap-3 lg:overflow-y-auto">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
@@ -441,7 +865,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
             {selectedObject && (
               <button
                 type="button"
-                onClick={() => setSelectedObjectId(null)}
+                onClick={() => setSelectedObjectIds([])}
                 className="text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
               >
                 Kijelölés törlése
@@ -451,12 +875,25 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
 
           {selectedObject ? (
             <div className="space-y-3">
-              <div className="rounded-xl border border-[#14b8a6]/30 bg-[#0f172a] p-2.5 flex items-center gap-2">
-                <span
-                  className="w-3 h-3 rounded-full shrink-0"
-                  style={{ backgroundColor: selectedObject.material.color }}
-                />
-                <span className="text-xs font-bold truncate">{selectedObject.name}</span>
+              {selectedObjectIds.length > 1 && (
+                <div className="rounded-lg border border-[#14b8a6]/30 bg-[#0b2a4a]/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#2dd4bf]">
+                  {selectedObjectIds.length} objektum kijelölve (elsődleges szerkesztése)
+                </div>
+              )}
+
+              <div className="rounded-xl border border-[#14b8a6]/30 bg-[#0f172a] p-2.5 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedObject.material.color }}
+                  />
+                  <span className="text-xs font-bold truncate">{selectedObject.name}</span>
+                </div>
+                {selectedObject.locked && (
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 shrink-0">
+                    <Lock size={11} /> Zárolt
+                  </span>
+                )}
               </div>
 
               <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2">
@@ -468,6 +905,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
                     <NumericAxisInput
                       key={`pos-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
+                      disabled={selectedObject.locked}
                       value={fromMeters(selectedObject.position[axis], project.unit)}
                       step={project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.1}
                       onCommit={(val) =>
@@ -493,6 +931,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
                     <NumericAxisInput
                       key={`rot-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
+                      disabled={selectedObject.locked}
                       value={radiansToDegrees(selectedObject.rotation[axis])}
                       step={5}
                       onCommit={(val) =>
@@ -518,6 +957,7 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
                     <NumericAxisInput
                       key={`scale-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
+                      disabled={selectedObject.locked}
                       value={Math.round(selectedObject.scale[axis] * 1000) / 1000}
                       step={0.1}
                       min={MIN_GEOMETRY_SIZE_METERS}
@@ -688,6 +1128,26 @@ export default function Model3DEditorModal({ isOpen, onClose }: Model3DEditorMod
           )}
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteObject)}
+        title="Objektum törlése"
+        message={`Biztosan törlöd a(z) "${pendingDeleteObject?.name || 'objektum'}" elemet a jelenetből?`}
+        confirmLabel="Törlés"
+        cancelLabel="Mégse"
+        destructive
+        onCancel={() => setPendingDeleteId(null)}
+        onConfirm={() => {
+          if (!pendingDeleteObject) return;
+          const deleteId = pendingDeleteObject.id;
+          setProject((prev) => removeSceneObject(prev, deleteId));
+          setSelectedObjectIds((prev) => prev.filter((id) => id !== deleteId));
+          if (lastClickedIdRef.current === deleteId) {
+            lastClickedIdRef.current = null;
+          }
+          setPendingDeleteId(null);
+        }}
+      />
     </div>
   );
 

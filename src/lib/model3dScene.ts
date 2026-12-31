@@ -136,7 +136,7 @@ export function updateObjectPositionField(
   displayValue: number,
   unit: Model3DUnit,
 ): Model3DSceneObject | null {
-  if (!Number.isFinite(displayValue)) return null;
+  if (obj.locked || !Number.isFinite(displayValue)) return null;
   const meters = toMeters(displayValue, unit);
   if (!Number.isFinite(meters)) return null;
   return {
@@ -153,7 +153,7 @@ export function updateObjectRotationField(
   axis: keyof Model3DVec3,
   degreesValue: number,
 ): Model3DSceneObject | null {
-  if (!Number.isFinite(degreesValue)) return null;
+  if (obj.locked || !Number.isFinite(degreesValue)) return null;
   const rad = degreesToRadians(degreesValue);
   if (!Number.isFinite(rad)) return null;
   return {
@@ -170,7 +170,9 @@ export function updateObjectScaleField(
   axis: keyof Model3DVec3,
   scaleValue: number,
 ): Model3DSceneObject | null {
-  if (!Number.isFinite(scaleValue) || scaleValue < MIN_GEOMETRY_SIZE_METERS) return null;
+  if (obj.locked || !Number.isFinite(scaleValue) || scaleValue < MIN_GEOMETRY_SIZE_METERS) {
+    return null;
+  }
   return {
     ...obj,
     scale: {
@@ -188,6 +190,7 @@ export function applyObjectTransformMeters(
     scale: Model3DVec3;
   },
 ): Model3DSceneObject {
+  if (obj.locked) return obj;
   const safeNum = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
   const safeScale = (v: number, fallback: number) =>
     Number.isFinite(v) ? Math.max(v, MIN_GEOMETRY_SIZE_METERS) : fallback;
@@ -607,4 +610,125 @@ export function parseSceneProjectJson(
   } catch {
     return { ok: false, error: 'Hibás JSON formátum a 3D projektadatokban.' };
   }
+}
+
+export function renameSceneObject(
+  obj: Model3DSceneObject,
+  rawName: string,
+): Model3DSceneObject | null {
+  if (typeof rawName !== 'string') return null;
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  return {
+    ...obj,
+    name: trimmed,
+  };
+}
+
+export function duplicateSceneObject(
+  obj: Model3DSceneObject,
+  currentObjectCount: number,
+  unit: Model3DUnit,
+): Model3DSceneObject | null {
+  if (currentObjectCount >= MAX_SCENE_OBJECTS) return null;
+  const offsetDisplay = unit === 'mm' ? 250 : unit === 'cm' ? 25 : 0.25;
+  const offsetMeters = toMeters(offsetDisplay, unit);
+  const newId = `obj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  return {
+    ...obj,
+    id: newId,
+    name: `${obj.name} (másolat)`,
+    dimensions: { ...obj.dimensions },
+    position: {
+      x: obj.position.x + offsetMeters,
+      y: obj.position.y,
+      z: obj.position.z + offsetMeters,
+    },
+    rotation: { ...obj.rotation },
+    scale: { ...obj.scale },
+    material: { ...obj.material },
+    visible: obj.visible,
+    locked: obj.locked,
+    groupId: obj.groupId,
+  };
+}
+
+export function removeSceneObject(
+  project: Model3DSceneProject,
+  objectId: string,
+): Model3DSceneProject {
+  return {
+    ...project,
+    objects: project.objects.filter((o) => o.id !== objectId),
+  };
+}
+
+export function toggleSceneObjectVisibility(obj: Model3DSceneObject): Model3DSceneObject {
+  return {
+    ...obj,
+    visible: !obj.visible,
+  };
+}
+
+export function toggleSceneObjectLock(obj: Model3DSceneObject): Model3DSceneObject {
+  return {
+    ...obj,
+    locked: !obj.locked,
+  };
+}
+
+export function createSceneGroupFromSelection(
+  project: Model3DSceneProject,
+  objectIds: string[],
+  rawName?: string,
+): { project: Model3DSceneProject; group: Model3DSceneGroup } | null {
+  const idSet = new Set(objectIds);
+  if (idSet.size === 0) return null;
+  const existingTargets = project.objects.filter((o) => idSet.has(o.id));
+  if (existingTargets.length === 0) return null;
+
+  const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+  const group: Model3DSceneGroup = {
+    id: `grp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed || `Csoport #${project.groups.length + 1}`,
+    visible: true,
+    locked: false,
+  };
+
+  return {
+    group,
+    project: {
+      ...project,
+      groups: [...project.groups, group],
+      objects: project.objects.map((o) =>
+        idSet.has(o.id) ? { ...o, groupId: group.id } : o,
+      ),
+    },
+  };
+}
+
+export function removeObjectFromGroup(
+  project: Model3DSceneProject,
+  objectId: string,
+): Model3DSceneProject {
+  return {
+    ...project,
+    objects: project.objects.map((o) =>
+      o.id === objectId ? { ...o, groupId: null } : o,
+    ),
+  };
+}
+
+export function dissolveSceneGroup(
+  project: Model3DSceneProject,
+  groupId: string,
+): Model3DSceneProject {
+  return {
+    ...project,
+    groups: project.groups.filter((g) => g.id !== groupId),
+    objects: project.objects.map((o) =>
+      o.groupId === groupId ? { ...o, groupId: null } : o,
+    ),
+  };
 }

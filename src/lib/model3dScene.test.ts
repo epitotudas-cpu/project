@@ -18,6 +18,14 @@ import {
   DEFAULT_MATERIAL_SPEC,
   normalizeHexColor,
   updateObjectMaterialField,
+  renameSceneObject,
+  duplicateSceneObject,
+  removeSceneObject,
+  toggleSceneObjectVisibility,
+  toggleSceneObjectLock,
+  createSceneGroupFromSelection,
+  removeObjectFromGroup,
+  dissolveSceneGroup,
 } from './model3dScene';
 
 describe('model3dScene (7C-0)', () => {
@@ -168,5 +176,71 @@ describe('model3dScene (7C-0)', () => {
     expect(updateObjectMaterialField(obj1, { color: 'bad' })).toBeNull();
     expect(updateObjectMaterialField(obj1, { roughness: Number.NaN })).toBeNull();
     expect(updateObjectMaterialField(obj1, { opacity: Number.POSITIVE_INFINITY })).toBeNull();
+  });
+
+  it('supports rename, duplicate (with offset, unique ID, material clone, limit), delete, visibility, lock, and groups (7C-4)', () => {
+    let project = createEmptySceneProject('cm');
+    const cube = createDefaultSceneObject('cube', 1, 0);
+    const sphere = createDefaultSceneObject('sphere', 2, 1);
+    project.objects.push(cube, sphere);
+
+    // Rename
+    expect(renameSceneObject(cube, '   ')).toBeNull();
+    const renamed = renameSceneObject(cube, '  Tartóoszlop  ');
+    expect(renamed).not.toBeNull();
+    expect(renamed!.id).toBe(cube.id);
+    expect(renamed!.name).toBe('Tartóoszlop');
+
+    // Duplicate
+    const styled = updateObjectMaterialField(renamed!, {
+      color: '#FF5500',
+      roughness: 0.3,
+      metalness: 0.8,
+      opacity: 0.7,
+    })!;
+    const dup = duplicateSceneObject(styled, project.objects.length, 'cm');
+    expect(dup).not.toBeNull();
+    expect(dup!.id).not.toBe(styled.id);
+    expect(dup!.name).toBe('Tartóoszlop (másolat)');
+    expect(dup!.position.x).toBeCloseTo(styled.position.x + 0.25, 5);
+    expect(dup!.position.z).toBeCloseTo(styled.position.z + 0.25, 5);
+    expect(dup!.material).toEqual(styled.material);
+    expect(dup!.material).not.toBe(styled.material);
+    expect(duplicateSceneObject(styled, MAX_SCENE_OBJECTS, 'cm')).toBeNull();
+
+    // Visibility & Lock
+    const hidden = toggleSceneObjectVisibility(styled);
+    expect(hidden.visible).toBe(false);
+    expect(toggleSceneObjectVisibility(hidden).visible).toBe(true);
+
+    const locked = toggleSceneObjectLock(styled);
+    expect(locked.locked).toBe(true);
+    expect(updateObjectPositionField(locked, 'x', 500, 'cm')).toBeNull();
+    expect(updateObjectRotationField(locked, 'y', 45)).toBeNull();
+    expect(updateObjectScaleField(locked, 'z', 2)).toBeNull();
+    expect(applyObjectTransformMeters(locked, {
+      position: { x: 9, y: 9, z: 9 },
+      rotation: { x: 1, y: 1, z: 1 },
+      scale: { x: 2, y: 2, z: 2 },
+    })).toBe(locked);
+
+    // Grouping & Dissolve
+    const grouped = createSceneGroupFromSelection(project, [cube.id, sphere.id], 'Födém');
+    expect(grouped).not.toBeNull();
+    project = grouped!.project;
+    expect(project.groups).toHaveLength(1);
+    expect(project.objects.every((o) => o.groupId === grouped!.group.id)).toBe(true);
+
+    project = removeObjectFromGroup(project, cube.id);
+    expect(project.objects.find((o) => o.id === cube.id)?.groupId).toBeNull();
+
+    project = dissolveSceneGroup(project, grouped!.group.id);
+    expect(project.groups).toHaveLength(0);
+    expect(project.objects.every((o) => o.groupId === null)).toBe(true);
+
+    // Delete
+    project = removeSceneObject(project, cube.id);
+    expect(project.objects).toHaveLength(1);
+    expect(project.objects[0].id).toBe(sphere.id);
   });
 });
