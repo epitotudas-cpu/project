@@ -32,6 +32,7 @@ import {
   evaluateErrorIdentificationTask,
   evaluateExecutionSequenceTask,
   evaluateMultiObjectTaskSelection,
+  evaluateProcessDecisionTask,
   getClippingPlaneNormalAndConstant,
   getDisplayPosition,
   sanitizeAnimationSteps,
@@ -41,6 +42,7 @@ import {
   type ErrorIdentificationEvaluation,
   type ErrorIdentificationObjectEvaluation,
   type ExecutionSequenceEvaluation,
+  type ProcessDecisionEvaluation,
   type Model3DAnimationStep,
   type Model3DCameraPose,
   type Model3DExplodeConfig,
@@ -605,6 +607,8 @@ export default function Model3DViewer({
     errorObjectEval: ErrorIdentificationObjectEvaluation | null;
     errorDiagnosisIds: string[];
     errorFinalEval: ErrorIdentificationEvaluation | null;
+    decisionSelectedIds: string[];
+    decisionEvaluation: ProcessDecisionEvaluation | null;
     finished: boolean;
   }>({
     currentIndex: 0,
@@ -619,6 +623,8 @@ export default function Model3DViewer({
     errorObjectEval: null,
     errorDiagnosisIds: [],
     errorFinalEval: null,
+    decisionSelectedIds: [],
+    decisionEvaluation: null,
     finished: false,
   });
   const [animState, setAnimState] = useState<{
@@ -670,7 +676,7 @@ export default function Model3DViewer({
     if (tasks.length === 0 || sess.finished) return;
     const currentTask = tasks[sess.currentIndex];
     if (!currentTask || !pickedId) return;
-    if (currentTask.type === 'execution_sequence') return;
+    if (currentTask.type === 'execution_sequence' || currentTask.type === 'process_decision') return;
 
     if (currentTask.type === 'multi_object_recognition') {
       setTaskSession((prev) => {
@@ -818,6 +824,30 @@ export default function Model3DViewer({
     });
   }, []);
 
+  const handleSubmitProcessDecisionTask = useCallback(() => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.decisionEvaluation !== null) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task || task.type !== 'process_decision') return prev;
+      const evalResult = evaluateProcessDecisionTask(task, prev.decisionSelectedIds);
+      const alreadySolved = prev.completedIds.includes(task.id);
+      const prevBest = prev.perTaskPoints[task.id] ?? 0;
+      const nextBest = Math.max(prevBest, evalResult.earnedPoints);
+      const nextMap = { ...prev.perTaskPoints, [task.id]: nextBest };
+      const nextTotal =
+        Math.round(Object.values(nextMap).reduce((sum, v) => sum + v, 0) * 100) / 100;
+      const markSolved = evalResult.isCorrect || evalResult.earnedPoints > 0;
+      return {
+        ...prev,
+        completedIds:
+          markSolved && !alreadySolved ? [...prev.completedIds, task.id] : prev.completedIds,
+        perTaskPoints: nextMap,
+        earnedPoints: nextTotal,
+        decisionEvaluation: evalResult,
+      };
+    });
+  }, []);
+
   const handleMoveStudentSequenceItem = useCallback((itemId: string, direction: 'up' | 'down') => {
     setTaskSession((prev) => {
       if (prev.finished || prev.sequenceEvaluation !== null) return prev;
@@ -873,6 +903,8 @@ export default function Model3DViewer({
       errorObjectEval: null,
       errorDiagnosisIds: [],
       errorFinalEval: null,
+      decisionSelectedIds: [],
+      decisionEvaluation: null,
       finished: false,
     });
   }, [savedClippingPlanes.length, savedViews.length, savedAnimationSteps.length, activeInteractiveTasks]);
@@ -1939,6 +1971,8 @@ export default function Model3DViewer({
                     errorObjectEval: null,
                     errorDiagnosisIds: [],
                     errorFinalEval: null,
+                    decisionSelectedIds: [],
+                    decisionEvaluation: null,
                     finished: false,
                   });
                 }}
@@ -1953,7 +1987,8 @@ export default function Model3DViewer({
               const currentTask = activeInteractiveTasks[taskSession.currentIndex];
               if (!currentTask) return null;
               const isSequence = currentTask.type === 'execution_sequence';
-              if (!isSequence && !canApplyExplode) {
+              const isDecision = currentTask.type === 'process_decision';
+              if (!isSequence && !isDecision && !canApplyExplode) {
                 return (
                   <p className="text-xs text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-lg px-3 py-2">
                     Ehhez a korábbi 3D modellhez nem tartoznak egyedi objektumazonosítók, ezért a kattintásos feladatok nem indíthatók.
@@ -1979,6 +2014,8 @@ export default function Model3DViewer({
                       errorObjectEval: null,
                       errorDiagnosisIds: [],
                       errorFinalEval: null,
+                      decisionSelectedIds: [],
+                      decisionEvaluation: null,
                     };
                   }
                   const nextIdx = prev.currentIndex + 1;
@@ -1997,9 +2034,167 @@ export default function Model3DViewer({
                     errorObjectEval: null,
                     errorDiagnosisIds: [],
                     errorFinalEval: null,
+                    decisionSelectedIds: [],
+                    decisionEvaluation: null,
                   };
                 });
               };
+
+              if (isDecision) {
+                const decOptions = currentTask.decisionOptions ?? [];
+                const isMultiDec = decOptions.filter((o) => o.isCorrect).length > 1;
+                const decEval = taskSession.decisionEvaluation;
+                const selectedFeedbacks = decOptions
+                  .filter((o) => taskSession.decisionSelectedIds.includes(o.id) && o.feedback)
+                  .map((o) => o.feedback!);
+
+                return (
+                  <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        {currentTask.title && (
+                          <p className="text-[11px] font-extrabold text-[#5eead4]">
+                            {currentTask.title}
+                          </p>
+                        )}
+                        <p className="text-xs font-bold text-white leading-relaxed break-words">
+                          {currentTask.prompt}
+                        </p>
+                      </div>
+                      {typeof currentTask.points === 'number' && currentTask.points > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-[#e2e8f0] shrink-0">
+                          {currentTask.points} pont
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-[10px] text-[#94a3b8]">
+                      {isMultiDec ? 'Több helyes válasz is jelölhető.' : 'Válaszd ki a helyes következő lépést!'}
+                    </p>
+
+                    <div className="space-y-1.5">
+                      {decOptions.map((opt) => {
+                        const selected = taskSession.decisionSelectedIds.includes(opt.id);
+                        return (
+                          <label
+                            key={opt.id}
+                            className={`min-h-[44px] sm:min-h-[36px] flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                              decEval
+                                ? opt.isCorrect
+                                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                                  : selected
+                                    ? 'border-rose-400/50 bg-rose-500/15 text-rose-100'
+                                    : 'border-white/10 bg-[#081e36]/60 text-[#94a3b8]'
+                                : selected
+                                  ? 'border-[#2dd4bf] bg-[#14b8a6]/15 text-white cursor-pointer'
+                                  : 'border-white/15 bg-[#081e36] text-[#e2e8f0] hover:border-[#2dd4bf]/60 cursor-pointer'
+                            }`}
+                          >
+                            <input
+                              type={isMultiDec ? 'checkbox' : 'radio'}
+                              name={`process-dec-${currentTask.id}`}
+                              disabled={decEval !== null}
+                              checked={selected}
+                              onChange={() => {
+                                if (decEval !== null) return;
+                                setTaskSession((prev) => ({
+                                  ...prev,
+                                  decisionSelectedIds: isMultiDec
+                                    ? prev.decisionSelectedIds.includes(opt.id)
+                                      ? prev.decisionSelectedIds.filter((x) => x !== opt.id)
+                                      : [...prev.decisionSelectedIds, opt.id]
+                                    : [opt.id],
+                                }));
+                              }}
+                              className="accent-[#14b8a6] shrink-0"
+                            />
+                            <span className="break-words leading-snug">{opt.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+
+                    {!decEval ? (
+                      <button
+                        type="button"
+                        disabled={taskSession.decisionSelectedIds.length === 0}
+                        onClick={handleSubmitProcessDecisionTask}
+                        className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>Ellenőrzés</span>
+                      </button>
+                    ) : (
+                      <div className="space-y-2">
+                        <div
+                          className={`text-xs rounded-md px-2.5 py-2 space-y-1 border ${
+                            decEval.isCorrect
+                              ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                              : decEval.earnedPoints > 0
+                                ? 'text-teal-100 bg-teal-500/15 border-teal-400/30'
+                                : 'text-rose-200 bg-rose-500/15 border-rose-400/30'
+                          }`}
+                        >
+                          <p className="font-bold">
+                            {decEval.isCorrect
+                              ? 'Helyes kivitelezési lépés!'
+                              : decEval.earnedPoints > 0
+                                ? `Részben helyes válasz (${decEval.earnedPoints} / ${decEval.maxPoints} pont)`
+                                : 'A választott lépés nem pontos.'}
+                          </p>
+                          {decEval.maxPoints > 0 && (
+                            <p className="text-[11px]">
+                              Elért pont: {decEval.earnedPoints} / {decEval.maxPoints}
+                            </p>
+                          )}
+                          <p className="text-[11px] text-[#e2e8f0] break-words">
+                            Helyes válasz:{' '}
+                            {decOptions
+                              .filter((o) => o.isCorrect)
+                              .map((o) => o.label)
+                              .join(', ')}
+                          </p>
+                          {selectedFeedbacks.map((fb, fIdx) => (
+                            <p key={fIdx} className="text-[11px] text-[#cbd5e1] italic break-words">
+                              {fb}
+                            </p>
+                          ))}
+                          {currentTask.explanation && (
+                            <p className="text-[#e2e8f0] leading-relaxed break-words">
+                              {currentTask.explanation}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskSession((prev) => ({
+                                ...prev,
+                                decisionSelectedIds: [],
+                                decisionEvaluation: null,
+                              }))
+                            }
+                            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                          >
+                            <RotateCcw size={12} />
+                            <span>Újrapróbálás</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={goNextTask}
+                            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                          >
+                            <span>{isLast ? 'Összegzés' : 'Következő feladat'}</span>
+                            <ChevronRight size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
 
               if (isError) {
                 const diagOptions = currentTask.diagnosisOptions ?? [];

@@ -109,10 +109,38 @@ function buildTestSceneAndCourse(): { project: Model3DSceneProject; course: Reco
     points: 20,
   })!;
 
+  const t5 = createInteractiveTask([t1, t2, t3, t4], '', {
+    type: 'process_decision',
+    title: '5. feladat – Kivitelezési döntés',
+    prompt: 'Mi a következő helyes lépés betonozás előtt?',
+    decisionOptions: [
+      {
+        id: 'dec-ok',
+        label: 'A betonacél-elhelyezés és betonfedés ellenőrzése',
+        isCorrect: true,
+        feedback: 'Betonozás előtt a vasalás ellenőrzése kötelező.',
+      },
+      {
+        id: 'dec-bad1',
+        label: 'A zsaluzat azonnali eltávolítása',
+        isCorrect: false,
+        feedback: 'A zsaluzat nem bontható el betonozás előtt.',
+      },
+      {
+        id: 'dec-bad2',
+        label: 'A födém terhelése',
+        isCorrect: false,
+        feedback: 'Friss vagy öntetlen szerkezet nem terhelhető.',
+      },
+    ],
+    explanation: 'A betonozás előtti átvétel védi a szerkezet teherbírását.',
+    points: 30,
+  })!;
+
   const project: Model3DSceneProject = {
     ...base,
     objects: [objLeft, objRight],
-    interactiveTasks: [t1, t2, t3, t4],
+    interactiveTasks: [t1, t2, t3, t4, t5],
   };
 
   const course = {
@@ -282,7 +310,7 @@ async function runFullStudentFlow(page: Page) {
   const ch = canvasBox!.height;
 
   // Check initial task 1 state
-  await expect(taskRegion.getByText('1 / 4')).toBeVisible();
+  await expect(taskRegion.getByText('1 / 5')).toBeVisible();
   await expect(taskRegion.getByText('Válaszd ki a bal oldali alaptestet!')).toBeVisible();
 
   // A) object_recognition: wrong object -> feedback -> right object -> score -> next
@@ -299,12 +327,12 @@ async function runFullStudentFlow(page: Page) {
 
   await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Helyes válasz!'));
   await expect(taskRegion.getByText('Helyes válasz!')).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 10 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 10 / 100')).toBeVisible();
 
   await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
 
   // B) multi_object_recognition: verify state reset, select/deselect, partial credit, retry, full credit
-  await expect(taskRegion.getByText('2 / 4')).toBeVisible();
+  await expect(taskRegion.getByText('2 / 5')).toBeVisible();
   await expect(taskRegion.getByText('Helyes válasz!')).toHaveCount(0);
   await expect(taskRegion.getByText('Kijelölve: 0 / 2 elem')).toBeVisible();
 
@@ -322,7 +350,7 @@ async function runFullStudentFlow(page: Page) {
 
   await expect(taskRegion.getByText(/Részben helyes válasz \(10 \/ 20 pont\)/)).toBeVisible();
   await expect(taskRegion.getByText('Helyes: 1 · Hiányzó: 1 · Téves: 0')).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 20 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 20 / 100')).toBeVisible();
 
   // Retry -> select both objects -> submit full credit (better score preserved)
   await taskRegion.getByRole('button', { name: /Újrapróbálás/i }).click();
@@ -334,12 +362,12 @@ async function runFullStudentFlow(page: Page) {
   await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
 
   await expect(taskRegion.getByText('Minden helyes elemet megtaláltál!')).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 30 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 30 / 100')).toBeVisible();
 
   await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
 
   // C) execution_sequence: verify shuffled, canvas click ignored, reorder, wrong submit, retry, canonical submit
-  await expect(taskRegion.getByText('3 / 4')).toBeVisible();
+  await expect(taskRegion.getByText('3 / 5')).toBeVisible();
   await expect(taskRegion.getByText('Minden helyes elemet megtaláltál!')).toHaveCount(0);
 
   const listItems = taskRegion.locator('ul li');
@@ -379,12 +407,12 @@ async function runFullStudentFlow(page: Page) {
 
   await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
   await expect(taskRegion.getByText('Helyes kivitelezési sorrend!')).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 50 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 50 / 100')).toBeVisible();
 
   await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
 
-  // D) error_identification (two-stage): select/deselect, wrong diagnosis, retry, full credit, summary
-  await expect(taskRegion.getByText('4 / 4')).toBeVisible();
+  // D) error_identification (two-stage): select/deselect, wrong diagnosis, retry, full credit
+  await expect(taskRegion.getByText('4 / 5')).toBeVisible();
   await expect(taskRegion.getByText('Helyes kivitelezési sorrend!')).toHaveCount(0);
   await expect(taskRegion.getByText('Kivitelezési hiba')).toBeVisible();
 
@@ -399,13 +427,13 @@ async function runFullStudentFlow(page: Page) {
   await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
   await expect(taskRegion.getByText(/1\. lépés – Helyes: 1 · Hiányzó: 0 · Téves: 0 \(10 \/ 10 pont\)/)).toBeVisible();
 
-  // Step 2: pick wrong diagnosis -> 10 + 0 = 10 / 20 -> total 60 / 70
+  // Step 2: pick wrong diagnosis -> 10 + 0 = 10 / 20 -> total 60 / 100
   await taskRegion.getByText('Eltérő felületi színárnyalat').click();
   await taskRegion.getByRole('button', { name: /Végleges értékelés/i }).click();
   await expect(taskRegion.getByText(/Objektum: 10 \/ 10 pont · Diagnózis: 0 \/ 10 pont · Összesen: 10 \/ 20 pont/)).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 60 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 60 / 100')).toBeVisible();
 
-  // Retry -> select error object + right diagnosis -> 20 / 20 -> total 70 / 70
+  // Retry -> select error object + right diagnosis -> 20 / 20 -> total 70 / 100
   await taskRegion.getByRole('button', { name: /Újrapróbálás/i }).click();
   await expect(taskRegion.getByText('Kijelölve: 0 elem')).toBeVisible();
   await clickCanvasSide(canvas, cw, ch, 'left', taskRegion.getByText('Kijelölve: 1 elem'));
@@ -413,12 +441,34 @@ async function runFullStudentFlow(page: Page) {
   await taskRegion.getByText('Hiányzó kengyel a sarokzónában').click();
   await taskRegion.getByRole('button', { name: /Végleges értékelés/i }).click();
   await expect(taskRegion.getByText('Hibátlan hibaazonosítás és diagnózis!')).toBeVisible();
-  await expect(taskRegion.getByText('Pontszám: 70 / 70')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 70 / 100')).toBeVisible();
+
+  await taskRegion.getByRole('button', { name: /Következő feladat/i }).click();
+
+  // E) process_decision: change selection before check, wrong check, retry, right check, summary
+  await expect(taskRegion.getByText('5 / 5')).toBeVisible();
+  await expect(taskRegion.getByText('Hibátlan hibaazonosítás és diagnózis!')).toHaveCount(0);
+  await expect(taskRegion.getByText('Mi a következő helyes lépés betonozás előtt?')).toBeVisible();
+
+  // Select wrong option, then change selection before checking
+  await taskRegion.getByText('A zsaluzat azonnali eltávolítása').click();
+  await taskRegion.getByText('A födém terhelése').click();
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+  await expect(taskRegion.getByText('A választott lépés nem pontos.')).toBeVisible();
+  await expect(taskRegion.getByText('Friss vagy öntetlen szerkezet nem terhelhető.')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 70 / 100')).toBeVisible();
+
+  // Retry -> select right option -> 30 / 30 -> total 100 / 100
+  await taskRegion.getByRole('button', { name: /Újrapróbálás/i }).click();
+  await taskRegion.getByText('A betonacél-elhelyezés és betonfedés ellenőrzése').click();
+  await taskRegion.getByRole('button', { name: /Ellenőrzés/i }).click();
+  await expect(taskRegion.getByText('Helyes kivitelezési lépés!')).toBeVisible();
+  await expect(taskRegion.getByText('Pontszám: 100 / 100')).toBeVisible();
 
   await taskRegion.getByRole('button', { name: /Összegzés/i }).click();
   await expect(taskRegion.getByText('Minden feladat megoldva!')).toBeVisible();
-  await expect(taskRegion.getByText(/Megoldva: 4 \/ 4/)).toBeVisible();
-  await expect(taskRegion.getByText(/Elért pontszám: 70 \/ 70/)).toBeVisible();
+  await expect(taskRegion.getByText(/Megoldva: 5 \/ 5/)).toBeVisible();
+  await expect(taskRegion.getByText(/Elért pontszám: 100 \/ 100/)).toBeVisible();
 
   // Check horizontal overflow & console/page errors
   const hasOverflow = await page.evaluate(

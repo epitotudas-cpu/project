@@ -91,6 +91,9 @@ import {
   evaluateMultiObjectTaskSelection,
   evaluateErrorIdentificationObjectSelection,
   evaluateErrorIdentificationTask,
+  evaluateProcessDecisionTask,
+  MAX_DECISION_OPTIONS,
+  MIN_DECISION_OPTIONS,
   MAX_ERROR_DIAGNOSIS_OPTIONS,
   MIN_ERROR_DIAGNOSIS_OPTIONS,
   fromMeters,
@@ -397,6 +400,8 @@ export default function Model3DEditorModal({
   const [taskPreviewErrorObjectEval, setTaskPreviewErrorObjectEval] = useState<ReturnType<typeof evaluateErrorIdentificationObjectSelection> | null>(null);
   const [taskPreviewErrorDiagnosisIds, setTaskPreviewErrorDiagnosisIds] = useState<string[]>([]);
   const [taskPreviewErrorFinalEval, setTaskPreviewErrorFinalEval] = useState<ReturnType<typeof evaluateErrorIdentificationTask> | null>(null);
+  const [taskPreviewDecisionIds, setTaskPreviewDecisionIds] = useState<string[]>([]);
+  const [taskPreviewDecisionEval, setTaskPreviewDecisionEval] = useState<ReturnType<typeof evaluateProcessDecisionTask> | null>(null);
   const [newTaskType, setNewTaskType] = useState<Model3DInteractiveTaskType>('object_recognition');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPrompt, setNewTaskPrompt] = useState('');
@@ -409,6 +414,11 @@ export default function Model3DEditorModal({
   const [newTaskErrorCategory, setNewTaskErrorCategory] = useState<'structural' | 'execution' | 'safety' | 'material' | ''>('');
   const [newTaskDiagnosisOptions, setNewTaskDiagnosisOptions] = useState<Array<{ id: string; label: string; isCorrect: boolean }>>([]);
   const [newDiagLabelDraft, setNewDiagLabelDraft] = useState('');
+  const [newTaskDecisionOptions, setNewTaskDecisionOptions] = useState<Array<{ id: string; label: string; isCorrect: boolean; feedback?: string }>>([]);
+  const [newDecisionLabelDraft, setNewDecisionLabelDraft] = useState('');
+  const [newDecisionFeedbackDraft, setNewDecisionFeedbackDraft] = useState('');
+  const [newTaskViewId, setNewTaskViewId] = useState('');
+  const [newTaskAnimationStepId, setNewTaskAnimationStepId] = useState('');
   const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
@@ -734,7 +744,7 @@ export default function Model3DEditorModal({
           );
           return;
         }
-        if (previewTask.type === 'execution_sequence') return;
+        if (previewTask.type === 'execution_sequence' || previewTask.type === 'process_decision') return;
         setTaskPreviewFeedback(id === previewTask.targetObjectId ? 'correct' : 'incorrect');
         return;
       }
@@ -2012,6 +2022,17 @@ export default function Model3DEditorModal({
                   >
                     Hibaazonosítás
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskType('process_decision')}
+                    className={`col-span-2 px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                      newTaskType === 'process_decision'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'text-[#AEB2BA] hover:text-white'
+                    }`}
+                  >
+                    Helyes kivitelezési lépés
+                  </button>
                 </div>
 
                 {newTaskType === 'object_recognition' ? (
@@ -2227,7 +2248,8 @@ export default function Model3DEditorModal({
                 </div>
                 {(newTaskType === 'multi_object_recognition' ||
                   newTaskType === 'execution_sequence' ||
-                  newTaskType === 'error_identification') && (
+                  newTaskType === 'error_identification' ||
+                  newTaskType === 'process_decision') && (
                   <label className="flex items-center justify-between gap-2 text-[11px] text-[#E2E4E8] cursor-pointer">
                     <span>Részpontszám engedélyezése</span>
                     <input
@@ -2237,6 +2259,145 @@ export default function Model3DEditorModal({
                       className="accent-[#397FE0]"
                     />
                   </label>
+                )}
+                {newTaskType === 'process_decision' && (
+                  <div className="space-y-2 rounded-lg border border-[#55575E] bg-[#282A2F] p-2">
+                    {(project.educationalViews ?? []).length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                          Kapcsolódó 3D nézet (opcionális):
+                        </span>
+                        <select
+                          aria-label="Kapcsolódó 3D nézet"
+                          value={newTaskViewId}
+                          onChange={(e) => setNewTaskViewId(e.target.value)}
+                          className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                        >
+                          <option value="">Aktuális 3D jelenet</option>
+                          {(project.educationalViews ?? []).map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {sortedAnimationSteps.length > 0 && (
+                      <div className="space-y-1">
+                        <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                          Kapcsolódó animációs lépés (opcionális):
+                        </span>
+                        <select
+                          aria-label="Kapcsolódó animációs lépés"
+                          value={newTaskAnimationStepId}
+                          onChange={(e) => setNewTaskAnimationStepId(e.target.value)}
+                          className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                        >
+                          <option value="">Nincs kiválasztva</option>
+                          {sortedAnimationSteps.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                        Válaszlehetőségek ({newTaskDecisionOptions.length}/{MAX_DECISION_OPTIONS}, min. {MIN_DECISION_OPTIONS}):
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="Válaszlehetőség szövege"
+                        aria-label="Új döntési válaszlehetőség"
+                        value={newDecisionLabelDraft}
+                        onChange={(e) => setNewDecisionLabelDraft(e.target.value)}
+                        className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                      />
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          placeholder="Válasz visszajelzése (opcionális)"
+                          aria-label="Új döntési válasz visszajelzése"
+                          value={newDecisionFeedbackDraft}
+                          onChange={(e) => setNewDecisionFeedbackDraft(e.target.value)}
+                          className="flex-1 min-w-0 px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            !newDecisionLabelDraft.trim() ||
+                            newTaskDecisionOptions.length >= MAX_DECISION_OPTIONS
+                          }
+                          onClick={() => {
+                            const label = newDecisionLabelDraft.trim();
+                            if (!label) return;
+                            const feedback = newDecisionFeedbackDraft.trim() || undefined;
+                            setNewTaskDecisionOptions((prev) => [
+                              ...prev,
+                              {
+                                id: `dec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                label,
+                                isCorrect: prev.length === 0,
+                                ...(feedback ? { feedback } : {}),
+                              },
+                            ]);
+                            setNewDecisionLabelDraft('');
+                            setNewDecisionFeedbackDraft('');
+                          }}
+                          className="px-2 py-1 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                        >
+                          + Hozzáad
+                        </button>
+                      </div>
+                      {newTaskDecisionOptions.length > 0 && (
+                        <ul className="space-y-1">
+                          {newTaskDecisionOptions.map((opt) => (
+                            <li
+                              key={opt.id}
+                              className="flex items-center justify-between gap-1.5 rounded bg-[#383A40] border border-[#55575E] px-2 py-1"
+                            >
+                              <label className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={opt.isCorrect}
+                                  onChange={(e) =>
+                                    setNewTaskDecisionOptions((prev) =>
+                                      prev.map((x) =>
+                                        x.id === opt.id ? { ...x, isCorrect: e.target.checked } : x,
+                                      ),
+                                    )
+                                  }
+                                  className="accent-[#35C6A0] shrink-0"
+                                />
+                                <span className="text-[11px] text-[#E2E4E8] truncate">
+                                  {opt.label}
+                                </span>
+                              </label>
+                              <button
+                                type="button"
+                                aria-label={`Válasz törlése (${opt.label})`}
+                                onClick={() =>
+                                  setNewTaskDecisionOptions((prev) =>
+                                    prev.filter((x) => x.id !== opt.id),
+                                  )
+                                }
+                                className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {(newTaskDecisionOptions.length < MIN_DECISION_OPTIONS ||
+                        !newTaskDecisionOptions.some((o) => o.isCorrect)) && (
+                        <p className="text-[10px] text-[#AEB2BA]">
+                          Legalább {MIN_DECISION_OPTIONS} válasz és legalább 1 helyes válasz jelölése szükséges.
+                        </p>
+                      )}
+                    </div>
+                  </div>
                 )}
                 {newTaskType === 'error_identification' && (
                   <div className="space-y-2 rounded-lg border border-[#55575E] bg-[#282A2F] p-2">
@@ -2401,9 +2562,12 @@ export default function Model3DEditorModal({
                         ? newTaskTargetIds.length < 2
                         : newTaskType === 'execution_sequence'
                           ? newTaskSequenceItems.length < MIN_SEQUENCE_ITEMS
-                          : (newTaskTargetIds.length === 0 && !selectedObject) ||
-                            newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
-                            !newTaskDiagnosisOptions.some((o) => o.isCorrect))
+                          : newTaskType === 'process_decision'
+                            ? newTaskDecisionOptions.length < MIN_DECISION_OPTIONS ||
+                              !newTaskDecisionOptions.some((o) => o.isCorrect)
+                            : (newTaskTargetIds.length === 0 && !selectedObject) ||
+                              newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
+                              !newTaskDiagnosisOptions.some((o) => o.isCorrect))
                   }
                   onClick={() => {
                     const parsedPts = Number(newTaskPoints);
@@ -2437,6 +2601,16 @@ export default function Model3DEditorModal({
                           newTaskType === 'error_identification'
                             ? newTaskDiagnosisOptions
                             : undefined,
+                        decisionOptions:
+                          newTaskType === 'process_decision' ? newTaskDecisionOptions : undefined,
+                        viewId:
+                          newTaskType === 'process_decision' && newTaskViewId
+                            ? newTaskViewId
+                            : undefined,
+                        animationStepId:
+                          newTaskType === 'process_decision' && newTaskAnimationStepId
+                            ? newTaskAnimationStepId
+                            : undefined,
                         allowPartialCredit: newTaskPartialCredit,
                         points:
                           newTaskPoints.trim() !== '' &&
@@ -2466,6 +2640,12 @@ export default function Model3DEditorModal({
                       setNewTaskErrorCategory('');
                       setNewTaskDiagnosisOptions([]);
                       setNewDiagLabelDraft('');
+                    } else if (newTaskType === 'process_decision') {
+                      setNewTaskDecisionOptions([]);
+                      setNewDecisionLabelDraft('');
+                      setNewDecisionFeedbackDraft('');
+                      setNewTaskViewId('');
+                      setNewTaskAnimationStepId('');
                     }
                   }}
                   className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
@@ -2480,6 +2660,7 @@ export default function Model3DEditorModal({
                 const isMultiPreview = activePreviewTask?.type === 'multi_object_recognition';
                 const isSeqPreview = activePreviewTask?.type === 'execution_sequence';
                 const isErrorPreview = activePreviewTask?.type === 'error_identification';
+                const isDecisionPreview = activePreviewTask?.type === 'process_decision';
                 return (
                   <div className="rounded-xl border border-[#397FE0] bg-[#397FE0]/15 p-2.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
@@ -2498,6 +2679,8 @@ export default function Model3DEditorModal({
                           setTaskPreviewErrorObjectEval(null);
                           setTaskPreviewErrorDiagnosisIds([]);
                           setTaskPreviewErrorFinalEval(null);
+                          setTaskPreviewDecisionIds([]);
+                          setTaskPreviewDecisionEval(null);
                         }}
                         className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer"
                       >
@@ -2793,12 +2976,97 @@ export default function Model3DEditorModal({
                         </div>
                       );
                     })()}
-                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && taskPreviewFeedback === 'correct' && (
+                    {isDecisionPreview && activePreviewTask && (() => {
+                      const decOpts = activePreviewTask.decisionOptions ?? [];
+                      const isMultiDec = decOpts.filter((o) => o.isCorrect).length > 1;
+                      return (
+                        <div className="space-y-1.5 pt-1">
+                          <p className="text-[11px] font-semibold text-[#E2E4E8]">
+                            {activePreviewTask.prompt}
+                          </p>
+                          <div className="space-y-1">
+                            {decOpts.map((opt) => {
+                              const selected = taskPreviewDecisionIds.includes(opt.id);
+                              return (
+                                <label
+                                  key={opt.id}
+                                  className="flex items-center gap-1.5 rounded bg-[#282A2F] border border-[#55575E] px-2 py-1 text-[11px] text-[#E2E4E8] cursor-pointer"
+                                >
+                                  <input
+                                    type={isMultiDec ? 'checkbox' : 'radio'}
+                                    name={`preview-dec-${activePreviewTask.id}`}
+                                    disabled={taskPreviewDecisionEval !== null}
+                                    checked={selected}
+                                    onChange={() => {
+                                      if (taskPreviewDecisionEval !== null) return;
+                                      if (isMultiDec) {
+                                        setTaskPreviewDecisionIds((prev) =>
+                                          prev.includes(opt.id)
+                                            ? prev.filter((x) => x !== opt.id)
+                                            : [...prev, opt.id],
+                                        );
+                                      } else {
+                                        setTaskPreviewDecisionIds([opt.id]);
+                                      }
+                                    }}
+                                    className="accent-[#35C6A0]"
+                                  />
+                                  <span className="break-words">{opt.label}</span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                          {!taskPreviewDecisionEval ? (
+                            <button
+                              type="button"
+                              disabled={taskPreviewDecisionIds.length === 0}
+                              onClick={() =>
+                                setTaskPreviewDecisionEval(
+                                  evaluateProcessDecisionTask(
+                                    activePreviewTask,
+                                    taskPreviewDecisionIds,
+                                  ),
+                                )
+                              }
+                              className="px-2.5 py-1 rounded text-[10px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 cursor-pointer"
+                            >
+                              Ellenőrzés
+                            </button>
+                          ) : (
+                            <div className="space-y-1">
+                              <p
+                                className={`text-[11px] font-bold ${
+                                  taskPreviewDecisionEval.isCorrect ||
+                                  taskPreviewDecisionEval.earnedPoints > 0
+                                    ? 'text-[#35C6A0]'
+                                    : 'text-[#E05252]'
+                                }`}
+                              >
+                                {taskPreviewDecisionEval.isCorrect
+                                  ? 'Helyes kivitelezési döntés!'
+                                  : `Elért pont: ${taskPreviewDecisionEval.earnedPoints}/${taskPreviewDecisionEval.maxPoints}`}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTaskPreviewDecisionIds([]);
+                                  setTaskPreviewDecisionEval(null);
+                                }}
+                                className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] cursor-pointer"
+                              >
+                                Újrapróbálás
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && !isDecisionPreview && taskPreviewFeedback === 'correct' && (
                       <p className="text-[11px] font-bold text-[#35C6A0]">
                         Helyes célobjektum kiválasztva!
                       </p>
                     )}
-                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && taskPreviewFeedback === 'incorrect' && (
+                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && !isDecisionPreview && taskPreviewFeedback === 'incorrect' && (
                       <p className="text-[11px] font-bold text-[#E05252]">
                         Nem a beállított célobjektumra kattintottál.
                       </p>
@@ -2817,6 +3085,7 @@ export default function Model3DEditorModal({
                     const isSeqTask = task.type === 'execution_sequence';
                     const isMultiTask = task.type === 'multi_object_recognition';
                     const isErrorTask = task.type === 'error_identification';
+                    const isDecisionTask = task.type === 'process_decision';
                     const taskTargetIds = task.targetObjectIds ?? [task.targetObjectId];
                     const targetObj = project.objects.find((o) => o.id === task.targetObjectId);
                     const isPreviewingThis = taskPreviewId === task.id;
@@ -2835,13 +3104,15 @@ export default function Model3DEditorModal({
                             {idx + 1}.{' '}
                             {isSeqTask
                               ? `Sorrend (${(task.sequenceItems ?? []).length} lépés)`
-                              : isErrorTask
-                                ? `Hibaazonosítás (${taskTargetIds.length} elem)`
-                                : isMultiTask
-                                  ? `Több objektum (${taskTargetIds.length} db)`
-                                  : targetObj
-                                    ? targetObj.name
-                                    : 'Ismeretlen objektum'}
+                              : isDecisionTask
+                                ? `Helyes lépés (${(task.decisionOptions ?? []).length} opció)`
+                                : isErrorTask
+                                  ? `Hibaazonosítás (${taskTargetIds.length} elem)`
+                                  : isMultiTask
+                                    ? `Több objektum (${taskTargetIds.length} db)`
+                                    : targetObj
+                                      ? targetObj.name
+                                      : 'Ismeretlen objektum'}
                           </span>
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
@@ -2924,7 +3195,96 @@ export default function Model3DEditorModal({
                           </div>
                         </div>
 
-                        {isSeqTask ? (
+                        {isDecisionTask ? (
+                          <div className="space-y-1.5">
+                            <div className="space-y-1">
+                              {(task.decisionOptions ?? []).map((opt) => (
+                                <div key={opt.id} className="flex items-center gap-1">
+                                  <input
+                                    type="checkbox"
+                                    aria-label={`Helyes döntés (${opt.label})`}
+                                    checked={opt.isCorrect}
+                                    onChange={(e) => {
+                                      const nextOpts = (task.decisionOptions ?? []).map((o) =>
+                                        o.id === opt.id ? { ...o, isCorrect: e.target.checked } : o,
+                                      );
+                                      if (!nextOpts.some((o) => o.isCorrect)) return;
+                                      setProject((prev) => ({
+                                        ...prev,
+                                        interactiveTasks: updateInteractiveTask(
+                                          prev.interactiveTasks ?? [],
+                                          task.id,
+                                          { decisionOptions: nextOpts },
+                                        ),
+                                      }));
+                                    }}
+                                    className="accent-[#35C6A0] shrink-0"
+                                  />
+                                  <input
+                                    type="text"
+                                    aria-label={`Döntési opció szövege (${opt.id})`}
+                                    value={opt.label}
+                                    onChange={(e) => {
+                                      const nextOpts = (task.decisionOptions ?? []).map((o) =>
+                                        o.id === opt.id ? { ...o, label: e.target.value } : o,
+                                      );
+                                      setProject((prev) => ({
+                                        ...prev,
+                                        interactiveTasks: updateInteractiveTask(
+                                          prev.interactiveTasks ?? [],
+                                          task.id,
+                                          { decisionOptions: nextOpts },
+                                        ),
+                                      }));
+                                    }}
+                                    className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                  />
+                                  {(task.decisionOptions ?? []).length > MIN_DECISION_OPTIONS && (
+                                    <button
+                                      type="button"
+                                      aria-label={`Döntési opció törlése (${opt.label})`}
+                                      onClick={() => {
+                                        const nextOpts = (task.decisionOptions ?? []).filter(
+                                          (o) => o.id !== opt.id,
+                                        );
+                                        if (!nextOpts.some((o) => o.isCorrect)) return;
+                                        setProject((prev) => ({
+                                          ...prev,
+                                          interactiveTasks: updateInteractiveTask(
+                                            prev.interactiveTasks ?? [],
+                                            task.id,
+                                            { decisionOptions: nextOpts },
+                                          ),
+                                        }));
+                                      }}
+                                      className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
+                                    >
+                                      <Trash2 size={10} />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                            <label className="flex items-center justify-between gap-2 text-[10px] text-[#AEB2BA] cursor-pointer">
+                              <span>Részpontszám</span>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(task.allowPartialCredit)}
+                                onChange={(e) =>
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    interactiveTasks: updateInteractiveTask(
+                                      prev.interactiveTasks ?? [],
+                                      task.id,
+                                      { allowPartialCredit: e.target.checked },
+                                    ),
+                                  }))
+                                }
+                                className="accent-[#397FE0]"
+                              />
+                            </label>
+                          </div>
+                        ) : isSeqTask ? (
                           <div className="space-y-1.5">
                             <ul className="space-y-1">
                               {(task.sequenceItems ?? []).map((seqItem, sIdx, arr) => (
@@ -3456,6 +3816,8 @@ export default function Model3DEditorModal({
                                 setTaskPreviewErrorObjectEval(null);
                                 setTaskPreviewErrorDiagnosisIds([]);
                                 setTaskPreviewErrorFinalEval(null);
+                                setTaskPreviewDecisionIds([]);
+                                setTaskPreviewDecisionEval(null);
                               } else {
                                 setTaskPreviewId(task.id);
                                 setTaskPreviewFeedback(null);
@@ -3473,6 +3835,8 @@ export default function Model3DEditorModal({
                                 setTaskPreviewErrorObjectEval(null);
                                 setTaskPreviewErrorDiagnosisIds([]);
                                 setTaskPreviewErrorFinalEval(null);
+                                setTaskPreviewDecisionIds([]);
+                                setTaskPreviewDecisionEval(null);
                               }
                             }}
                             className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${

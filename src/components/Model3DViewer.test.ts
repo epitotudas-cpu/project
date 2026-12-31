@@ -27,6 +27,7 @@ import {
   createShuffledSequenceOrder,
   evaluateExecutionSequenceTask,
   evaluateErrorIdentificationTask,
+  evaluateProcessDecisionTask,
   renameSceneObject,
   serializeSceneProjectToJson,
   type Model3DAnimationStep,
@@ -862,5 +863,36 @@ describe('Model3DViewer 7F-4/A error_identification & perTaskPoints', () => {
     const attempt3 = evaluateErrorIdentificationTask(task, [], []);
     perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, attempt3.earnedPoints);
     expect(perTaskPoints[task.id]).toBe(100);
+  });
+});
+
+describe('Model3DViewer 7F-4/B process_decision & objectId-less GLB compatibility', () => {
+  it('works without 3D objects and preserves best score in perTaskPoints across retries', () => {
+    const emptyScene = createEmptySceneProject();
+    expect(emptyScene.objects).toHaveLength(0);
+
+    const task = createInteractiveTask([], '', {
+      type: 'process_decision',
+      title: 'Födémbetonozás',
+      prompt: 'Mi a következő helyes lépés betonozás előtt?',
+      decisionOptions: [
+        { id: 'p1', label: 'Vasalás és betonfedés ellenőrzése', isCorrect: true },
+        { id: 'p2', label: 'Zsaluzat azonnali bontása', isCorrect: false },
+      ],
+      points: 30,
+    })!;
+
+    const perTaskPoints: Record<string, number> = {};
+    const wrong = evaluateProcessDecisionTask(task, ['p2']);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, wrong.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(0);
+
+    const right = evaluateProcessDecisionTask(task, ['p1']);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, right.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(30);
+
+    const worseRetry = evaluateProcessDecisionTask(task, []);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, worseRetry.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(30);
   });
 });

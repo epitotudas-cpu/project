@@ -60,7 +60,9 @@ import {
   createShuffledSequenceOrder,
   evaluateExecutionSequenceTask,
   evaluateErrorIdentificationTask,
+  evaluateProcessDecisionTask,
   sanitizeDiagnosisOptions,
+  sanitizeDecisionOptions,
   setSceneLayerColor,
   toggleSceneLayerVisibility,
   toggleSceneLayerLock,
@@ -1541,5 +1543,97 @@ describe('7F-4/A error_identification tasks & two-stage scoring', () => {
     expect(strictPartial.objectEval.earnedPoints).toBe(0);
     expect(strictPartial.diagnosisEarnedPoints).toBe(0);
     expect(strictPartial.earnedPoints).toBe(0);
+  });
+});
+
+describe('7F-4/B process_decision tasks & scoring', () => {
+  const singleDecisionOpts = [
+    {
+      id: 'dec-1',
+      label: 'A betonacél-elhelyezés és betonfedés ellenőrzése',
+      isCorrect: true,
+      feedback: 'Helyes: betonozás előtt kötelező a vasalás és távtartók ellenőrzése.',
+    },
+    {
+      id: 'dec-2',
+      label: 'A zsaluzat azonnali eltávolítása',
+      isCorrect: false,
+      feedback: 'Hibás: a zsaluzat a beton megszilárdulásáig nem bontható el.',
+    },
+  ];
+
+  const multiDecisionOpts = [
+    { id: 'md-1', label: 'Betonfedés ellenőrzése', isCorrect: true },
+    { id: 'md-2', label: 'Zsaluzat alátámasztásának ellenőrzése', isCorrect: true },
+    { id: 'md-3', label: 'Födém azonnali terhelése', isCorrect: false },
+  ];
+
+  it('sanitizes decisionOptions (duplicate IDs, missing correct option, < 2 options) and round-trips', () => {
+    expect(
+      sanitizeDecisionOptions([{ id: 'only', label: 'Egy', isCorrect: true }]),
+    ).toBeUndefined();
+    expect(
+      sanitizeDecisionOptions([
+        { id: 'a', label: 'Első', isCorrect: false },
+        { id: 'b', label: 'Második', isCorrect: false },
+      ]),
+    ).toBeUndefined();
+
+    const deduped = sanitizeDecisionOptions([
+      { id: 'dup', label: 'Első', isCorrect: true },
+      { id: 'dup', label: 'Duplikált ID', isCorrect: false },
+      { id: 'ok2', label: 'Második', isCorrect: false },
+    ]);
+    expect(deduped).toHaveLength(2);
+    expect(deduped![0].label).toBe('Első');
+    expect(deduped![1].label).toBe('Második');
+
+    const base = createEmptySceneProject('m');
+    const task = createInteractiveTask([], '', {
+      type: 'process_decision',
+      title: 'Betonozás előtti döntés',
+      prompt: 'Mi a következő helyes lépés betonozás előtt?',
+      decisionOptions: singleDecisionOpts,
+      allowPartialCredit: true,
+      points: 30,
+    });
+    expect(task).not.toBeNull();
+    const json = serializeSceneProjectToJson({ ...base, interactiveTasks: [task!] });
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.interactiveTasks).toHaveLength(1);
+    expect(restored.value.interactiveTasks![0].decisionOptions).toEqual(singleDecisionOpts);
+  });
+
+  it('evaluates single, multi, partial credit, wrong option, and empty answers', () => {
+    const singleTask = {
+      decisionOptions: singleDecisionOpts,
+      allowPartialCredit: true,
+      points: 20,
+    };
+
+    expect(evaluateProcessDecisionTask(singleTask, ['dec-1']).earnedPoints).toBe(20);
+    expect(evaluateProcessDecisionTask(singleTask, ['dec-2']).earnedPoints).toBe(0);
+    expect(evaluateProcessDecisionTask(singleTask, []).earnedPoints).toBe(0);
+
+    const multiTask = {
+      decisionOptions: multiDecisionOpts,
+      allowPartialCredit: true,
+      points: 20,
+    };
+
+    // Both correct -> 20
+    expect(evaluateProcessDecisionTask(multiTask, ['md-1', 'md-2']).earnedPoints).toBe(20);
+    // 1 of 2 correct + 0 wrong -> partial 10
+    expect(evaluateProcessDecisionTask(multiTask, ['md-1']).earnedPoints).toBe(10);
+    // 1 correct + 1 wrong -> 0 (wrong selection cancels partial credit)
+    expect(evaluateProcessDecisionTask(multiTask, ['md-1', 'md-3']).earnedPoints).toBe(0);
+    // allowPartialCredit: false -> 0 for 1 of 2
+    expect(
+      evaluateProcessDecisionTask({ ...multiTask, allowPartialCredit: false }, ['md-1'])
+        .earnedPoints,
+    ).toBe(0);
   });
 });
