@@ -46,6 +46,7 @@ import { parseBlocksFromContent, parseAndSanitizeVideoInput, ImageHotspotEditor,
 import ConfirmDialog from './ConfirmDialog';
 
 const Model3DViewer = lazy(() => import('./Model3DViewer'));
+const Model3DEditorModal = lazy(() => import('./Model3DEditorModal'));
 
 class Model3DPreviewErrorBoundary extends Component<
   { children: ReactNode; resetKey: string },
@@ -323,6 +324,7 @@ export default function EditCourseModal({
 
   const [title, setTitle] = useState('');
   const [excerpt, setExcerpt] = useState('');
+  const [active3dEditorBlockId, setActive3dEditorBlockId] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [categoryId, setCategoryId] = useState('cat-1');
   const [categoryName, setCategoryName] = useState('Építési technológiák');
@@ -2992,9 +2994,14 @@ export default function EditCourseModal({
                                     <Box size={12} />
                                     Formátum: {(block.modelFormat || 'glb').toUpperCase()}
                                   </span>
-                                  <span className="text-[11px]" style={{ color: mutedTextColor }}>
-                                    Tervezett limit: max. 20 MB · Csak GLB
-                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setActive3dEditorBlockId(block.id)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#0b2a4a] text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/20 transition-colors cursor-pointer"
+                                  >
+                                    <Box size={12} />
+                                    <span>3D szerkesztő megnyitása</span>
+                                  </button>
                                 </div>
 
                                 <div>
@@ -3989,6 +3996,14 @@ export default function EditCourseModal({
           }
         }}
       />
+      {active3dEditorBlockId && (
+        <Suspense fallback={null}>
+          <Model3DEditorModal
+            isOpen={true}
+            onClose={() => setActive3dEditorBlockId(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 

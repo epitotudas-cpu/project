@@ -1,0 +1,436 @@
+export type Model3DUnit = 'mm' | 'cm' | 'm';
+
+export type Model3DPrimitiveType = 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane';
+
+export type Model3DObjectPreset = 'cube' | 'box' | 'sphere' | 'cylinder' | 'cone' | 'plane';
+
+export interface Model3DVec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Model3DDimensions {
+  width: number;
+  height: number;
+  depth: number;
+}
+
+export interface Model3DMaterialSpec {
+  color: string;
+  metalness: number;
+  roughness: number;
+  opacity: number;
+  transparent: boolean;
+}
+
+/**
+ * 3D objektum belső adatmodellje.
+ * - `dimensions` és `position`: méterben (m) tárolva.
+ * - `rotation`: radiánban tárolva (a felületen fokban jeleníthető meg).
+ * - `scale`: dimenziómentes szorzó (>= MIN_GEOMETRY_SIZE_METERS).
+ */
+export interface Model3DSceneObject {
+  id: string;
+  name: string;
+  primitiveType: Model3DPrimitiveType;
+  dimensions: Model3DDimensions;
+  position: Model3DVec3;
+  rotation: Model3DVec3;
+  scale: Model3DVec3;
+  material: Model3DMaterialSpec;
+  visible: boolean;
+  locked: boolean;
+  groupId: string | null;
+}
+
+export interface Model3DSceneGroup {
+  id: string;
+  name: string;
+  visible: boolean;
+  locked: boolean;
+}
+
+export interface Model3DSceneSettings {
+  showGrid: boolean;
+  showAxes: boolean;
+  gridSizeMeters: number;
+  gridDivisions: number;
+}
+
+export interface Model3DSceneProject {
+  version: 1;
+  unit: Model3DUnit;
+  objects: Model3DSceneObject[];
+  groups: Model3DSceneGroup[];
+  settings: Model3DSceneSettings;
+}
+
+export const MAX_SCENE_OBJECTS = 100;
+export const MIN_GEOMETRY_SIZE_METERS = 0.001;
+
+export const UNIT_TO_METERS: Record<Model3DUnit, number> = {
+  mm: 0.001,
+  cm: 0.01,
+  m: 1,
+};
+
+const VALID_PRIMITIVES = new Set<Model3DPrimitiveType>([
+  'box',
+  'sphere',
+  'cylinder',
+  'cone',
+  'plane',
+]);
+
+const VALID_UNITS = new Set<Model3DUnit>(['mm', 'cm', 'm']);
+const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+export function toMeters(value: number, unit: Model3DUnit): number {
+  return value * UNIT_TO_METERS[unit];
+}
+
+export function fromMeters(meters: number, unit: Model3DUnit): number {
+  const factor = UNIT_TO_METERS[unit];
+  const raw = meters / factor;
+  return Math.round(raw * 1000) / 1000;
+}
+
+export function degreesToRadians(deg: number): number {
+  return (deg * Math.PI) / 180;
+}
+
+export function radiansToDegrees(rad: number): number {
+  return Math.round(((rad * 180) / Math.PI) * 100) / 100;
+}
+
+export function createEmptySceneProject(unit: Model3DUnit = 'cm'): Model3DSceneProject {
+  return {
+    version: 1,
+    unit,
+    objects: [],
+    groups: [],
+    settings: {
+      showGrid: true,
+      showAxes: true,
+      gridSizeMeters: 10,
+      gridDivisions: 20,
+    },
+  };
+}
+
+export function createDefaultSceneObject(
+  preset: Model3DObjectPreset,
+  index: number,
+  existingCount = 0,
+): Model3DSceneObject {
+  const offsetIndex = existingCount;
+  const xOffset = (offsetIndex % 5) * 1.4 - ((Math.min(offsetIndex, 4) * 1.4) / 2) * 0;
+  const zOffset = Math.floor(offsetIndex / 5) * 1.4;
+  const id = `obj-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  switch (preset) {
+    case 'cube':
+      return {
+        id,
+        name: `Kocka #${index}`,
+        primitiveType: 'box',
+        dimensions: { width: 1, height: 1, depth: 1 },
+        position: { x: xOffset, y: 0.5, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#14b8a6',
+          metalness: 0.15,
+          roughness: 0.55,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+    case 'box':
+      return {
+        id,
+        name: `Téglatest #${index}`,
+        primitiveType: 'box',
+        dimensions: { width: 1.6, height: 0.8, depth: 0.6 },
+        position: { x: xOffset, y: 0.4, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#38bdf8',
+          metalness: 0.1,
+          roughness: 0.65,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+    case 'sphere':
+      return {
+        id,
+        name: `Gömb #${index}`,
+        primitiveType: 'sphere',
+        dimensions: { width: 1, height: 1, depth: 1 },
+        position: { x: xOffset, y: 0.5, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#3b82f6',
+          metalness: 0.2,
+          roughness: 0.4,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+    case 'cylinder':
+      return {
+        id,
+        name: `Henger #${index}`,
+        primitiveType: 'cylinder',
+        dimensions: { width: 0.7, height: 1.4, depth: 0.7 },
+        position: { x: xOffset, y: 0.7, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#f59e0b',
+          metalness: 0.25,
+          roughness: 0.45,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+    case 'cone':
+      return {
+        id,
+        name: `Kúp #${index}`,
+        primitiveType: 'cone',
+        dimensions: { width: 0.9, height: 1.3, depth: 0.9 },
+        position: { x: xOffset, y: 0.65, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#a855f7',
+          metalness: 0.15,
+          roughness: 0.5,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+    case 'plane':
+      return {
+        id,
+        name: `Sík #${index}`,
+        primitiveType: 'plane',
+        dimensions: { width: 2.4, height: 0.01, depth: 2.4 },
+        position: { x: xOffset, y: 0.01, z: zOffset },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        material: {
+          color: '#94a3b8',
+          metalness: 0.05,
+          roughness: 0.85,
+          opacity: 1,
+          transparent: false,
+        },
+        visible: true,
+        locked: false,
+        groupId: null,
+      };
+  }
+}
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
+}
+
+function isValidVec3(raw: unknown, minValue?: number): raw is Model3DVec3 {
+  if (!raw || typeof raw !== 'object') return false;
+  const v = raw as Record<string, unknown>;
+  if (!isFiniteNumber(v.x) || !isFiniteNumber(v.y) || !isFiniteNumber(v.z)) return false;
+  if (typeof minValue === 'number') {
+    return v.x >= minValue && v.y >= minValue && v.z >= minValue;
+  }
+  return true;
+}
+
+export function validateSceneObject(
+  raw: unknown,
+): { ok: true; value: Model3DSceneObject } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Érvénytelen 3D objektum adat.' };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.id.trim()) {
+    return { ok: false, error: 'Hiányzó objektumazonosító.' };
+  }
+  if (typeof obj.name !== 'string' || !obj.name.trim()) {
+    return { ok: false, error: 'Hiányzó objektumnév.' };
+  }
+  if (!VALID_PRIMITIVES.has(obj.primitiveType as Model3DPrimitiveType)) {
+    return { ok: false, error: `Ismeretlen primitívtípus: ${String(obj.primitiveType)}` };
+  }
+
+  const dims = obj.dimensions as Record<string, unknown> | undefined;
+  if (
+    !dims ||
+    !isFiniteNumber(dims.width) ||
+    !isFiniteNumber(dims.height) ||
+    !isFiniteNumber(dims.depth) ||
+    dims.width < MIN_GEOMETRY_SIZE_METERS ||
+    dims.height < MIN_GEOMETRY_SIZE_METERS ||
+    dims.depth < MIN_GEOMETRY_SIZE_METERS
+  ) {
+    return {
+      ok: false,
+      error: `Érvénytelen méretek (minimum ${MIN_GEOMETRY_SIZE_METERS} m szükséges).`,
+    };
+  }
+
+  if (!isValidVec3(obj.position)) {
+    return { ok: false, error: 'Érvénytelen pozíciókoordináták.' };
+  }
+  if (!isValidVec3(obj.rotation)) {
+    return { ok: false, error: 'Érvénytelen forgatási értékek.' };
+  }
+  if (!isValidVec3(obj.scale, MIN_GEOMETRY_SIZE_METERS)) {
+    return { ok: false, error: 'Érvénytelen skálázási értékek.' };
+  }
+
+  const mat = obj.material as Record<string, unknown> | undefined;
+  if (
+    !mat ||
+    typeof mat.color !== 'string' ||
+    !HEX_COLOR_RE.test(mat.color) ||
+    !isFiniteNumber(mat.metalness) ||
+    mat.metalness < 0 ||
+    mat.metalness > 1 ||
+    !isFiniteNumber(mat.roughness) ||
+    mat.roughness < 0 ||
+    mat.roughness > 1 ||
+    !isFiniteNumber(mat.opacity) ||
+    mat.opacity < 0 ||
+    mat.opacity > 1
+  ) {
+    return { ok: false, error: 'Érvénytelen anyagbeállítások.' };
+  }
+
+  return {
+    ok: true,
+    value: {
+      id: obj.id.trim(),
+      name: obj.name.trim(),
+      primitiveType: obj.primitiveType as Model3DPrimitiveType,
+      dimensions: {
+        width: dims.width,
+        height: dims.height,
+        depth: dims.depth,
+      },
+      position: { ...obj.position },
+      rotation: { ...obj.rotation },
+      scale: { ...obj.scale },
+      material: {
+        color: mat.color,
+        metalness: mat.metalness,
+        roughness: mat.roughness,
+        opacity: mat.opacity,
+        transparent: Boolean(mat.transparent) || mat.opacity < 1,
+      },
+      visible: obj.visible !== false,
+      locked: Boolean(obj.locked),
+      groupId: typeof obj.groupId === 'string' && obj.groupId.trim() ? obj.groupId.trim() : null,
+    },
+  };
+}
+
+export function validateSceneProject(
+  raw: unknown,
+): { ok: true; value: Model3DSceneProject } | { ok: false; error: string } {
+  if (!raw || typeof raw !== 'object') {
+    return { ok: false, error: 'Érvénytelen 3D projekt struktúra.' };
+  }
+  const proj = raw as Record<string, unknown>;
+  if (proj.version !== 1) {
+    return { ok: false, error: 'Nem támogatott 3D projekt verzió.' };
+  }
+  if (!VALID_UNITS.has(proj.unit as Model3DUnit)) {
+    return { ok: false, error: 'Érvénytelen mértékegység.' };
+  }
+  if (!Array.isArray(proj.objects)) {
+    return { ok: false, error: 'Hiányzó objektumlista.' };
+  }
+  if (proj.objects.length > MAX_SCENE_OBJECTS) {
+    return {
+      ok: false,
+      error: `Túl sok objektum (maximum ${MAX_SCENE_OBJECTS} engedélyezett).`,
+    };
+  }
+
+  const objects: Model3DSceneObject[] = [];
+  for (const item of proj.objects) {
+    const res = validateSceneObject(item);
+    if (!res.ok) return res;
+    objects.push(res.value);
+  }
+
+  const groups: Model3DSceneGroup[] = Array.isArray(proj.groups)
+    ? proj.groups
+        .filter((g): g is Record<string, unknown> => Boolean(g) && typeof g === 'object')
+        .map((g, idx) => ({
+          id: typeof g.id === 'string' && g.id.trim() ? g.id.trim() : `grp-${idx + 1}`,
+          name: typeof g.name === 'string' && g.name.trim() ? g.name.trim() : `Csoport ${idx + 1}`,
+          visible: g.visible !== false,
+          locked: Boolean(g.locked),
+        }))
+    : [];
+
+  const rawSettings = (proj.settings && typeof proj.settings === 'object'
+    ? proj.settings
+    : {}) as Record<string, unknown>;
+
+  return {
+    ok: true,
+    value: {
+      version: 1,
+      unit: proj.unit as Model3DUnit,
+      objects,
+      groups,
+      settings: {
+        showGrid: rawSettings.showGrid !== false,
+        showAxes: rawSettings.showAxes !== false,
+        gridSizeMeters:
+          isFiniteNumber(rawSettings.gridSizeMeters) && rawSettings.gridSizeMeters >= 1
+            ? rawSettings.gridSizeMeters
+            : 10,
+        gridDivisions:
+          isFiniteNumber(rawSettings.gridDivisions) && rawSettings.gridDivisions >= 2
+            ? Math.round(rawSettings.gridDivisions)
+            : 20,
+      },
+    },
+  };
+}
+
+export function parseSceneProjectJson(
+  json: string,
+): { ok: true; value: Model3DSceneProject } | { ok: false; error: string } {
+  try {
+    const parsed: unknown = JSON.parse(json);
+    return validateSceneProject(parsed);
+  } catch {
+    return { ok: false, error: 'Hibás JSON formátum a 3D projektadatokban.' };
+  }
+}
