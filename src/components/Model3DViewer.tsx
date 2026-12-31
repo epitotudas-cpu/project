@@ -16,6 +16,32 @@ import { sanitizeExternalUrl } from '../lib/urlUtils';
 
 const ALLOWED_MODEL_HOST = 'models.epitotudas.hu';
 const DRACO_DECODER_PATH = '/draco/gltf/';
+const MODEL_FETCH_TIMEOUT_MS = 30_000;
+
+export class ModelFetchError extends Error {
+  status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'ModelFetchError';
+    this.status = status;
+  }
+}
+
+export function mapModelLoadError(err: unknown): string {
+  if (err instanceof ModelFetchError) {
+    if (err.status === 403) {
+      return 'A 3D modell nem érhető el (HTTP 403 hozzáférés megtagadva).';
+    }
+    if (err.status === 404) {
+      return 'A 3D modell nem található a tárhelyen (HTTP 404).';
+    }
+    return err.message;
+  }
+  if (err instanceof Error && err.name === 'AbortError') {
+    return 'A 3D modell letöltése időtúllépés miatt megszakadt. Próbáld újra.';
+  }
+  return 'A 3D modell betöltése sikertelen. Ellenőrizd a GLB fájl érvényességét és a hálózati kapcsolatot.';
+}
 
 export interface Model3DViewerProps {
   modelUrl?: string;
@@ -118,6 +144,7 @@ export default function Model3DViewer({
   const requestRenderRef = useRef<(() => void) | null>(null);
   const autoRotateRef = useRef(isAutoRotate);
   const rotateEnabledRef = useRef(isRotateEnabled);
+  const cameraControlsRef = useRef(cameraControls !== false);
 
   useEffect(() => {
     setPosterLoadError(false);
@@ -134,6 +161,7 @@ export default function Model3DViewer({
   useEffect(() => {
     autoRotateRef.current = isAutoRotate;
     rotateEnabledRef.current = isRotateEnabled;
+    cameraControlsRef.current = cameraControls !== false;
     if (controlsRef.current) {
       controlsRef.current.autoRotate = isAutoRotate;
       controlsRef.current.enableRotate = cameraControls !== false && isRotateEnabled;
@@ -190,9 +218,15 @@ export default function Model3DViewer({
       dampingFactor: number;
       target: THREE.Vector3;
       addEventListener: (type: string, listener: () => void) => void;
+      removeEventListener: (type: string, listener: () => void) => void;
     } | null = null;
     let dracoLoader: { dispose: () => void } | null = null;
     let canvasEl: HTMLCanvasElement | null = null;
+    let scheduleRenderRefLocal: (() => void) | null = null;
+    let onVisibilityChange: (() => void) | null = null;
+    const abortController = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let timedOut = false;
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -266,9 +300,9 @@ export default function Model3DViewer({
         const orbit = new OrbitControls(camera, renderer.domElement);
         orbit.enableDamping = true;
         orbit.dampingFactor = 0.08;
-        orbit.enableZoom = cameraControls !== false;
-        orbit.enablePan = cameraControls !== false;
-        orbit.enableRotate = cameraControls !== false && rotateEnabledRef.current;
+        orbit.enableZoom = cameraControlsRef.current;
+        orbit.enablePan = cameraControlsRef.current;
+        orbit.enableRotate = cameraControlsRef.current && rotateEnabledRef.current;
         orbit.autoRotate = autoRotateRef.current;
         orbit.autoRotateSpeed = 1.4;
         controls = orbit;
@@ -280,6 +314,10 @@ export default function Model3DViewer({
 
         const renderLoop = () => {
           if (disposed || !renderer || !scene || !controls) {
+            rafId = null;
+            return;
+          }
+          if (document.visibilityState === 'hidden') {
             rafId = null;
             return;
           }
@@ -305,8 +343,16 @@ export default function Model3DViewer({
             rafId = requestAnimationFrame(renderLoop);
           }
         };
+        scheduleRenderRefLocal = scheduleRender;
         requestRenderRef.current = scheduleRender;
         orbit.addEventListener('change', scheduleRender);
+
+        onVisibilityChange = () => {
+          if (document.visibilityState === 'visible' && !disposed) {
+            scheduleRender();
+          }
+        };
+        document.addEventListener('visibilitychange', onVisibilityChange);
 
         resetViewRef.current = () => {
           camera.position.copy(initialCamPos);
@@ -350,7 +396,27 @@ export default function Model3DViewer({
         const loader = new GLTFLoader(manager);
         loader.setDRACOLoader(draco);
 
-        const gltf = await loader.loadAsync(safeModelUrl);
+        timeoutId = setTimeout(() => {
+          timedOut = true;
+          abortController.abort();
+        }, MODEL_FETCH_TIMEOUT_MS);
+
+        const response = await fetch(safeModelUrl, { signal: abortController.signal });
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        if (!response.ok) {
+          throw new ModelFetchError(
+            `A 3D modell letöltése sikertelen (HTTP ${response.status}).`,
+            response.status,
+          );
+        }
+
+        const buffer = await response.arrayBuffer();
+        if (disposed) return;
+
+        const gltf = await loader.parseAsync(buffer, '');
         if (disposed || !scene) {
           disposeObject3D(gltf.scene);
           return;
@@ -379,12 +445,18 @@ export default function Model3DViewer({
 
         setIsLoading(false);
         scheduleRender();
-      } catch {
+      } catch (err) {
+        if (timeoutId !== null) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
         if (!disposed) {
           setIsLoading(false);
-          setLoadError(
-            'A 3D modell betöltése sikertelen. Ellenőrizd a GLB fájl érvényességét és a hálózati kapcsolatot.',
-          );
+          if (timedOut) {
+            setLoadError('A 3D modell letöltése időtúllépés miatt megszakadt. Próbáld újra.');
+          } else {
+            setLoadError(mapModelLoadError(err));
+          }
         }
       }
     };
@@ -393,12 +465,20 @@ export default function Model3DViewer({
 
     return () => {
       disposed = true;
+      abortController.abort();
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
       resetViewRef.current = null;
       controlsRef.current = null;
       requestRenderRef.current = null;
       if (rafId !== null) {
         cancelAnimationFrame(rafId);
         rafId = null;
+      }
+      if (onVisibilityChange) {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
       }
       if (resizeObserver) {
         resizeObserver.disconnect();
@@ -408,24 +488,31 @@ export default function Model3DViewer({
         canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
       }
       if (controls) {
+        if (scheduleRenderRefLocal) {
+          controls.removeEventListener('change', scheduleRenderRefLocal);
+        }
         controls.dispose();
       }
       if (loadedRoot) {
         disposeObject3D(loadedRoot);
+        loadedRoot = null;
       }
       if (dracoLoader) {
         dracoLoader.dispose();
+        dracoLoader = null;
       }
       if (renderer) {
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);
         }
+        renderer = null;
       }
     };
-  }, [hasRequestedLoad, loadAttempt, safeModelUrl, cameraControls]);
+  }, [hasRequestedLoad, loadAttempt, safeModelUrl]);
 
   const handleTriggerLoad = () => {
+    if (isLoading) return;
     setHasRequestedLoad(true);
     setLoadAttempt((prev) => prev + 1);
   };
