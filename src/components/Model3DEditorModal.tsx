@@ -28,9 +28,14 @@ import {
   Save,
   CheckCircle2,
   AlertCircle,
+  Upload,
+  FileDown,
+  RefreshCw,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
+import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
+import { uploadLearning3dModel } from '../services/learning3dModelService';
 import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
@@ -192,7 +197,9 @@ function NumericAxisInput({
 export interface Model3DEditorModalProps {
   isOpen: boolean;
   initialSceneData?: Model3DSceneProject | null;
+  partnerId?: string | null;
   onSaveScene?: (sceneData: Model3DSceneProject) => Promise<void> | void;
+  onApplyExportedGlb?: (url: string, sceneData: Model3DSceneProject) => Promise<void> | void;
   onClose: () => void;
 }
 
@@ -212,7 +219,9 @@ const PRIMITIVE_BUTTONS: Array<{
 export default function Model3DEditorModal({
   isOpen,
   initialSceneData,
+  partnerId,
   onSaveScene,
+  onApplyExportedGlb,
   onClose,
 }: Model3DEditorModalProps) {
   const [project, setProject] = useState<Model3DSceneProject>(() => createEmptySceneProject('cm'));
@@ -224,6 +233,10 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [isUploadingGlb, setIsUploadingGlb] = useState(false);
+  const [exportedGlb, setExportedGlb] = useState<GlbExportSuccess | null>(null);
+  const [uploadedGlbUrl, setUploadedGlbUrl] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
@@ -259,19 +272,32 @@ export default function Model3DEditorModal({
     setConfirmDiscardOpen(false);
     setSaveNotice(null);
     setIsSaving(false);
+    setIsExporting(false);
+    setIsUploadingGlb(false);
+    setExportedGlb(null);
+    setUploadedGlbUrl(null);
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
 
-  const isDirty = serializeSceneProjectToJson(project) !== lastSavedJsonRef.current;
+  const currentProjectJson = serializeSceneProjectToJson(project);
+  const isDirty = currentProjectJson !== lastSavedJsonRef.current;
+
+  useEffect(() => {
+    if (!exportedGlb || isUploadingGlb) return;
+    if (currentProjectJson !== JSON.stringify(exportedGlb.sceneSnapshot)) {
+      setExportedGlb(null);
+      setUploadedGlbUrl(null);
+    }
+  }, [currentProjectJson, exportedGlb, isUploadingGlb]);
 
   const handleRequestClose = useCallback(() => {
-    if (isSaving) return;
+    if (isSaving || isExporting || isUploadingGlb) return;
     if (isDirty) {
       setConfirmDiscardOpen(true);
       return;
     }
     onClose();
-  }, [isSaving, isDirty, onClose]);
+  }, [isSaving, isExporting, isUploadingGlb, isDirty, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -438,6 +464,54 @@ export default function Model3DEditorModal({
     }
   };
 
+  const handleExportGlb = async () => {
+    if (isExporting || isUploadingGlb || isSaving) return;
+    setIsExporting(true);
+    setSaveError(null);
+    setSaveNotice(null);
+    setUploadedGlbUrl(null);
+    try {
+      const result = await exportSceneToGlb(project);
+      if (!result.ok) {
+        setExportedGlb(null);
+        setSaveError(result.error);
+        return;
+      }
+      setExportedGlb(result);
+    } catch (err) {
+      setExportedGlb(null);
+      setSaveError(
+        err instanceof Error ? err.message : 'Váratlan hiba történt a GLB exportálásakor.',
+      );
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleUploadExportedGlb = async () => {
+    if (!exportedGlb || isUploadingGlb || isExporting || isSaving) return;
+    setIsUploadingGlb(true);
+    setSaveError(null);
+    setSaveNotice(null);
+    try {
+      const uploaded = await uploadLearning3dModel(exportedGlb.file, { partnerId });
+      await onApplyExportedGlb?.(uploaded.url, exportedGlb.sceneSnapshot);
+      lastSavedJsonRef.current = JSON.stringify(exportedGlb.sceneSnapshot);
+      setUploadedGlbUrl(uploaded.url);
+      setSaveNotice(
+        `GLB feltöltve (${exportedGlb.sizeMbText} MB) és beillesztve a tananyagba. A végleges mentéshez mentsd a tananyagot!`,
+      );
+    } catch (err) {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : 'A GLB feltöltése az R2 tárhelyre sikertelen. Próbáld újra!',
+      );
+    } finally {
+      setIsUploadingGlb(false);
+    }
+  };
+
   const modalContent = (
     <div
       className="fixed inset-0 z-[1150] flex flex-col w-full h-[100dvh] bg-[#020617] text-[#f8fafc] overflow-hidden"
@@ -548,10 +622,20 @@ export default function Model3DEditorModal({
             <span>Alapnézet</span>
           </button>
 
+          <button
+            type="button"
+            disabled={isExporting || isUploadingGlb || isSaving}
+            onClick={handleExportGlb}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#8b5cf6] hover:bg-[#7c3aed] text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          >
+            <FileDown size={13} />
+            <span>{isExporting ? 'Exportálás...' : 'GLB exportálása'}</span>
+          </button>
+
           {onSaveScene && (
             <button
               type="button"
-              disabled={isSaving}
+              disabled={isSaving || isExporting || isUploadingGlb}
               onClick={handleSaveScene}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
@@ -562,7 +646,7 @@ export default function Model3DEditorModal({
 
           <button
             type="button"
-            disabled={isSaving}
+            disabled={isSaving || isExporting || isUploadingGlb}
             onClick={handleRequestClose}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white disabled:opacity-50 cursor-pointer"
           >
@@ -571,6 +655,45 @@ export default function Model3DEditorModal({
           </button>
         </div>
       </header>
+
+      {exportedGlb && (
+        <div
+          role="region"
+          aria-label="GLB export és feltöltés"
+          className="shrink-0 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-b bg-[#0b2a4a] border-[#8b5cf6]/40 text-slate-100"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#ddd6fe]">
+              <CheckCircle2 size={14} className="text-[#2dd4bf] shrink-0" />
+              GLB export kész ({exportedGlb.sizeMbText} MB · {exportedGlb.objectCount} objektum · tömörítetlen)
+            </span>
+            {uploadedGlbUrl && (
+              <span className="text-[11px] font-mono text-[#2dd4bf] truncate max-w-md">
+                {uploadedGlbUrl}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {!uploadedGlbUrl && (
+              <button
+                type="button"
+                disabled={isUploadingGlb}
+                onClick={handleUploadExportedGlb}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 cursor-pointer transition-colors"
+              >
+                {saveError ? <RefreshCw size={12} /> : <Upload size={12} />}
+                <span>
+                  {isUploadingGlb
+                    ? 'Feltöltés R2-re...'
+                    : saveError
+                    ? 'Újrapróbálás'
+                    : 'Feltöltés R2 tárhelyre'}
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {(saveError || saveNotice) && (
         <div

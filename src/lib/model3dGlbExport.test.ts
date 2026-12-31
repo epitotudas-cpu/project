@@ -1,0 +1,184 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import {
+  applyObjectTransformMeters,
+  createDefaultSceneObject,
+  createEmptySceneProject,
+  createSceneGroupFromSelection,
+  degreesToRadians,
+  renameSceneObject,
+  toggleSceneObjectVisibility,
+  updateObjectMaterialField,
+} from './model3dScene';
+import { exportSceneToGlb, validateSceneForGlbExport } from './model3dGlbExport';
+
+let prevFileReader: typeof globalThis.FileReader | undefined;
+
+beforeAll(() => {
+  prevFileReader = globalThis.FileReader;
+  if (typeof globalThis.FileReader === 'undefined') {
+    class NodeFileReaderPolyfill {
+      result: ArrayBuffer | null = null;
+      onloadend: (() => void) | null = null;
+      onload: (() => void) | null = null;
+      onerror: ((err: unknown) => void) | null = null;
+
+      readAsArrayBuffer(blob: Blob) {
+        blob
+          .arrayBuffer()
+          .then((buf) => {
+            this.result = buf;
+            this.onload?.();
+            this.onloadend?.();
+          })
+          .catch((err) => {
+            this.onerror?.(err);
+            this.onloadend?.();
+          });
+      }
+    }
+    globalThis.FileReader = NodeFileReaderPolyfill as unknown as typeof FileReader;
+  }
+});
+
+afterAll(() => {
+  if (prevFileReader === undefined) {
+    delete (globalThis as { FileReader?: typeof FileReader }).FileReader;
+  } else {
+    globalThis.FileReader = prevFileReader;
+  }
+});
+
+function extractGlbJsonChunk(bytes: Uint8Array): Record<string, unknown> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const jsonChunkLength = view.getUint32(12, true);
+  const jsonChunkType = view.getUint32(16, true);
+  expect(jsonChunkType).toBe(0x4e4f534a); // 'JSON'
+  const jsonBytes = bytes.slice(20, 20 + jsonChunkLength);
+  const jsonText = new TextDecoder().decode(jsonBytes).trim();
+  return JSON.parse(jsonText) as Record<string, unknown>;
+}
+
+describe('model3dGlbExport (7C-6)', () => {
+  it('exports visible objects, groups, transforms, and materials to valid binary GLB while excluding hidden objects and helpers', async () => {
+    let project = createEmptySceneProject('cm');
+    const cube = createDefaultSceneObject('cube', 1, 0);
+    const sphere = createDefaultSceneObject('sphere', 2, 1);
+    const hiddenCone = toggleSceneObjectVisibility(
+      renameSceneObject(createDefaultSceneObject('cone', 3, 2), 'Rejtett Kúp')!,
+    );
+
+    const styledCube = applyObjectTransformMeters(
+      updateObjectMaterialField(renameSceneObject(cube, 'Acél Oszlop')!, {
+        color: '#22C55E',
+        materialType: 'metal',
+        roughness: 0.25,
+        opacity: 0.6,
+      })!,
+      {
+        position: { x: 1.5, y: 0.5, z: -2.0 },
+        rotation: { x: 0, y: degreesToRadians(45), z: 0 },
+        scale: { x: 1.2, y: 2.0, z: 1.2 },
+      },
+    );
+
+    project.objects.push(styledCube, sphere, hiddenCone);
+    const grouped = createSceneGroupFromSelection(project, [styledCube.id, sphere.id], 'Szerkezet');
+    expect(grouped).not.toBeNull();
+    project = grouped!.project;
+
+    const beforeSnapshot = JSON.stringify(project);
+    const result = await exportSceneToGlb(project);
+    expect(JSON.stringify(project)).toBe(beforeSnapshot);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.objectCount).toBe(2);
+    expect(result.dracoCompressed).toBe(false);
+    expect(result.file.name.endsWith('.glb')).toBe(true);
+    expect(result.file.type).toBe('model/gltf-binary');
+
+    // Verify GLB v2 binary header
+    const view = new DataView(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
+    expect(view.getUint32(0, true)).toBe(0x46546c67); // 'glTF'
+    expect(view.getUint32(4, true)).toBe(2);
+    expect(view.getUint32(8, true)).toBe(result.sizeBytes);
+
+    // Inspect embedded glTF JSON chunk
+    const gltf = extractGlbJsonChunk(result.bytes);
+    const nodes =
+      (gltf.nodes as Array<{
+        name?: string;
+        translation?: number[];
+        scale?: number[];
+        matrix?: number[];
+      }>) || [];
+    const nodeNames = nodes.map((n) => n.name).filter(Boolean);
+
+    expect(nodeNames).toContain('Szerkezet');
+    expect(nodeNames.some((n) => String(n).includes('Acél'))).toBe(true);
+    expect(nodeNames.some((n) => String(n).includes('Gömb'))).toBe(true);
+    expect(nodeNames.some((n) => String(n).includes('Rejtett'))).toBe(false);
+    expect(nodeNames.some((n) => /grid|axes|boxhelper|transformcontrols/i.test(String(n)))).toBe(false);
+
+    const pillarNode = nodes.find((n) => String(n.name || '').includes('Acél'));
+    expect(pillarNode).toBeDefined();
+    if (pillarNode?.translation) {
+      expect(pillarNode.translation[0]).toBeCloseTo(1.5, 4);
+      expect(pillarNode.translation[1]).toBeCloseTo(0.5, 4);
+      expect(pillarNode.translation[2]).toBeCloseTo(-2.0, 4);
+      expect(pillarNode.scale?.[1]).toBeCloseTo(2.0, 4);
+    } else {
+      expect(pillarNode?.matrix).toHaveLength(16);
+      expect(pillarNode?.matrix?.[12]).toBeCloseTo(1.5, 4);
+      expect(pillarNode?.matrix?.[13]).toBeCloseTo(0.5, 4);
+      expect(pillarNode?.matrix?.[14]).toBeCloseTo(-2.0, 4);
+    }
+
+    const materials = (gltf.materials as Array<{
+      alphaMode?: string;
+      pbrMetallicRoughness?: {
+        baseColorFactor?: number[];
+        metallicFactor?: number;
+        roughnessFactor?: number;
+      };
+    }>) || [];
+    expect(materials.length).toBeGreaterThanOrEqual(2);
+    const pillarMat = materials.find((m) => m.alphaMode === 'BLEND');
+    expect(pillarMat).toBeDefined();
+    expect(pillarMat?.pbrMetallicRoughness?.metallicFactor).toBeCloseTo(0.85, 3);
+    expect(pillarMat?.pbrMetallicRoughness?.roughnessFactor).toBeCloseTo(0.25, 3);
+    expect(pillarMat?.pbrMetallicRoughness?.baseColorFactor?.[3]).toBeCloseTo(0.6, 3);
+  });
+
+  it('rejects empty scenes, all-hidden scenes, and invalid objects before export', async () => {
+    const empty = createEmptySceneProject('cm');
+    const emptyRes = await exportSceneToGlb(empty);
+    expect(emptyRes.ok).toBe(false);
+
+    const allHidden = createEmptySceneProject('cm');
+    allHidden.objects.push(toggleSceneObjectVisibility(createDefaultSceneObject('cube', 1, 0)));
+    const hiddenRes = await exportSceneToGlb(allHidden);
+    expect(hiddenRes.ok).toBe(false);
+
+    const invalidScene = createEmptySceneProject('cm');
+    const broken = createDefaultSceneObject('cube', 1, 0);
+    broken.position.x = Number.NaN;
+    invalidScene.objects.push(broken);
+    expect(validateSceneForGlbExport(invalidScene).ok).toBe(false);
+    const invalidRes = await exportSceneToGlb(invalidScene);
+    expect(invalidRes.ok).toBe(false);
+  });
+
+  it('rejects exported GLB when file size strictly exceeds configured maxBytes limit', async () => {
+    const project = createEmptySceneProject('cm');
+    project.objects.push(createDefaultSceneObject('sphere', 1, 0));
+
+    const tooLarge = await exportSceneToGlb(project, { maxBytes: 512 });
+    expect(tooLarge.ok).toBe(false);
+    if (!tooLarge.ok) {
+      expect(tooLarge.sizeBytes).toBeGreaterThan(512);
+      expect(tooLarge.error).toContain('MB');
+    }
+  });
+});
