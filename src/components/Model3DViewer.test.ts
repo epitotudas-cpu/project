@@ -14,6 +14,7 @@ import {
   applyViewerTaskHighlightToNodes,
 } from './Model3DViewer';
 import * as THREE from 'three';
+import fs from 'node:fs';
 import {
   assignObjectToLayer,
   captureAnimationStepFromScene,
@@ -894,5 +895,30 @@ describe('Model3DViewer 7F-4/B process_decision & objectId-less GLB compatibilit
     const worseRetry = evaluateProcessDecisionTask(task, []);
     perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, worseRetry.earnedPoints);
     expect(perTaskPoints[task.id]).toBe(30);
+  });
+});
+
+describe('Model3DViewer external GLB node.name objectId fallback (oszlopzsaluzat_hibas_merevites.glb)', () => {
+  it('loads the real column formwork GLB, resolves 38 unique mesh node names, and matches FAULTY target via Raycaster helper', async () => {
+    const glbPath =
+      'C:/Users/User/.gemini/antigravity/brain/8d78cc17-2448-4a3e-81a7-ad1909408243/.user_uploaded/media_1798736150855_0506cfdc.glb';
+    if (!fs.existsSync(glbPath)) return;
+
+    const bytes = fs.readFileSync(glbPath);
+    const arrayBuffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    const loader = new GLTFLoader();
+    const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+      loader.parse(arrayBuffer, '', resolve, reject);
+    });
+
+    const nodeMap = buildUniqueObjectNodeMap(gltf.scene, [], true);
+    expect(nodeMap.size).toBe(38);
+    expect(nodeMap.has('FAULTY_diagonal_brace_front_right_loose_upper_connection')).toBe(true);
+    expect(nodeMap.has('diagonal_brace_front_left')).toBe(true);
+
+    const faultyNode = nodeMap.get('FAULTY_diagonal_brace_front_right_loose_upper_connection')!.node;
+    expect(resolveUniqueObjectIdFromHitObject(faultyNode as unknown as THREE.Object3D, nodeMap)).toBe(
+      'FAULTY_diagonal_brace_front_right_loose_upper_connection',
+    );
   });
 });

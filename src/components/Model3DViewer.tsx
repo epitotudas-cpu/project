@@ -169,6 +169,8 @@ export function buildUniqueObjectNodeMap(
   root: {
     traverse: (
       cb: (obj: {
+        name?: string;
+        isMesh?: boolean;
         userData?: Record<string, unknown>;
         position?: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown };
         rotation?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
@@ -178,20 +180,30 @@ export function buildUniqueObjectNodeMap(
     ) => void;
   },
   sceneObjects: Model3DSceneObject[],
+  allowAllNamedMeshes = false,
 ): Map<string, MatchedViewerNodeEntry> {
   const validIds = new Set(
     Array.isArray(sceneObjects) ? sceneObjects.map((o) => o.id).filter(Boolean) : [],
   );
-  if (validIds.size === 0) return new Map();
+  if (validIds.size === 0 && !allowAllNamedMeshes) return new Map();
 
   const counts = new Map<string, number>();
   const candidates = new Map<string, MatchedViewerNodeEntry>();
 
   root.traverse((obj) => {
-    const rawId = obj.userData?.objectId;
-    if (typeof rawId !== 'string') return;
+    const rawUserDataId = obj.userData?.objectId;
+    const rawNameId = obj.name;
+    const rawId =
+      typeof rawUserDataId === 'string' && rawUserDataId.trim()
+        ? rawUserDataId
+        : typeof rawNameId === 'string' &&
+            rawNameId.trim() &&
+            (validIds.has(rawNameId.trim()) || (allowAllNamedMeshes && Boolean(obj.isMesh)))
+          ? rawNameId
+          : '';
+    if (!rawId) return;
     const objectId = rawId.trim();
-    if (!objectId || !validIds.has(objectId)) return;
+    if (!objectId || (validIds.size > 0 && !validIds.has(objectId))) return;
     if (!obj.position || typeof obj.position.set !== 'function') return;
 
     const nextCount = (counts.get(objectId) ?? 0) + 1;
@@ -263,6 +275,7 @@ export function applyViewerExplodeToNodes(
 }
 
 export interface RaycastHitObjectLike {
+  name?: string;
   visible?: boolean;
   userData?: Record<string, unknown>;
   parent?: RaycastHitObjectLike | null;
@@ -284,8 +297,14 @@ export function resolveUniqueObjectIdFromHitObject(
   if (!hitObject || nodeMap.size === 0) return null;
   let curr: RaycastHitObjectLike | null | undefined = hitObject;
   while (curr) {
-    const rawId = curr.userData?.objectId;
-    if (typeof rawId === 'string') {
+    const rawUserDataId = curr.userData?.objectId;
+    const rawId =
+      typeof rawUserDataId === 'string' && rawUserDataId.trim()
+        ? rawUserDataId
+        : typeof curr.name === 'string'
+          ? curr.name
+          : '';
+    if (rawId) {
       const trimmed = rawId.trim();
       if (trimmed && nodeMap.has(trimmed)) {
         return trimmed;
@@ -571,9 +590,21 @@ export default function Model3DViewer({
     return sanitizeAnimationSteps(sceneData?.animationSteps, validIds) ?? [];
   }, [sceneData]);
   const activeInteractiveTasks = useMemo(() => {
-    const validIds = new Set(
-      Array.isArray(sceneData?.objects) ? sceneData.objects.map((o) => o.id) : [],
-    );
+    const sceneObjects = Array.isArray(sceneData?.objects) ? sceneData.objects : [];
+    const validIds = new Set(sceneObjects.map((o) => o.id));
+    if (validIds.size === 0 && Array.isArray(sceneData?.interactiveTasks)) {
+      for (const rawTask of sceneData.interactiveTasks) {
+        if (!rawTask || typeof rawTask !== 'object') continue;
+        if (typeof rawTask.targetObjectId === 'string' && rawTask.targetObjectId.trim()) {
+          validIds.add(rawTask.targetObjectId.trim());
+        }
+        if (Array.isArray(rawTask.targetObjectIds)) {
+          for (const tid of rawTask.targetObjectIds) {
+            if (typeof tid === 'string' && tid.trim()) validIds.add(tid.trim());
+          }
+        }
+      }
+    }
     return (sanitizeInteractiveTasks(sceneData?.interactiveTasks, validIds) ?? []).filter(
       (t) => t.active,
     );
@@ -1503,9 +1534,11 @@ export default function Model3DViewer({
           z: loadedRoot.position.z,
         };
         loadedRootRef.current = loadedRoot;
+        const sceneObjects = sceneDataRef.current?.objects ?? [];
         objectNodeMapRef.current = buildUniqueObjectNodeMap(
           loadedRoot,
-          sceneDataRef.current?.objects ?? [],
+          sceneObjects,
+          sceneObjects.length === 0 && activeInteractiveTasksRef.current.length > 0,
         );
         for (const entry of objectNodeMapRef.current.values()) {
           if (!entry.originalVisible && 'visible' in entry.node) {
