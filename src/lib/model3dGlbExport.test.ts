@@ -211,4 +211,38 @@ describe('model3dGlbExport (7C-6)', () => {
     expect(nodeNames.some((n) => n.includes('Látható'))).toBe(true);
     expect(nodeNames.some((n) => n.includes('Rejtett'))).toBe(false);
   });
+
+  it('exports original object positions even when exploded view is active (7D-2)', async () => {
+    let project = createEmptySceneProject('cm');
+    const obj = renameSceneObject(createDefaultSceneObject('cube', 1, 0), 'Eredeti Pozíciójú Kocka')!;
+    obj.position = { x: 1, y: 2, z: 3 };
+    project.objects.push(obj);
+    const l1 = createSceneLayer(project, 'Réteg 1');
+    project = assignObjectToLayer(l1.project, obj.id, l1.layer.id);
+    project.explodeConfig = {
+      enabled: true,
+      factor: 1,
+      direction: 'y',
+      distanceMeters: 5,
+      customOffsets: { [obj.id]: { x: 10, y: 10, z: 10 } },
+    };
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const gltf = extractGlbJsonChunk(res.bytes);
+    const nodes = (gltf.nodes as Array<{ name?: string; translation?: number[]; matrix?: number[] }>) || [];
+    const node = nodes.find((n) => String(n.name || '').includes('Eredeti'));
+    expect(node).toBeDefined();
+    if (node?.translation) {
+      expect(node.translation[0]).toBeCloseTo(1, 4);
+      expect(node.translation[1]).toBeCloseTo(2, 4);
+      expect(node.translation[2]).toBeCloseTo(3, 4);
+    } else {
+      expect(node?.matrix?.[12]).toBeCloseTo(1, 4);
+      expect(node?.matrix?.[13]).toBeCloseTo(2, 4);
+      expect(node?.matrix?.[14]).toBeCloseTo(3, 4);
+    }
+  });
 });

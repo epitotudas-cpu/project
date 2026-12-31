@@ -41,6 +41,8 @@ import {
   getEffectiveObjectVisibility,
   getEffectiveObjectLocked,
   getObjectIdsInLayer,
+  computeExplodeOffsets,
+  getDisplayPosition,
 } from './model3dScene';
 import { parseBlocksFromContent } from '../components/EditArticleModal';
 
@@ -500,5 +502,100 @@ describe('model3dScene (7C-0)', () => {
     expect(project.objects).toHaveLength(3);
     expect(project.objects.find((o) => o.id === insulation.id)?.layerId).toBeNull();
     expect(project.objects.find((o) => o.id === insulation.id)?.groupId).toBe(grouped!.group.id);
+  });
+
+  it('computes non-destructive X/Y/Z/radial explode offsets, preserves original positions, and handles invalid/missing explodeConfig (7D-2)', () => {
+    let project = createEmptySceneProject('cm');
+    const objA = createDefaultSceneObject('box', 1, 0);
+    const objB = createDefaultSceneObject('box', 2, 1);
+    const objC = createDefaultSceneObject('box', 3, 2);
+    const origPosA = { ...objA.position };
+    const origPosB = { ...objB.position };
+    project.objects.push(objA, objB, objC);
+
+    // Without layers: deterministic object-based separation on X, Y, Z
+    for (const dir of ['x', 'y', 'z'] as const) {
+      const offsets = computeExplodeOffsets({
+        ...project,
+        explodeConfig: { enabled: true, factor: 1, direction: dir, distanceMeters: 2 },
+      });
+      expect(offsets[objA.id][dir]).toBe(-2);
+      expect(offsets[objB.id][dir]).toBe(0);
+      expect(offsets[objC.id][dir]).toBe(2);
+    }
+
+    // With 3 layers + unlayered object: same-layer objects move together, unlayered still gets deterministic offset
+    const l1 = createSceneLayer(project, 'Alapfalazat');
+    project = l1.project;
+    const l2 = createSceneLayer(project, 'Hőszigetelés');
+    project = l2.project;
+    project = assignObjectToLayer(project, objA.id, l1.layer.id);
+    project = assignObjectToLayer(project, objB.id, l2.layer.id);
+
+    const layeredOffsets = computeExplodeOffsets({
+      ...project,
+      explodeConfig: {
+        enabled: true,
+        factor: 0.5,
+        direction: 'y',
+        distanceMeters: 2,
+        customOffsets: { [objB.id]: { x: 0.5, y: 0, z: 0 } },
+      },
+    });
+    expect(layeredOffsets[objA.id].y).toBe(-2);
+    expect(layeredOffsets[objB.id]).toEqual({ x: 0.5, y: 0, z: 0 });
+    expect(layeredOffsets[objC.id].y).toBe(2);
+
+    // Display position at factor 0, 0.5, 1, and out-of-range clamping
+    expect(getDisplayPosition(objA, layeredOffsets[objA.id], 0)).toEqual(origPosA);
+    expect(getDisplayPosition(objA, layeredOffsets[objA.id], -0.5)).toEqual(origPosA);
+    expect(getDisplayPosition(objA, layeredOffsets[objA.id], 0.5).y).toBeCloseTo(origPosA.y - 1, 6);
+    expect(getDisplayPosition(objA, layeredOffsets[objA.id], 2).y).toBeCloseTo(origPosA.y - 2, 6);
+    expect(getDisplayPosition(objB, layeredOffsets[objB.id], 1).x).toBeCloseTo(origPosB.x + 0.5, 6);
+
+    // Original positions never mutated
+    expect(objA.position).toEqual(origPosA);
+    expect(objB.position).toEqual(origPosB);
+
+    // Radial offsets are finite and non-zero
+    const radialOffsets = computeExplodeOffsets({
+      ...project,
+      explodeConfig: { enabled: true, factor: 1, direction: 'radial', distanceMeters: 3 },
+    });
+    expect(Math.hypot(radialOffsets[objA.id].x, radialOffsets[objA.id].y, radialOffsets[objA.id].z)).toBeCloseTo(3, 4);
+
+    // Serialize/deserialize preserves explodeConfig and strips invalid customOffsets/out-of-range values
+    const withExplode: typeof project = {
+      ...project,
+      explodeConfig: {
+        enabled: true,
+        factor: 1.5 as number,
+        direction: 'bad' as 'y',
+        distanceMeters: -5,
+        customOffsets: {
+          [objA.id]: { x: 1, y: 2, z: 3 },
+          'nonexistent-id': { x: 9, y: 9, z: 9 },
+        },
+      },
+    };
+    const json = serializeSceneProjectToJson(withExplode);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.explodeConfig).toEqual({
+      enabled: true,
+      factor: 1,
+      direction: 'y',
+      distanceMeters: 0,
+      customOffsets: { [objA.id]: { x: 1, y: 2, z: 3 } },
+    });
+    expect(restored.value.objects.find((o) => o.id === objA.id)?.position).toEqual(origPosA);
+
+    // Missing explodeConfig in legacy payload stays undefined
+    const legacy = deserializeSceneProject({ version: 1, unit: 'cm', objects: [objA], groups: [] });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.value.explodeConfig).toBeUndefined();
+    }
   });
 });

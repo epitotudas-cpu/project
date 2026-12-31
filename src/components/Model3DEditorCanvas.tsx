@@ -4,8 +4,11 @@ import type * as THREE from 'three';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
   MIN_GEOMETRY_SIZE_METERS,
+  computeExplodeOffsets,
+  getDisplayPosition,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
+  type Model3DExplodeConfig,
   type Model3DLayer,
   type Model3DSceneObject,
   type Model3DTransformMode,
@@ -15,6 +18,7 @@ import {
 export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
   layers?: Model3DLayer[];
+  explodeConfig?: Model3DExplodeConfig;
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -101,6 +105,7 @@ function buildMeshForObject(
 export default function Model3DEditorCanvas({
   objects,
   layers,
+  explodeConfig,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -128,6 +133,14 @@ export default function Model3DEditorCanvas({
   objectsRef.current = objects;
   const layersRef = useRef<Model3DLayer[] | undefined>(layers);
   layersRef.current = layers;
+  const explodeConfigRef = useRef<Model3DExplodeConfig | undefined>(explodeConfig);
+  explodeConfigRef.current = explodeConfig;
+  const explodeActiveRef = useRef(false);
+  explodeActiveRef.current = Boolean(explodeConfig?.enabled);
+  const animatedFactorRef = useRef<number>(
+    explodeConfig?.enabled ? Math.min(1, Math.max(0, explodeConfig.factor)) : 0,
+  );
+  const explodeRafRef = useRef<number | null>(null);
   const selectedIdRef = useRef<string | null>(selectedObjectId);
   selectedIdRef.current = selectedObjectId;
   const transformModeRef = useRef<Model3DTransformMode>(transformMode);
@@ -152,7 +165,10 @@ export default function Model3DEditorCanvas({
       : undefined;
 
     if (targetMesh && targetMesh.visible) {
-      if (targetObj && getEffectiveObjectLocked(targetObj, layersRef.current)) {
+      if (
+        explodeActiveRef.current ||
+        (targetObj && getEffectiveObjectLocked(targetObj, layersRef.current))
+      ) {
         transform.detach();
       } else if (transform.object !== targetMesh) {
         transform.attach(targetMesh);
@@ -276,8 +292,15 @@ export default function Model3DEditorCanvas({
       contentGroupRef.current = contentGroup;
 
       // Sync any objects that were added while Three.js was loading.
+      const initOffsets = computeExplodeOffsets({
+        objects: objectsRef.current,
+        layers: layersRef.current,
+        explodeConfig: explodeConfigRef.current,
+      });
       for (const item of objectsRef.current) {
         const mesh = buildMeshForObject(THREEModule, item);
+        const disp = getDisplayPosition(item, initOffsets[item.id], animatedFactorRef.current);
+        mesh.position.set(disp.x, disp.y, disp.z);
         mesh.visible = getEffectiveObjectVisibility(item, layersRef.current);
         contentGroup.add(mesh);
       }
@@ -320,7 +343,13 @@ export default function Model3DEditorCanvas({
         const objId = attached.userData?.objectId as string | undefined;
         if (!objId) return;
         const targetObj = objectsRef.current.find((o) => o.id === objId);
-        if (!targetObj || getEffectiveObjectLocked(targetObj, layersRef.current)) return;
+        if (
+          explodeActiveRef.current ||
+          !targetObj ||
+          getEffectiveObjectLocked(targetObj, layersRef.current)
+        ) {
+          return;
+        }
         attached.scale.set(
           Math.max(attached.scale.x, MIN_GEOMETRY_SIZE_METERS),
           Math.max(attached.scale.y, MIN_GEOMETRY_SIZE_METERS),
@@ -442,6 +471,10 @@ export default function Model3DEditorCanvas({
         cancelAnimationFrame(rafId);
         rafId = null;
       }
+      if (explodeRafRef.current !== null) {
+        cancelAnimationFrame(explodeRafRef.current);
+        explodeRafRef.current = null;
+      }
       if (onVisibilityChange) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
       }
@@ -514,11 +547,22 @@ export default function Model3DEditorCanvas({
       existingIds.length === nextIds.length &&
       existingIds.every((id, idx) => id === nextIds[idx]);
 
+    const currentOffsets = computeExplodeOffsets({
+      objects,
+      layers,
+      explodeConfig: explodeConfigRef.current,
+    });
+
     if (sameOrder) {
       objects.forEach((item, idx) => {
         const mesh = group.children[idx] as THREE.Mesh | undefined;
         if (!mesh) return;
-        mesh.position.set(item.position.x, item.position.y, item.position.z);
+        const disp = getDisplayPosition(
+          item,
+          currentOffsets[item.id],
+          animatedFactorRef.current,
+        );
+        mesh.position.set(disp.x, disp.y, disp.z);
         mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
         mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
         mesh.visible = getEffectiveObjectVisibility(item, layers);
@@ -543,6 +587,12 @@ export default function Model3DEditorCanvas({
       group.clear();
       for (const item of objects) {
         const mesh = buildMeshForObject(THREEModule, item);
+        const disp = getDisplayPosition(
+          item,
+          currentOffsets[item.id],
+          animatedFactorRef.current,
+        );
+        mesh.position.set(disp.x, disp.y, disp.z);
         mesh.visible = getEffectiveObjectVisibility(item, layers);
         group.add(mesh);
       }
@@ -550,6 +600,73 @@ export default function Model3DEditorCanvas({
 
     syncSelectionAttachment();
   }, [objects, layers]);
+
+  useEffect(() => {
+    const group = contentGroupRef.current;
+    const targetFactor = explodeConfig?.enabled
+      ? Math.min(1, Math.max(0, explodeConfig.factor))
+      : 0;
+
+    if (explodeRafRef.current !== null) {
+      cancelAnimationFrame(explodeRafRef.current);
+      explodeRafRef.current = null;
+    }
+
+    const offsets = computeExplodeOffsets({ objects, layers, explodeConfig });
+
+    const applyFactor = (factor: number) => {
+      if (!group) return;
+      objects.forEach((item, idx) => {
+        const mesh = group.children[idx] as THREE.Mesh | undefined;
+        if (!mesh) return;
+        const disp = getDisplayPosition(item, offsets[item.id], factor);
+        mesh.position.set(disp.x, disp.y, disp.z);
+      });
+      if (boxHelperRef.current && boxHelperRef.current.visible) {
+        boxHelperRef.current.update();
+      }
+      scheduleRenderRef.current?.();
+    };
+
+    if (!group || Math.abs(animatedFactorRef.current - targetFactor) < 0.002) {
+      animatedFactorRef.current = targetFactor;
+      applyFactor(targetFactor);
+      syncSelectionAttachment();
+      return;
+    }
+
+    const startFactor = animatedFactorRef.current;
+    const startTime = performance.now();
+    const durationMs = 180;
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      const nextFactor = startFactor + (targetFactor - startFactor) * eased;
+      animatedFactorRef.current = nextFactor;
+      applyFactor(nextFactor);
+
+      if (t < 1) {
+        explodeRafRef.current = requestAnimationFrame(step);
+      } else {
+        animatedFactorRef.current = targetFactor;
+        applyFactor(targetFactor);
+        explodeRafRef.current = null;
+        syncSelectionAttachment();
+      }
+    };
+
+    syncSelectionAttachment();
+    explodeRafRef.current = requestAnimationFrame(step);
+
+    return () => {
+      if (explodeRafRef.current !== null) {
+        cancelAnimationFrame(explodeRafRef.current);
+        explodeRafRef.current = null;
+      }
+    };
+  }, [explodeConfig, objects, layers]);
 
   useEffect(() => {
     syncSelectionAttachment();

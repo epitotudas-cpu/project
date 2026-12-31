@@ -36,6 +36,7 @@ import {
   ArrowDown,
   Plus,
   MousePointerClick,
+  Expand,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
@@ -44,6 +45,7 @@ import { uploadLearning3dModel } from '../services/learning3dModelService';
 import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
+  DEFAULT_EXPLODE_CONFIG,
   applyObjectTransformMeters,
   assignObjectToLayer,
   assignObjectsToLayer,
@@ -79,6 +81,8 @@ import {
   updateObjectScaleField,
   type Model3DMaterialType,
   type Model3DObjectPreset,
+  type Model3DExplodeConfig,
+  type Model3DExplodeDirection,
   type Model3DSceneObject,
   type Model3DSceneProject,
   type Model3DTransformMode,
@@ -250,6 +254,7 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
+  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode'>('properties');
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -290,6 +295,7 @@ export default function Model3DEditorModal({
     setRenamingId(null);
     setRenamingLayerId(null);
     setLeftPanelTab('objects');
+    setRightPanelTab('properties');
     setPendingDeleteId(null);
     setCollapsedGroupIds({});
     setConfirmDiscardOpen(false);
@@ -552,6 +558,22 @@ export default function Model3DEditorModal({
     } finally {
       setIsUploadingGlb(false);
     }
+  };
+
+  const explodeConfig: Model3DExplodeConfig = project.explodeConfig ?? DEFAULT_EXPLODE_CONFIG;
+  const isExplodedActive = Boolean(explodeConfig.enabled);
+
+  const updateExplodeConfig = (patch: Partial<Model3DExplodeConfig>) => {
+    setProject((prev) => {
+      const current = prev.explodeConfig ?? DEFAULT_EXPLODE_CONFIG;
+      return {
+        ...prev,
+        explodeConfig: {
+          ...current,
+          ...patch,
+        },
+      };
+    });
   };
 
   const modalContent = (
@@ -1417,6 +1439,7 @@ export default function Model3DEditorModal({
           <Model3DEditorCanvas
             objects={project.objects}
             layers={project.layers}
+            explodeConfig={project.explodeConfig}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -1429,11 +1452,168 @@ export default function Model3DEditorModal({
           />
         </main>
 
-        {/* Right Panel: Numeric & Material Inspector */}
+        {/* Right Panel: Numeric & Material Inspector / Exploded View */}
         <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0b1324] p-3 flex flex-col gap-3 lg:overflow-y-auto">
+          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Jobb oldali nézet">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'properties'}
+              onClick={() => setRightPanelTab('properties')}
+              className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'properties'
+                  ? 'bg-[#14b8a6] text-[#051a2e]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Tulajdonságok
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'explode'}
+              onClick={() => setRightPanelTab('explode')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'explode'
+                  ? 'bg-[#8b5cf6] text-white'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Expand size={11} />
+              <span>Robbantás{isExplodedActive ? ' •' : ''}</span>
+            </button>
+          </div>
+
+          {rightPanelTab === 'explode' ? (
+            <div className="space-y-3">
+              <div className="rounded-xl border border-[#8b5cf6]/35 bg-[#0f172a] p-3 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#ddd6fe]">Robbantott nézet</p>
+                    <p className="text-[10px] text-slate-400">
+                      Rétegek és elemek nem-destruktív szétválasztása
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={isExplodedActive}
+                    onClick={() =>
+                      updateExplodeConfig({
+                        enabled: !isExplodedActive,
+                        factor:
+                          !isExplodedActive && explodeConfig.factor === 0
+                            ? 1
+                            : explodeConfig.factor,
+                      })
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
+                      isExplodedActive
+                        ? 'bg-[#8b5cf6] text-white'
+                        : 'bg-white/10 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {isExplodedActive ? 'Bekapcsolva' : 'Kikapcsolva'}
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#2dd4bf]">Szétválasztás iránya</p>
+                  <div className="grid grid-cols-4 gap-1" role="group" aria-label="Robbantás iránya">
+                    {(
+                      [
+                        { dir: 'x', label: 'X' },
+                        { dir: 'y', label: 'Y' },
+                        { dir: 'z', label: 'Z' },
+                        { dir: 'radial', label: 'Radiális' },
+                      ] as Array<{ dir: Model3DExplodeDirection; label: string }>
+                    ).map(({ dir, label }) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        aria-pressed={explodeConfig.direction === dir}
+                        onClick={() => updateExplodeConfig({ direction: dir })}
+                        className={`px-1.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                          explodeConfig.direction === dir
+                            ? 'bg-[#14b8a6] text-[#051a2e] border-[#14b8a6]'
+                            : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/50'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <label className="block space-y-1">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="text-slate-300 font-semibold">Mérték</span>
+                    <span className="font-mono text-[#2dd4bf]">
+                      {Math.round(explodeConfig.factor * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    aria-label="Robbantás mértéke"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={Math.round(explodeConfig.factor * 100)}
+                    onChange={(e) =>
+                      updateExplodeConfig({
+                        enabled: true,
+                        factor: Number(e.target.value) / 100,
+                      })
+                    }
+                    className="w-full accent-[#8b5cf6] cursor-pointer"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] text-slate-300 font-semibold">
+                    Max. távolság (m / lépésköz)
+                  </span>
+                  <input
+                    type="number"
+                    aria-label="Robbantási távolság"
+                    min={0}
+                    step={0.5}
+                    value={explodeConfig.distanceMeters}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val) && val >= 0) {
+                        updateExplodeConfig({ distanceMeters: val });
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#8b5cf6]"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateExplodeConfig({
+                      enabled: false,
+                      factor: 0,
+                    })
+                  }
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-white/15 bg-[#020617] text-slate-200 hover:border-[#2dd4bf]/60 cursor-pointer transition-colors"
+                >
+                  <RotateCcw size={12} />
+                  <span>Alaphelyzet visszaállítása</span>
+                </button>
+              </div>
+
+              {isExplodedActive && (
+                <div className="rounded-xl border border-amber-500/35 bg-amber-950/30 p-2.5 text-[11px] text-amber-200 leading-relaxed">
+                  Robbantott nézet aktív: az eredeti objektumpozíciók védve vannak, a gizmo és a transzformációs mezők szünetelnek.
+                </div>
+              )}
+            </div>
+          ) : (
+            <>
           <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-              Tulajdonságok
+              Kijelölt elem
             </p>
             {selectedObject && (
               <button
@@ -1445,6 +1625,12 @@ export default function Model3DEditorModal({
               </button>
             )}
           </div>
+
+          {isExplodedActive && (
+            <div className="rounded-lg border border-amber-500/35 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200">
+              Robbantott nézet aktív: a transzformáció szerkesztéséhez állítsd vissza az alaphelyzetet.
+            </div>
+          )}
 
           {selectedObject ? (
             <div className="space-y-3">
@@ -1502,7 +1688,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`pos-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
+                      disabled={isExplodedActive || getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={fromMeters(selectedObject.position[axis], project.unit)}
                       step={project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.1}
                       onCommit={(val) =>
@@ -1528,7 +1714,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`rot-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
+                      disabled={isExplodedActive || getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={radiansToDegrees(selectedObject.rotation[axis])}
                       step={5}
                       onCommit={(val) =>
@@ -1554,7 +1740,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`scale-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
+                      disabled={isExplodedActive || getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={Math.round(selectedObject.scale[axis] * 1000) / 1000}
                       step={0.1}
                       min={MIN_GEOMETRY_SIZE_METERS}
@@ -1722,6 +1908,8 @@ export default function Model3DEditorModal({
                 Kamera: bal gomb / 1 ujj = forgatás, görgő / 2 ujj = zoom, jobb gomb = mozgatás.
               </p>
             </div>
+          )}
+          </>
           )}
         </aside>
       </div>

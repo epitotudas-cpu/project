@@ -8,6 +8,23 @@ export type Model3DTransformMode = 'translate' | 'rotate' | 'scale';
 
 export type Model3DMaterialType = 'standard' | 'metal';
 
+export type Model3DExplodeDirection = 'x' | 'y' | 'z' | 'radial';
+
+export interface Model3DExplodeConfig {
+  enabled: boolean;
+  factor: number;
+  direction: Model3DExplodeDirection;
+  distanceMeters: number;
+  customOffsets?: Record<string, Model3DVec3>;
+}
+
+export const DEFAULT_EXPLODE_CONFIG: Model3DExplodeConfig = {
+  enabled: false,
+  factor: 0,
+  direction: 'y',
+  distanceMeters: 2,
+};
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -89,6 +106,7 @@ export interface Model3DSceneProject {
   objects: Model3DSceneObject[];
   groups: Model3DSceneGroup[];
   layers?: Model3DLayer[];
+  explodeConfig?: Model3DExplodeConfig;
   settings: Model3DSceneSettings;
 }
 
@@ -669,6 +687,187 @@ function sanitizeMaterialSpec(raw: unknown): Model3DMaterialSpec {
   };
 }
 
+const VALID_EXPLODE_DIRECTIONS = new Set<Model3DExplodeDirection>([
+  'x',
+  'y',
+  'z',
+  'radial',
+]);
+
+function sanitizeExplodeConfig(
+  raw: unknown,
+  validObjectIds: Set<string>,
+): Model3DExplodeConfig | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const direction: Model3DExplodeDirection = VALID_EXPLODE_DIRECTIONS.has(
+    r.direction as Model3DExplodeDirection,
+  )
+    ? (r.direction as Model3DExplodeDirection)
+    : DEFAULT_EXPLODE_CONFIG.direction;
+  const factor = clampUnitInterval(r.factor, DEFAULT_EXPLODE_CONFIG.factor);
+  const distanceMeters = Math.max(0, finiteOr(r.distanceMeters, DEFAULT_EXPLODE_CONFIG.distanceMeters));
+
+  let customOffsets: Record<string, Model3DVec3> | undefined;
+  if (r.customOffsets && typeof r.customOffsets === 'object' && !Array.isArray(r.customOffsets)) {
+    const cleaned: Record<string, Model3DVec3> = {};
+    for (const [objId, rawVec] of Object.entries(r.customOffsets as Record<string, unknown>)) {
+      if (!validObjectIds.has(objId)) continue;
+      if (!rawVec || typeof rawVec !== 'object' || Array.isArray(rawVec)) continue;
+      const v = rawVec as Record<string, unknown>;
+      if (!isFiniteNumber(v.x) || !isFiniteNumber(v.y) || !isFiniteNumber(v.z)) continue;
+      cleaned[objId] = { x: v.x, y: v.y, z: v.z };
+    }
+    if (Object.keys(cleaned).length > 0) {
+      customOffsets = cleaned;
+    }
+  }
+
+  return {
+    enabled: Boolean(r.enabled),
+    factor,
+    direction,
+    distanceMeters,
+    ...(customOffsets ? { customOffsets } : {}),
+  };
+}
+
+export function computeExplodeOffsets(
+  project: Pick<Model3DSceneProject, 'objects' | 'layers' | 'explodeConfig'>,
+): Record<string, Model3DVec3> {
+  const objects = Array.isArray(project.objects) ? project.objects : [];
+  if (objects.length === 0) return {};
+
+  const config = project.explodeConfig ?? DEFAULT_EXPLODE_CONFIG;
+  const distance = Math.max(0, finiteOr(config.distanceMeters, DEFAULT_EXPLODE_CONFIG.distanceMeters));
+  const direction: Model3DExplodeDirection = VALID_EXPLODE_DIRECTIONS.has(config.direction)
+    ? config.direction
+    : 'y';
+  const sortedLayers = Array.isArray(project.layers)
+    ? [...project.layers].sort((a, b) => a.order - b.order)
+    : [];
+  const hasLayers = sortedLayers.length > 0;
+
+  const layerIndexMap = new Map<string, number>();
+  sortedLayers.forEach((l, idx) => layerIndexMap.set(l.id, idx));
+  const hasUnlayered = objects.some((o) => !o.layerId || !layerIndexMap.has(o.layerId));
+  const totalLayerSlots = sortedLayers.length + (hasUnlayered ? 1 : 0);
+
+  let sumX = 0;
+  let sumY = 0;
+  let sumZ = 0;
+  for (const o of objects) {
+    sumX += o.position.x;
+    sumY += o.position.y;
+    sumZ += o.position.z;
+  }
+  const cx = sumX / objects.length;
+  const cy = sumY / objects.length;
+  const cz = sumZ / objects.length;
+
+  const layerCentroids = new Map<string, Model3DVec3>();
+  if (hasLayers && direction === 'radial') {
+    for (const layer of sortedLayers) {
+      const members = objects.filter((o) => o.layerId === layer.id);
+      if (members.length === 0) continue;
+      let lx = 0;
+      let ly = 0;
+      let lz = 0;
+      for (const m of members) {
+        lx += m.position.x;
+        ly += m.position.y;
+        lz += m.position.z;
+      }
+      layerCentroids.set(layer.id, {
+        x: lx / members.length,
+        y: ly / members.length,
+        z: lz / members.length,
+      });
+    }
+  }
+
+  const result: Record<string, Model3DVec3> = {};
+  objects.forEach((obj, objIdx) => {
+    const custom = config.customOffsets?.[obj.id];
+    const cxOff = custom && isFiniteNumber(custom.x) ? custom.x : 0;
+    const cyOff = custom && isFiniteNumber(custom.y) ? custom.y : 0;
+    const czOff = custom && isFiniteNumber(custom.z) ? custom.z : 0;
+
+    let bx = 0;
+    let by = 0;
+    let bz = 0;
+
+    if (direction === 'radial') {
+      const refPos =
+        obj.layerId && layerCentroids.has(obj.layerId)
+          ? layerCentroids.get(obj.layerId)!
+          : obj.position;
+      const dx = refPos.x - cx;
+      const dy = refPos.y - cy;
+      const dz = refPos.z - cz;
+      const len = Math.hypot(dx, dy, dz);
+      if (len > 1e-5) {
+        bx = (dx / len) * distance;
+        by = (dy / len) * distance;
+        bz = (dz / len) * distance;
+      } else {
+        const slotIdx =
+          obj.layerId && layerIndexMap.has(obj.layerId)
+            ? layerIndexMap.get(obj.layerId)!
+            : objIdx;
+        const total = hasLayers ? Math.max(totalLayerSlots, 1) : Math.max(objects.length, 1);
+        const angle = (slotIdx * 2 * Math.PI) / total;
+        const rx = Math.cos(angle);
+        const ry = 0.35;
+        const rz = Math.sin(angle);
+        const rLen = Math.hypot(rx, ry, rz);
+        bx = (rx / rLen) * distance;
+        by = (ry / rLen) * distance;
+        bz = (rz / rLen) * distance;
+      }
+    } else {
+      let slot = 0;
+      if (hasLayers) {
+        const layerIdx =
+          obj.layerId && layerIndexMap.has(obj.layerId)
+            ? layerIndexMap.get(obj.layerId)!
+            : sortedLayers.length;
+        slot = layerIdx - (totalLayerSlots - 1) / 2;
+      } else {
+        slot = objIdx - (objects.length - 1) / 2;
+      }
+      const offsetVal = slot * distance;
+      if (direction === 'x') bx = offsetVal;
+      else if (direction === 'y') by = offsetVal;
+      else bz = offsetVal;
+    }
+
+    result[obj.id] = {
+      x: bx + cxOff,
+      y: by + cyOff,
+      z: bz + czOff,
+    };
+  });
+
+  return result;
+}
+
+export function getDisplayPosition(
+  obj: Pick<Model3DSceneObject, 'position'>,
+  explodeOffset: Model3DVec3 | undefined,
+  effectiveFactor: number,
+): Model3DVec3 {
+  const factor = clampUnitInterval(effectiveFactor, 0);
+  if (factor <= 0 || !explodeOffset) {
+    return { ...obj.position };
+  }
+  return {
+    x: obj.position.x + explodeOffset.x * factor,
+    y: obj.position.y + explodeOffset.y * factor,
+    z: obj.position.z + explodeOffset.z * factor,
+  };
+}
+
 export function serializeSceneProject(project: Model3DSceneProject): Model3DSceneProject {
   const unit: Model3DUnit = VALID_UNITS.has(project.unit) ? project.unit : 'cm';
   const rawObjects = Array.isArray(project.objects) ? project.objects.slice(0, MAX_SCENE_OBJECTS) : [];
@@ -750,12 +949,14 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   }));
 
   const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
+  const explodeConfig = sanitizeExplodeConfig(project.explodeConfig, seenObjIds);
   return {
     version: 1,
     unit,
     objects,
     groups,
     ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
+    ...(explodeConfig ? { explodeConfig } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -939,6 +1140,7 @@ export function deserializeSceneProject(
   }));
 
   const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
+  const explodeConfig = sanitizeExplodeConfig(proj.explodeConfig, seenIds);
 
   return {
     ok: true,
@@ -949,6 +1151,7 @@ export function deserializeSceneProject(
       objects,
       groups,
       ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
+      ...(explodeConfig ? { explodeConfig } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,
