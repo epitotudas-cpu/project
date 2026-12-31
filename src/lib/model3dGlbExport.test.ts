@@ -8,6 +8,9 @@ import {
   renameSceneObject,
   toggleSceneObjectVisibility,
   updateObjectMaterialField,
+  createSceneLayer,
+  assignObjectToLayer,
+  toggleSceneLayerVisibility,
 } from './model3dScene';
 import { exportSceneToGlb, validateSceneForGlbExport } from './model3dGlbExport';
 
@@ -180,5 +183,32 @@ describe('model3dGlbExport (7C-6)', () => {
       expect(tooLarge.sizeBytes).toBeGreaterThan(512);
       expect(tooLarge.error).toContain('MB');
     }
+  });
+
+  it('excludes objects belonging to a hidden layer from exported GLB (7D-1)', async () => {
+    let project = createEmptySceneProject('cm');
+    const visibleObj = renameSceneObject(createDefaultSceneObject('cube', 1, 0), 'Látható Fal')!;
+    const hiddenLayerObj = renameSceneObject(createDefaultSceneObject('sphere', 2, 1), 'Rejtett Réteg Elem')!;
+    project.objects.push(visibleObj, hiddenLayerObj);
+
+    const l1 = createSceneLayer(project, 'Alapfalazat');
+    project = l1.project;
+    const l2 = createSceneLayer(project, 'Hőszigetelés');
+    project = l2.project;
+
+    project = assignObjectToLayer(project, visibleObj.id, l1.layer.id);
+    project = assignObjectToLayer(project, hiddenLayerObj.id, l2.layer.id);
+    project = toggleSceneLayerVisibility(project, l2.layer.id);
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.objectCount).toBe(1);
+    const gltf = extractGlbJsonChunk(res.bytes);
+    const nodes = (gltf.nodes as Array<{ name?: string }>) || [];
+    const nodeNames = nodes.map((n) => String(n.name || ''));
+    expect(nodeNames.some((n) => n.includes('Látható'))).toBe(true);
+    expect(nodeNames.some((n) => n.includes('Rejtett'))).toBe(false);
   });
 });

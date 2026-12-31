@@ -4,6 +4,9 @@ import type * as THREE from 'three';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
   MIN_GEOMETRY_SIZE_METERS,
+  getEffectiveObjectLocked,
+  getEffectiveObjectVisibility,
+  type Model3DLayer,
   type Model3DSceneObject,
   type Model3DTransformMode,
   type Model3DVec3,
@@ -11,6 +14,7 @@ import {
 
 export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
+  layers?: Model3DLayer[];
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -96,6 +100,7 @@ function buildMeshForObject(
 
 export default function Model3DEditorCanvas({
   objects,
+  layers,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -121,6 +126,8 @@ export default function Model3DEditorCanvas({
 
   const objectsRef = useRef<Model3DSceneObject[]>(objects);
   objectsRef.current = objects;
+  const layersRef = useRef<Model3DLayer[] | undefined>(layers);
+  layersRef.current = layers;
   const selectedIdRef = useRef<string | null>(selectedObjectId);
   selectedIdRef.current = selectedObjectId;
   const transformModeRef = useRef<Model3DTransformMode>(transformMode);
@@ -145,7 +152,7 @@ export default function Model3DEditorCanvas({
       : undefined;
 
     if (targetMesh && targetMesh.visible) {
-      if (targetObj?.locked) {
+      if (targetObj && getEffectiveObjectLocked(targetObj, layersRef.current)) {
         transform.detach();
       } else if (transform.object !== targetMesh) {
         transform.attach(targetMesh);
@@ -270,7 +277,9 @@ export default function Model3DEditorCanvas({
 
       // Sync any objects that were added while Three.js was loading.
       for (const item of objectsRef.current) {
-        contentGroup.add(buildMeshForObject(THREEModule, item));
+        const mesh = buildMeshForObject(THREEModule, item);
+        mesh.visible = getEffectiveObjectVisibility(item, layersRef.current);
+        contentGroup.add(mesh);
       }
 
       const orbit = new OrbitControls(camera, renderer.domElement);
@@ -311,7 +320,7 @@ export default function Model3DEditorCanvas({
         const objId = attached.userData?.objectId as string | undefined;
         if (!objId) return;
         const targetObj = objectsRef.current.find((o) => o.id === objId);
-        if (targetObj?.locked) return;
+        if (!targetObj || getEffectiveObjectLocked(targetObj, layersRef.current)) return;
         attached.scale.set(
           Math.max(attached.scale.x, MIN_GEOMETRY_SIZE_METERS),
           Math.max(attached.scale.y, MIN_GEOMETRY_SIZE_METERS),
@@ -512,7 +521,7 @@ export default function Model3DEditorCanvas({
         mesh.position.set(item.position.x, item.position.y, item.position.z);
         mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
         mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
-        mesh.visible = item.visible;
+        mesh.visible = getEffectiveObjectVisibility(item, layers);
 
         const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
         if (mat && mat.isMeshStandardMaterial) {
@@ -533,12 +542,14 @@ export default function Model3DEditorCanvas({
       disposeMeshResources(group);
       group.clear();
       for (const item of objects) {
-        group.add(buildMeshForObject(THREEModule, item));
+        const mesh = buildMeshForObject(THREEModule, item);
+        mesh.visible = getEffectiveObjectVisibility(item, layers);
+        group.add(mesh);
       }
     }
 
     syncSelectionAttachment();
-  }, [objects]);
+  }, [objects, layers]);
 
   useEffect(() => {
     syncSelectionAttachment();

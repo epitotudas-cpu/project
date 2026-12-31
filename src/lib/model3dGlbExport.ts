@@ -5,6 +5,7 @@ import {
 } from '../services/learning3dModelService';
 import {
   MIN_GEOMETRY_SIZE_METERS,
+  getEffectiveObjectVisibility,
   normalizeHexColor,
   serializeSceneProject,
   type Model3DSceneObject,
@@ -52,7 +53,9 @@ export function validateSceneForGlbExport(
     };
   }
 
-  const visibleObjects = project.objects.filter((o) => o && o.visible !== false);
+  const visibleObjects = project.objects.filter(
+    (o) => o && getEffectiveObjectVisibility(o, project.layers),
+  );
   if (visibleObjects.length === 0) {
     return {
       ok: false,
@@ -212,7 +215,9 @@ export async function exportSceneToGlb(
 
   const maxBytes = options?.maxBytes ?? MAX_LEARNING_3D_MODEL_BYTES;
   const sceneSnapshot = serializeSceneProject(project);
-  const visibleObjects = sceneSnapshot.objects.filter((o) => o.visible);
+  const visibleObjects = sceneSnapshot.objects.filter((o) =>
+    getEffectiveObjectVisibility(o, sceneSnapshot.layers),
+  );
 
   const [THREEModule, { GLTFExporter }] = await Promise.all([
     import('three'),

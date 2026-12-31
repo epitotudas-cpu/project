@@ -44,6 +44,15 @@ export const DEFAULT_MATERIAL_SPEC: Model3DMaterialSpec = {
  * - `rotation`: radiánban tárolva (a felületen fokban jeleníthető meg).
  * - `scale`: dimenziómentes szorzó (>= MIN_GEOMETRY_SIZE_METERS).
  */
+export interface Model3DLayer {
+  id: string;
+  name: string;
+  order: number;
+  color: string;
+  visible: boolean;
+  locked: boolean;
+}
+
 export interface Model3DSceneObject {
   id: string;
   name: string;
@@ -56,6 +65,7 @@ export interface Model3DSceneObject {
   visible: boolean;
   locked: boolean;
   groupId: string | null;
+  layerId?: string | null;
 }
 
 export interface Model3DSceneGroup {
@@ -78,6 +88,7 @@ export interface Model3DSceneProject {
   unit: Model3DUnit;
   objects: Model3DSceneObject[];
   groups: Model3DSceneGroup[];
+  layers?: Model3DLayer[];
   settings: Model3DSceneSettings;
 }
 
@@ -662,6 +673,26 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   const unit: Model3DUnit = VALID_UNITS.has(project.unit) ? project.unit : 'cm';
   const rawObjects = Array.isArray(project.objects) ? project.objects.slice(0, MAX_SCENE_OBJECTS) : [];
   const rawGroups = Array.isArray(project.groups) ? project.groups : [];
+  const rawLayers = Array.isArray(project.layers) ? project.layers : [];
+
+  const validLayerIds = new Set<string>();
+  const normalizedLayers: Model3DLayer[] = [];
+  const sortedRawLayers = [...rawLayers].sort((a, b) => (a?.order ?? 0) - (b?.order ?? 0));
+  for (let i = 0; i < sortedRawLayers.length; i++) {
+    const l = sortedRawLayers[i];
+    if (!l || typeof l !== 'object' || typeof l.id !== 'string' || !l.id.trim()) continue;
+    const lid = l.id.trim();
+    if (validLayerIds.has(lid)) continue;
+    validLayerIds.add(lid);
+    normalizedLayers.push({
+      id: lid,
+      name: typeof l.name === 'string' && l.name.trim() ? l.name.trim() : `Réteg #${normalizedLayers.length + 1}`,
+      order: normalizedLayers.length,
+      color: (typeof l.color === 'string' ? normalizeHexColor(l.color) : null) ?? DEFAULT_LAYER_COLORS[normalizedLayers.length % DEFAULT_LAYER_COLORS.length],
+      visible: l.visible !== false,
+      locked: Boolean(l.locked),
+    });
+  }
 
   const validGroupIds = new Set<string>();
   const baseGroups: Model3DSceneGroup[] = [];
@@ -691,6 +722,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
 
     const dims = o.dimensions && typeof o.dimensions === 'object' ? o.dimensions : { width: 1, height: 1, depth: 1 };
     const gid = typeof o.groupId === 'string' && validGroupIds.has(o.groupId.trim()) ? o.groupId.trim() : null;
+    const lid = typeof o.layerId === 'string' && validLayerIds.has(o.layerId.trim()) ? o.layerId.trim() : null;
 
     objects.push({
       id: oid,
@@ -708,6 +740,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
       visible: o.visible !== false,
       locked: Boolean(o.locked),
       groupId: gid,
+      ...(lid ? { layerId: lid } : {}),
     });
   }
 
@@ -722,6 +755,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     unit,
     objects,
     groups,
+    ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -786,6 +820,27 @@ export function deserializeSceneProject(
   const groupMemberHints = new Map<string, string>();
   const baseGroups: Model3DSceneGroup[] = [];
 
+  const rawLayers = Array.isArray(proj.layers) ? proj.layers : [];
+  const validLayerIds = new Set<string>();
+  const normalizedLayers: Model3DLayer[] = [];
+  const sortedRawLayers = [...rawLayers]
+    .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object')
+    .sort((a, b) => finiteOr(a.order, 0) - finiteOr(b.order, 0));
+  for (let i = 0; i < sortedRawLayers.length; i++) {
+    const l = sortedRawLayers[i];
+    const lid = typeof l.id === 'string' && l.id.trim() ? l.id.trim() : `layer-${i + 1}`;
+    if (validLayerIds.has(lid)) continue;
+    validLayerIds.add(lid);
+    normalizedLayers.push({
+      id: lid,
+      name: typeof l.name === 'string' && l.name.trim() ? l.name.trim() : `Réteg #${normalizedLayers.length + 1}`,
+      order: normalizedLayers.length,
+      color: (typeof l.color === 'string' ? normalizeHexColor(l.color) : null) ?? DEFAULT_LAYER_COLORS[normalizedLayers.length % DEFAULT_LAYER_COLORS.length],
+      visible: l.visible !== false,
+      locked: Boolean(l.locked),
+    });
+  }
+
   for (let i = 0; i < rawGroups.length; i++) {
     const g = rawGroups[i];
     if (!g || typeof g !== 'object') continue;
@@ -848,6 +903,16 @@ export function deserializeSceneProject(
       resolvedGroupId = groupMemberHints.get(oid) ?? null;
     }
 
+    const rawLayerId = typeof o.layerId === 'string' && o.layerId.trim() ? o.layerId.trim() : null;
+    let resolvedLayerId: string | null = null;
+    if (rawLayerId) {
+      if (validLayerIds.has(rawLayerId)) {
+        resolvedLayerId = rawLayerId;
+      } else {
+        warnings.push(`Érvénytelen réteghivatkozás eltávolítva (${oid} -> ${rawLayerId}).`);
+      }
+    }
+
     objects.push({
       id: oid,
       name: typeof o.name === 'string' && o.name.trim() ? o.name.trim() : `Objektum #${objects.length + 1}`,
@@ -864,6 +929,7 @@ export function deserializeSceneProject(
       visible: o.visible !== false,
       locked: Boolean(o.locked),
       groupId: resolvedGroupId,
+      ...(resolvedLayerId ? { layerId: resolvedLayerId } : {}),
     });
   }
 
@@ -882,6 +948,7 @@ export function deserializeSceneProject(
       unit,
       objects,
       groups,
+      ...(normalizedLayers.length > 0 ? { layers: normalizedLayers } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,
@@ -931,6 +998,7 @@ export function duplicateSceneObject(
     visible: obj.visible,
     locked: obj.locked,
     groupId: obj.groupId,
+    ...(obj.layerId ? { layerId: obj.layerId } : {}),
   };
 }
 
@@ -1011,4 +1079,199 @@ export function dissolveSceneGroup(
       o.groupId === groupId ? { ...o, groupId: null } : o,
     ),
   };
+}
+
+export const DEFAULT_LAYER_COLORS = [
+  '#14B8A6',
+  '#3B82F6',
+  '#F59E0B',
+  '#8B5CF6',
+  '#EC4899',
+  '#22C55E',
+  '#EF4444',
+  '#94A3B8',
+] as const;
+
+export function getEffectiveObjectVisibility(
+  obj: Model3DSceneObject,
+  layers?: Model3DLayer[],
+): boolean {
+  if (!obj.visible) return false;
+  if (!obj.layerId || !Array.isArray(layers) || layers.length === 0) return true;
+  const layer = layers.find((l) => l.id === obj.layerId);
+  return layer ? layer.visible : true;
+}
+
+export function getEffectiveObjectLocked(
+  obj: Model3DSceneObject,
+  layers?: Model3DLayer[],
+): boolean {
+  if (obj.locked) return true;
+  if (!obj.layerId || !Array.isArray(layers) || layers.length === 0) return false;
+  const layer = layers.find((l) => l.id === obj.layerId);
+  return layer ? layer.locked : false;
+}
+
+export function createSceneLayer(
+  project: Model3DSceneProject,
+  rawName?: string,
+  rawColor?: string,
+): { project: Model3DSceneProject; layer: Model3DLayer } {
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+  const color =
+    (typeof rawColor === 'string' ? normalizeHexColor(rawColor) : null) ??
+    DEFAULT_LAYER_COLORS[currentLayers.length % DEFAULT_LAYER_COLORS.length];
+
+  const layer: Model3DLayer = {
+    id: `layer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmed || `Réteg #${currentLayers.length + 1}`,
+    order: currentLayers.length,
+    color,
+    visible: true,
+    locked: false,
+  };
+
+  return {
+    layer,
+    project: {
+      ...project,
+      layers: [...currentLayers, layer],
+    },
+  };
+}
+
+export function renameSceneLayer(
+  project: Model3DSceneProject,
+  layerId: string,
+  rawName: string,
+): Model3DSceneProject | null {
+  if (typeof rawName !== 'string') return null;
+  const trimmed = rawName.trim();
+  if (!trimmed) return null;
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  if (!currentLayers.some((l) => l.id === layerId)) return null;
+
+  return {
+    ...project,
+    layers: currentLayers.map((l) => (l.id === layerId ? { ...l, name: trimmed } : l)),
+  };
+}
+
+export function deleteSceneLayer(
+  project: Model3DSceneProject,
+  layerId: string,
+): Model3DSceneProject {
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  const remaining = currentLayers
+    .filter((l) => l.id !== layerId)
+    .sort((a, b) => a.order - b.order)
+    .map((l, idx) => ({ ...l, order: idx }));
+
+  return {
+    ...project,
+    layers: remaining,
+    objects: project.objects.map((o) =>
+      o.layerId === layerId ? { ...o, layerId: null } : o,
+    ),
+  };
+}
+
+export function moveSceneLayerOrder(
+  project: Model3DSceneProject,
+  layerId: string,
+  direction: 'up' | 'down',
+): Model3DSceneProject {
+  const currentLayers = Array.isArray(project.layers) ? [...project.layers] : [];
+  currentLayers.sort((a, b) => a.order - b.order);
+  const idx = currentLayers.findIndex((l) => l.id === layerId);
+  if (idx < 0) return project;
+
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= currentLayers.length) return project;
+
+  const temp = currentLayers[idx];
+  currentLayers[idx] = currentLayers[swapIdx];
+  currentLayers[swapIdx] = temp;
+
+  return {
+    ...project,
+    layers: currentLayers.map((l, order) => ({ ...l, order })),
+  };
+}
+
+export function setSceneLayerColor(
+  project: Model3DSceneProject,
+  layerId: string,
+  rawColor: string,
+): Model3DSceneProject | null {
+  const normalized = normalizeHexColor(rawColor);
+  if (!normalized) return null;
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  if (!currentLayers.some((l) => l.id === layerId)) return null;
+
+  return {
+    ...project,
+    layers: currentLayers.map((l) => (l.id === layerId ? { ...l, color: normalized } : l)),
+  };
+}
+
+export function toggleSceneLayerVisibility(
+  project: Model3DSceneProject,
+  layerId: string,
+): Model3DSceneProject {
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  return {
+    ...project,
+    layers: currentLayers.map((l) => (l.id === layerId ? { ...l, visible: !l.visible } : l)),
+  };
+}
+
+export function toggleSceneLayerLock(
+  project: Model3DSceneProject,
+  layerId: string,
+): Model3DSceneProject {
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  return {
+    ...project,
+    layers: currentLayers.map((l) => (l.id === layerId ? { ...l, locked: !l.locked } : l)),
+  };
+}
+
+export function assignObjectToLayer(
+  project: Model3DSceneProject,
+  objectId: string,
+  layerId: string | null,
+): Model3DSceneProject {
+  return assignObjectsToLayer(project, [objectId], layerId);
+}
+
+export function assignObjectsToLayer(
+  project: Model3DSceneProject,
+  objectIds: string[],
+  layerId: string | null,
+): Model3DSceneProject {
+  const idSet = new Set(objectIds);
+  if (idSet.size === 0) return project;
+  const currentLayers = Array.isArray(project.layers) ? project.layers : [];
+  const validLayerId =
+    layerId && currentLayers.some((l) => l.id === layerId) ? layerId : null;
+
+  return {
+    ...project,
+    objects: project.objects.map((o) =>
+      idSet.has(o.id) ? { ...o, layerId: validLayerId } : o,
+    ),
+  };
+}
+
+export function getObjectIdsInLayer(
+  project: Model3DSceneProject,
+  layerId: string,
+  visibleOnly = false,
+): string[] {
+  return project.objects
+    .filter((o) => o.layerId === layerId)
+    .filter((o) => (!visibleOnly ? true : getEffectiveObjectVisibility(o, project.layers)))
+    .map((o) => o.id);
 }

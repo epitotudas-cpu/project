@@ -29,6 +29,18 @@ import {
   serializeSceneProject,
   serializeSceneProjectToJson,
   deserializeSceneProject,
+  createSceneLayer,
+  renameSceneLayer,
+  deleteSceneLayer,
+  moveSceneLayerOrder,
+  setSceneLayerColor,
+  toggleSceneLayerVisibility,
+  toggleSceneLayerLock,
+  assignObjectToLayer,
+  assignObjectsToLayer,
+  getEffectiveObjectVisibility,
+  getEffectiveObjectLocked,
+  getObjectIdsInLayer,
 } from './model3dScene';
 import { parseBlocksFromContent } from '../components/EditArticleModal';
 
@@ -418,5 +430,75 @@ describe('model3dScene (7C-0)', () => {
     expect(parsedWithScene.blocks[0].sceneData).toBeDefined();
     expect(parsedWithScene.blocks[0].sceneData?.objects).toHaveLength(1);
     expect(parsedWithScene.blocks[0].sceneData?.objects[0].id).toBe(project.objects[0].id);
+  });
+
+  it('supports layer CRUD, ordering, color, effective visibility/lock, bulk assignment, delete preservation, and serialization round-trip (7D-1)', () => {
+    let project = createEmptySceneProject('cm');
+    const wall = createDefaultSceneObject('box', 1, 0);
+    const insulation = createDefaultSceneObject('box', 2, 1);
+    const plaster = createDefaultSceneObject('plane', 3, 2);
+    project.objects.push(wall, insulation, plaster);
+
+    // Group wall + insulation to verify deleteSceneLayer preserves groupId
+    const grouped = createSceneGroupFromSelection(project, [wall.id, insulation.id], 'Falcsoport');
+    expect(grouped).not.toBeNull();
+    project = grouped!.project;
+
+    // Create layers
+    const l1 = createSceneLayer(project, 'Alapfalazat', '#3b82f6');
+    project = l1.project;
+    const l2 = createSceneLayer(project, 'Hőszigetelés', '#f59e0b');
+    project = l2.project;
+    expect(project.layers).toHaveLength(2);
+    expect(l1.layer.order).toBe(0);
+    expect(l2.layer.order).toBe(1);
+
+    // Rename & empty reject
+    expect(renameSceneLayer(project, l1.layer.id, '   ')).toBeNull();
+    project = renameSceneLayer(project, l1.layer.id, 'Teherhordó fal')!;
+    expect(project.layers![0].name).toBe('Teherhordó fal');
+
+    // Reorder
+    project = moveSceneLayerOrder(project, l2.layer.id, 'up');
+    expect(project.layers![0].id).toBe(l2.layer.id);
+    expect(project.layers![0].order).toBe(0);
+    expect(project.layers![1].order).toBe(1);
+
+    // Color
+    expect(setSceneLayerColor(project, l2.layer.id, 'invalid')).toBeNull();
+    project = setSceneLayerColor(project, l2.layer.id, '#22c55e')!;
+    expect(project.layers![0].color).toBe('#22C55E');
+
+    // Single & bulk assignment
+    project = assignObjectToLayer(project, wall.id, l1.layer.id);
+    project = assignObjectsToLayer(project, [insulation.id, plaster.id], l2.layer.id);
+    expect(getObjectIdsInLayer(project, l2.layer.id)).toEqual([insulation.id, plaster.id]);
+
+    // Effective visibility & lock without mutating object's own visible/locked
+    project = toggleSceneLayerVisibility(project, l2.layer.id);
+    expect(getEffectiveObjectVisibility(project.objects[1], project.layers)).toBe(false);
+    expect(project.objects[1].visible).toBe(true);
+    expect(getObjectIdsInLayer(project, l2.layer.id, true)).toEqual([]);
+
+    project = toggleSceneLayerLock(project, l1.layer.id);
+    expect(getEffectiveObjectLocked(project.objects[0], project.layers)).toBe(true);
+    expect(project.objects[0].locked).toBe(false);
+
+    // Round-trip save & load
+    const json = serializeSceneProjectToJson(project);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.layers).toHaveLength(2);
+    expect(restored.value.objects.find((o) => o.id === wall.id)?.layerId).toBe(l1.layer.id);
+    expect(getEffectiveObjectVisibility(restored.value.objects[1], restored.value.layers)).toBe(false);
+    expect(getEffectiveObjectLocked(restored.value.objects[0], restored.value.layers)).toBe(true);
+
+    // Delete layer: objects stay intact, layerId becomes null, groupId preserved
+    project = deleteSceneLayer(restored.value, l2.layer.id);
+    expect(project.layers).toHaveLength(1);
+    expect(project.objects).toHaveLength(3);
+    expect(project.objects.find((o) => o.id === insulation.id)?.layerId).toBeNull();
+    expect(project.objects.find((o) => o.id === insulation.id)?.groupId).toBe(grouped!.group.id);
   });
 });

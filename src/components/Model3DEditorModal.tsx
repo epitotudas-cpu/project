@@ -31,6 +31,11 @@ import {
   Upload,
   FileDown,
   RefreshCw,
+  Layers,
+  ArrowUp,
+  ArrowDown,
+  Plus,
+  MousePointerClick,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas from './Model3DEditorCanvas';
@@ -40,20 +45,32 @@ import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
   applyObjectTransformMeters,
+  assignObjectToLayer,
+  assignObjectsToLayer,
   createDefaultSceneObject,
   createEmptySceneProject,
   createSceneGroupFromSelection,
+  createSceneLayer,
+  deleteSceneLayer,
   deserializeSceneProject,
   dissolveSceneGroup,
   duplicateSceneObject,
   fromMeters,
+  getEffectiveObjectLocked,
+  getEffectiveObjectVisibility,
+  getObjectIdsInLayer,
+  moveSceneLayerOrder,
   normalizeHexColor,
   radiansToDegrees,
   removeObjectFromGroup,
   removeSceneObject,
+  renameSceneLayer,
   renameSceneObject,
   serializeSceneProject,
   serializeSceneProjectToJson,
+  setSceneLayerColor,
+  toggleSceneLayerLock,
+  toggleSceneLayerVisibility,
   toggleSceneObjectLock,
   toggleSceneObjectVisibility,
   updateObjectMaterialField,
@@ -232,6 +249,9 @@ export default function Model3DEditorModal({
   const [renameDraft, setRenameDraft] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
+  const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
+  const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
+  const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isUploadingGlb, setIsUploadingGlb] = useState(false);
@@ -242,6 +262,7 @@ export default function Model3DEditorModal({
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const lastClickedIdRef = useRef<string | null>(null);
   const escapeCancelRef = useRef(false);
+  const layerEscapeCancelRef = useRef(false);
   const lastSavedJsonRef = useRef<string>('');
 
   useEffect(() => {
@@ -267,6 +288,8 @@ export default function Model3DEditorModal({
     }
     setSelectedObjectIds([]);
     setRenamingId(null);
+    setRenamingLayerId(null);
+    setLeftPanelTab('objects');
     setPendingDeleteId(null);
     setCollapsedGroupIds({});
     setConfirmDiscardOpen(false);
@@ -280,6 +303,10 @@ export default function Model3DEditorModal({
   }, [isOpen, initialSceneData]);
 
   const currentProjectJson = useMemo(() => serializeSceneProjectToJson(project), [project]);
+  const sortedLayers = useMemo(
+    () => [...(project.layers ?? [])].sort((a, b) => a.order - b.order),
+    [project.layers],
+  );
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
 
   useEffect(() => {
@@ -311,6 +338,11 @@ export default function Model3DEditorModal({
         setRenamingId(null);
         return;
       }
+      if (renamingLayerId !== null) {
+        layerEscapeCancelRef.current = true;
+        setRenamingLayerId(null);
+        return;
+      }
       if (pendingDeleteId !== null) {
         setPendingDeleteId(null);
         return;
@@ -323,7 +355,7 @@ export default function Model3DEditorModal({
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, renamingId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
+  }, [isOpen, renamingId, renamingLayerId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -427,6 +459,16 @@ export default function Model3DEditorModal({
       }),
     }));
     setRenamingId(null);
+  };
+
+  const handleCommitLayerRename = (layerId: string) => {
+    if (layerEscapeCancelRef.current) {
+      layerEscapeCancelRef.current = false;
+      setRenamingLayerId(null);
+      return;
+    }
+    setProject((prev) => renameSceneLayer(prev, layerId, layerRenameDraft) ?? prev);
+    setRenamingLayerId(null);
   };
 
   const handleCreateGroup = () => {
@@ -767,7 +809,264 @@ export default function Model3DEditorModal({
             </div>
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col">
+          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Bal oldali nézet">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftPanelTab === 'objects'}
+              onClick={() => setLeftPanelTab('objects')}
+              className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                leftPanelTab === 'objects'
+                  ? 'bg-[#14b8a6] text-[#051a2e]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Objektumok ({project.objects.length})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftPanelTab === 'layers'}
+              onClick={() => setLeftPanelTab('layers')}
+              className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                leftPanelTab === 'layers'
+                  ? 'bg-[#14b8a6] text-[#051a2e]'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Layers size={11} />
+              <span>Rétegek ({sortedLayers.length})</span>
+            </button>
+          </div>
+
+          {leftPanelTab === 'layers' ? (
+            <div className="flex-1 min-h-0 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2dd4bf]">
+                  Szerkezeti rétegek
+                </p>
+                <button
+                  type="button"
+                  title="Új réteg létrehozása"
+                  onClick={() => {
+                    const res = createSceneLayer(project);
+                    setProject(res.project);
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] cursor-pointer transition-colors"
+                >
+                  <Plus size={12} />
+                  <span>Új réteg</span>
+                </button>
+              </div>
+
+              {selectedObjectIds.length > 0 && sortedLayers.length > 0 && (
+                <label className="block rounded-lg border border-[#14b8a6]/30 bg-[#0b2a4a]/60 p-2 space-y-1">
+                  <span className="block text-[10px] font-bold text-[#2dd4bf]">
+                    {selectedObjectIds.length} kijelölt objektum áthelyezése:
+                  </span>
+                  <select
+                    aria-label="Kijelölt objektumok áthelyezése rétegbe"
+                    value=""
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) return;
+                      const nextLayerId = val === '__none__' ? null : val;
+                      setProject((prev) =>
+                        assignObjectsToLayer(prev, selectedObjectIds, nextLayerId),
+                      );
+                    }}
+                    className="w-full px-2 py-1 rounded bg-[#020617] border border-white/15 text-[11px] text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+                  >
+                    <option value="">Válassz célréteget...</option>
+                    <option value="__none__">Réteg nélküli</option>
+                    {sortedLayers.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {sortedLayers.length === 0 ? (
+                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                  Még nincs réteg. Hozz létre rétegeket (pl. Alapfalazat, Hőszigetelés, Vakolat) az objektumok rendszerezéséhez!
+                </p>
+              ) : (
+                <ul className="space-y-1.5 max-h-60 lg:max-h-none overflow-y-auto">
+                  {sortedLayers.map((layer, idx) => {
+                    const layerObjectCount = project.objects.filter(
+                      (o) => o.layerId === layer.id,
+                    ).length;
+                    const isRenamingLayer = renamingLayerId === layer.id;
+                    return (
+                      <li
+                        key={layer.id}
+                        className={`rounded-lg border border-white/10 bg-[#0f172a] p-2 text-xs space-y-1.5 ${
+                          !layer.visible ? 'opacity-55' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                            <input
+                              type="color"
+                              aria-label={`Réteg színe: ${layer.name}`}
+                              title="Réteg színének módosítása"
+                              value={layer.color}
+                              onChange={(e) => {
+                                const nextColor = e.target.value;
+                                setProject((prev) =>
+                                  setSceneLayerColor(prev, layer.id, nextColor) ?? prev,
+                                );
+                              }}
+                              className="w-5 h-5 rounded border border-white/20 bg-transparent cursor-pointer shrink-0 p-0"
+                            />
+                            {isRenamingLayer ? (
+                              <input
+                                type="text"
+                                autoFocus
+                                aria-label="Réteg átnevezése"
+                                value={layerRenameDraft}
+                                onFocus={() => {
+                                  layerEscapeCancelRef.current = false;
+                                }}
+                                onChange={(e) => setLayerRenameDraft(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.nativeEvent.stopImmediatePropagation();
+                                    handleCommitLayerRename(layer.id);
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    e.nativeEvent.stopImmediatePropagation();
+                                    layerEscapeCancelRef.current = true;
+                                    setRenamingLayerId(null);
+                                  }
+                                }}
+                                onBlur={() => handleCommitLayerRename(layer.id)}
+                                className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                              />
+                            ) : (
+                              <button
+                                type="button"
+                                onDoubleClick={() => {
+                                  setRenamingLayerId(layer.id);
+                                  setLayerRenameDraft(layer.name);
+                                }}
+                                onClick={() => {
+                                  const ids = getObjectIdsInLayer(project, layer.id, true);
+                                  if (ids.length > 0) {
+                                    setSelectedObjectIds(ids);
+                                    lastClickedIdRef.current = ids[ids.length - 1];
+                                  }
+                                }}
+                                title="Kattintás: réteg objektumainak kijelölése · Dupla kattintás: átnevezés"
+                                className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#2dd4bf]"
+                              >
+                                {layer.name}
+                              </button>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                            {layerObjectCount}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1 pt-0.5 border-t border-white/5">
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              title="Feljebb a sorrendben"
+                              disabled={idx === 0}
+                              onClick={() =>
+                                setProject((prev) => moveSceneLayerOrder(prev, layer.id, 'up'))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Lejjebb a sorrendben"
+                              disabled={idx === sortedLayers.length - 1}
+                              onClick={() =>
+                                setProject((prev) => moveSceneLayerOrder(prev, layer.id, 'down'))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Réteg objektumainak kijelölése"
+                              disabled={layerObjectCount === 0}
+                              onClick={() => {
+                                const ids = getObjectIdsInLayer(project, layer.id, true);
+                                setSelectedObjectIds(ids);
+                                lastClickedIdRef.current = ids.length > 0 ? ids[ids.length - 1] : null;
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                            >
+                              <MousePointerClick size={11} />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              title="Réteg átnevezése"
+                              onClick={() => {
+                                setRenamingLayerId(layer.id);
+                                setLayerRenameDraft(layer.name);
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title={layer.visible ? 'Réteg elrejtése' : 'Réteg megjelenítése'}
+                              onClick={() =>
+                                setProject((prev) => toggleSceneLayerVisibility(prev, layer.id))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                            >
+                              {layer.visible ? <Eye size={11} /> : <EyeOff size={11} />}
+                            </button>
+                            <button
+                              type="button"
+                              title={layer.locked ? 'Réteg feloldása' : 'Réteg zárolása'}
+                              onClick={() =>
+                                setProject((prev) => toggleSceneLayerLock(prev, layer.id))
+                              }
+                              className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
+                                layer.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
+                            </button>
+                            <button
+                              type="button"
+                              title="Réteg törlése (az objektumok megmaradnak)"
+                              onClick={() =>
+                                setProject((prev) => deleteSceneLayer(prev, layer.id))
+                              }
+                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
                 Jelenet objektumai
@@ -834,7 +1133,7 @@ export default function Model3DEditorModal({
                                   isSelected
                                     ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
                                     : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
-                                } ${!obj.visible ? 'opacity-55' : ''}`}
+                                } ${!getEffectiveObjectVisibility(obj, project.layers) ? 'opacity-55' : ''}`}
                               >
                                 <div className="flex items-center justify-between gap-1.5">
                                   {isRenaming ? (
@@ -981,7 +1280,7 @@ export default function Model3DEditorModal({
                             isSelected
                               ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
                               : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
-                          } ${!obj.visible ? 'opacity-55' : ''}`}
+                          } ${!getEffectiveObjectVisibility(obj, project.layers) ? 'opacity-55' : ''}`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
                             {isRenaming ? (
@@ -1110,12 +1409,14 @@ export default function Model3DEditorModal({
               </div>
             )}
           </div>
+          )}
         </aside>
 
         {/* Center: 3D Canvas */}
         <main className="flex-1 min-h-[320px] lg:min-h-0 relative">
           <Model3DEditorCanvas
             objects={project.objects}
+            layers={project.layers}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -1161,11 +1462,35 @@ export default function Model3DEditorModal({
                   />
                   <span className="text-xs font-bold truncate">{selectedObject.name}</span>
                 </div>
-                {selectedObject.locked && (
+                {getEffectiveObjectLocked(selectedObject, project.layers) && (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-400 shrink-0">
                     <Lock size={11} /> Zárolt
                   </span>
                 )}
+              </div>
+
+              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-1.5">
+                <label className="block text-[11px] font-bold text-[#2dd4bf]">
+                  Réteg-hozzárendelés
+                  <select
+                    aria-label="Objektum rétege"
+                    value={selectedObject.layerId ?? ''}
+                    onChange={(e) => {
+                      const nextLayerId = e.target.value ? e.target.value : null;
+                      setProject((prev) =>
+                        assignObjectToLayer(prev, selectedObject.id, nextLayerId),
+                      );
+                    }}
+                    className="mt-1 w-full px-2 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+                  >
+                    <option value="">Réteg nélküli</option>
+                    {sortedLayers.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2">
@@ -1177,7 +1502,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`pos-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={selectedObject.locked}
+                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={fromMeters(selectedObject.position[axis], project.unit)}
                       step={project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.1}
                       onCommit={(val) =>
@@ -1203,7 +1528,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`rot-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={selectedObject.locked}
+                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={radiansToDegrees(selectedObject.rotation[axis])}
                       step={5}
                       onCommit={(val) =>
@@ -1229,7 +1554,7 @@ export default function Model3DEditorModal({
                     <NumericAxisInput
                       key={`scale-${selectedObject.id}-${axis}`}
                       label={axis.toUpperCase()}
-                      disabled={selectedObject.locked}
+                      disabled={getEffectiveObjectLocked(selectedObject, project.layers)}
                       value={Math.round(selectedObject.scale[axis] * 1000) / 1000}
                       step={0.1}
                       min={MIN_GEOMETRY_SIZE_METERS}
