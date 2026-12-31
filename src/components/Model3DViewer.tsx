@@ -28,6 +28,8 @@ import {
   applyCameraPoseOffset,
   computeExplodeOffsets,
   createShuffledSequenceOrder,
+  evaluateErrorIdentificationObjectSelection,
+  evaluateErrorIdentificationTask,
   evaluateExecutionSequenceTask,
   evaluateMultiObjectTaskSelection,
   getClippingPlaneNormalAndConstant,
@@ -36,6 +38,8 @@ import {
   sanitizeClippingPlanes,
   sanitizeEducationalViews,
   sanitizeInteractiveTasks,
+  type ErrorIdentificationEvaluation,
+  type ErrorIdentificationObjectEvaluation,
   type ExecutionSequenceEvaluation,
   type Model3DAnimationStep,
   type Model3DCameraPose,
@@ -598,6 +602,9 @@ export default function Model3DViewer({
     multiEvaluation: MultiObjectTaskEvaluation | null;
     sequenceOrderIds: string[];
     sequenceEvaluation: ExecutionSequenceEvaluation | null;
+    errorObjectEval: ErrorIdentificationObjectEvaluation | null;
+    errorDiagnosisIds: string[];
+    errorFinalEval: ErrorIdentificationEvaluation | null;
     finished: boolean;
   }>({
     currentIndex: 0,
@@ -609,6 +616,9 @@ export default function Model3DViewer({
     multiEvaluation: null,
     sequenceOrderIds: [],
     sequenceEvaluation: null,
+    errorObjectEval: null,
+    errorDiagnosisIds: [],
+    errorFinalEval: null,
     finished: false,
   });
   const [animState, setAnimState] = useState<{
@@ -665,6 +675,20 @@ export default function Model3DViewer({
     if (currentTask.type === 'multi_object_recognition') {
       setTaskSession((prev) => {
         if (prev.finished || prev.multiEvaluation !== null) return prev;
+        const already = prev.multiSelectedIds.includes(pickedId);
+        return {
+          ...prev,
+          multiSelectedIds: already
+            ? prev.multiSelectedIds.filter((id) => id !== pickedId)
+            : [...prev.multiSelectedIds, pickedId],
+        };
+      });
+      return;
+    }
+
+    if (currentTask.type === 'error_identification') {
+      setTaskSession((prev) => {
+        if (prev.finished || prev.errorObjectEval !== null) return prev;
         const already = prev.multiSelectedIds.includes(pickedId);
         return {
           ...prev,
@@ -753,6 +777,47 @@ export default function Model3DViewer({
     });
   }, []);
 
+  const handleSubmitErrorObjectStep = useCallback(() => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.errorObjectEval !== null) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task || task.type !== 'error_identification') return prev;
+      const objEval = evaluateErrorIdentificationObjectSelection(task, prev.multiSelectedIds);
+      return {
+        ...prev,
+        errorObjectEval: objEval,
+      };
+    });
+  }, []);
+
+  const handleSubmitErrorFinalStep = useCallback(() => {
+    setTaskSession((prev) => {
+      if (prev.finished || prev.errorObjectEval === null || prev.errorFinalEval !== null) return prev;
+      const task = activeInteractiveTasksRef.current[prev.currentIndex];
+      if (!task || task.type !== 'error_identification') return prev;
+      const finalEval = evaluateErrorIdentificationTask(
+        task,
+        prev.multiSelectedIds,
+        prev.errorDiagnosisIds,
+      );
+      const alreadySolved = prev.completedIds.includes(task.id);
+      const prevBest = prev.perTaskPoints[task.id] ?? 0;
+      const nextBest = Math.max(prevBest, finalEval.earnedPoints);
+      const nextMap = { ...prev.perTaskPoints, [task.id]: nextBest };
+      const nextTotal =
+        Math.round(Object.values(nextMap).reduce((sum, v) => sum + v, 0) * 100) / 100;
+      const markSolved = finalEval.isFullyCorrect || finalEval.earnedPoints > 0;
+      return {
+        ...prev,
+        completedIds:
+          markSolved && !alreadySolved ? [...prev.completedIds, task.id] : prev.completedIds,
+        perTaskPoints: nextMap,
+        earnedPoints: nextTotal,
+        errorFinalEval: finalEval,
+      };
+    });
+  }, []);
+
   const handleMoveStudentSequenceItem = useCallback((itemId: string, direction: 'up' | 'down') => {
     setTaskSession((prev) => {
       if (prev.finished || prev.sequenceEvaluation !== null) return prev;
@@ -805,6 +870,9 @@ export default function Model3DViewer({
           ? createShuffledSequenceOrder(firstTask.sequenceItems, firstTask.id)
           : [],
       sequenceEvaluation: null,
+      errorObjectEval: null,
+      errorDiagnosisIds: [],
+      errorFinalEval: null,
       finished: false,
     });
   }, [savedClippingPlanes.length, savedViews.length, savedAnimationSteps.length, activeInteractiveTasks]);
@@ -1868,6 +1936,9 @@ export default function Model3DViewer({
                         ? createShuffledSequenceOrder(first.sequenceItems, first.id)
                         : [],
                     sequenceEvaluation: null,
+                    errorObjectEval: null,
+                    errorDiagnosisIds: [],
+                    errorFinalEval: null,
                     finished: false,
                   });
                 }}
@@ -1890,6 +1961,7 @@ export default function Model3DViewer({
                 );
               }
               const isMulti = currentTask.type === 'multi_object_recognition';
+              const isError = currentTask.type === 'error_identification';
               const isSolved = taskSession.lastOutcome === 'correct';
               const isLast = taskSession.currentIndex + 1 >= activeInteractiveTasks.length;
 
@@ -1904,6 +1976,9 @@ export default function Model3DViewer({
                       multiEvaluation: null,
                       sequenceOrderIds: [],
                       sequenceEvaluation: null,
+                      errorObjectEval: null,
+                      errorDiagnosisIds: [],
+                      errorFinalEval: null,
                     };
                   }
                   const nextIdx = prev.currentIndex + 1;
@@ -1919,9 +1994,235 @@ export default function Model3DViewer({
                         ? createShuffledSequenceOrder(nextTask.sequenceItems, nextTask.id)
                         : [],
                     sequenceEvaluation: null,
+                    errorObjectEval: null,
+                    errorDiagnosisIds: [],
+                    errorFinalEval: null,
                   };
                 });
               };
+
+              if (isError) {
+                const diagOptions = currentTask.diagnosisOptions ?? [];
+                const isMultiDiag = diagOptions.filter((o) => o.isCorrect).length > 1;
+                const objEval = taskSession.errorObjectEval;
+                const finalEval = taskSession.errorFinalEval;
+                const categoryLabels: Record<string, string> = {
+                  structural: 'Szerkezeti hiba',
+                  execution: 'Kivitelezési hiba',
+                  safety: 'Munkavédelmi hiba',
+                  material: 'Anyag- / rétegrendi hiba',
+                };
+
+                return (
+                  <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-0.5 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {currentTask.title && (
+                            <p className="text-[11px] font-extrabold text-[#5eead4]">
+                              {currentTask.title}
+                            </p>
+                          )}
+                          {currentTask.errorCategory && categoryLabels[currentTask.errorCategory] && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[10px] font-semibold text-amber-200">
+                              {categoryLabels[currentTask.errorCategory]}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs font-bold text-white leading-relaxed break-words">
+                          {currentTask.prompt}
+                        </p>
+                      </div>
+                      {typeof currentTask.points === 'number' && currentTask.points > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono text-[#e2e8f0] shrink-0">
+                          {currentTask.points} pont
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="text-[#cbd5e1] font-semibold">
+                          1. lépés – Hol a hiba? (Kijelölve: {taskSession.multiSelectedIds.length} elem)
+                        </span>
+                        {!objEval && taskSession.multiSelectedIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setTaskSession((prev) => ({ ...prev, multiSelectedIds: [] }))
+                            }
+                            className="text-[10px] text-[#94a3b8] hover:text-white underline cursor-pointer"
+                          >
+                            Kijelölés törlése
+                          </button>
+                        )}
+                      </div>
+
+                      {!objEval ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={handleSubmitErrorObjectStep}
+                            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                          >
+                            <CheckCircle2 size={13} />
+                            <span>Ellenőrzés</span>
+                          </button>
+                          <span className="text-[10px] text-[#94a3b8]">
+                            Jelöld ki a hibás eleme(ke)t a 3D modellen; ismételt kattintással visszavonhatod.
+                          </span>
+                        </div>
+                      ) : (
+                        <div
+                          className={`text-[11px] rounded-md px-2.5 py-1.5 border ${
+                            objEval.isExactMatch
+                              ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                              : objEval.earnedPoints > 0
+                                ? 'text-teal-100 bg-teal-500/15 border-teal-400/30'
+                                : 'text-rose-200 bg-rose-500/15 border-rose-400/30'
+                          }`}
+                        >
+                          1. lépés – Helyes: {objEval.correctSelectedIds.length} · Hiányzó:{' '}
+                          {objEval.missingIds.length} · Téves: {objEval.wrongSelectedIds.length}
+                          {objEval.maxPoints > 0
+                            ? ` (${objEval.earnedPoints} / ${objEval.maxPoints} pont)`
+                            : ''}
+                        </div>
+                      )}
+                    </div>
+
+                    {objEval && (
+                      <div className="space-y-2 pt-1 border-t border-white/10">
+                        <p className="text-[11px] font-semibold text-[#cbd5e1]">
+                          2. lépés – Mi a hiba szakmai oka?{' '}
+                          <span className="text-[10px] font-normal text-[#94a3b8]">
+                            ({isMultiDiag ? 'több válasz jelölhető' : 'egy válasz jelölhető'})
+                          </span>
+                        </p>
+
+                        <div className="space-y-1.5">
+                          {diagOptions.map((opt) => {
+                            const selected = taskSession.errorDiagnosisIds.includes(opt.id);
+                            return (
+                              <label
+                                key={opt.id}
+                                className={`min-h-[44px] sm:min-h-[36px] flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
+                                  finalEval
+                                    ? opt.isCorrect
+                                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-100'
+                                      : selected
+                                        ? 'border-rose-400/50 bg-rose-500/15 text-rose-100'
+                                        : 'border-white/10 bg-[#081e36]/60 text-[#94a3b8]'
+                                    : selected
+                                      ? 'border-[#2dd4bf] bg-[#14b8a6]/15 text-white cursor-pointer'
+                                      : 'border-white/15 bg-[#081e36] text-[#e2e8f0] hover:border-[#2dd4bf]/60 cursor-pointer'
+                                }`}
+                              >
+                                <input
+                                  type={isMultiDiag ? 'checkbox' : 'radio'}
+                                  name={`error-diag-${currentTask.id}`}
+                                  disabled={finalEval !== null}
+                                  checked={selected}
+                                  onChange={() => {
+                                    if (finalEval !== null) return;
+                                    setTaskSession((prev) => ({
+                                      ...prev,
+                                      errorDiagnosisIds: isMultiDiag
+                                        ? prev.errorDiagnosisIds.includes(opt.id)
+                                          ? prev.errorDiagnosisIds.filter((x) => x !== opt.id)
+                                          : [...prev.errorDiagnosisIds, opt.id]
+                                        : [opt.id],
+                                    }));
+                                  }}
+                                  className="accent-[#14b8a6] shrink-0"
+                                />
+                                <span className="break-words leading-snug">{opt.label}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+
+                        {!finalEval ? (
+                          <button
+                            type="button"
+                            onClick={handleSubmitErrorFinalStep}
+                            className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                          >
+                            <CheckCircle2 size={13} />
+                            <span>Végleges értékelés</span>
+                          </button>
+                        ) : (
+                          <div className="space-y-2">
+                            <div
+                              className={`text-xs rounded-md px-2.5 py-2 space-y-1 border ${
+                                finalEval.isFullyCorrect
+                                  ? 'text-emerald-200 bg-emerald-500/15 border-emerald-400/30'
+                                  : finalEval.earnedPoints > 0
+                                    ? 'text-teal-100 bg-teal-500/15 border-teal-400/30'
+                                    : 'text-rose-200 bg-rose-500/15 border-rose-400/30'
+                              }`}
+                            >
+                              <p className="font-bold">
+                                {finalEval.isFullyCorrect
+                                  ? 'Hibátlan hibaazonosítás és diagnózis!'
+                                  : finalEval.earnedPoints > 0
+                                    ? `Részben helyes válasz (${finalEval.earnedPoints} / ${finalEval.maxPoints} pont)`
+                                    : 'A hibaazonosítás és diagnózis még nem pontos.'}
+                              </p>
+                              <p className="text-[11px]">
+                                Objektum: {finalEval.objectEval.earnedPoints} /{' '}
+                                {finalEval.objectEval.maxPoints} pont · Diagnózis:{' '}
+                                {finalEval.diagnosisEarnedPoints} / {finalEval.diagnosisMaxPoints}{' '}
+                                pont · Összesen: {finalEval.earnedPoints} / {finalEval.maxPoints}{' '}
+                                pont
+                              </p>
+                              <p className="text-[11px] text-[#e2e8f0] break-words">
+                                Helyes diagnózis:{' '}
+                                {diagOptions
+                                  .filter((o) => o.isCorrect)
+                                  .map((o) => o.label)
+                                  .join(', ')}
+                              </p>
+                              {currentTask.explanation && (
+                                <p className="text-[#e2e8f0] leading-relaxed break-words">
+                                  {currentTask.explanation}
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTaskSession((prev) => ({
+                                    ...prev,
+                                    multiSelectedIds: [],
+                                    errorObjectEval: null,
+                                    errorDiagnosisIds: [],
+                                    errorFinalEval: null,
+                                  }))
+                                }
+                                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+                              >
+                                <RotateCcw size={12} />
+                                <span>Újrapróbálás</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={goNextTask}
+                                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+                              >
+                                <span>{isLast ? 'Összegzés' : 'Következő feladat'}</span>
+                                <ChevronRight size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
 
               if (isSequence) {
                 const itemsById = new Map(

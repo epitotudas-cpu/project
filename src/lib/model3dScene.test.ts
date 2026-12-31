@@ -59,6 +59,8 @@ import {
   moveSequenceItemOrder,
   createShuffledSequenceOrder,
   evaluateExecutionSequenceTask,
+  evaluateErrorIdentificationTask,
+  sanitizeDiagnosisOptions,
   setSceneLayerColor,
   toggleSceneLayerVisibility,
   toggleSceneLayerLock,
@@ -1416,5 +1418,128 @@ describe('7F-3/B execution_sequence tasks & helpers', () => {
       earnedPoints: 0,
       maxPoints: 20,
     });
+  });
+});
+
+describe('7F-4/A error_identification tasks & two-stage scoring', () => {
+  const diagOptionsSingle = [
+    { id: 'd1', label: 'Hiányzó kengyel a sarokzónában', isCorrect: true },
+    { id: 'd2', label: 'Túl világos betonfelület', isCorrect: false },
+    { id: 'd3', label: 'Kisebb zsalutábla színeltérés', isCorrect: false },
+  ];
+
+  const diagOptionsMulti = [
+    { id: 'm1', label: 'Hiányzó ferde támasz', isCorrect: true },
+    { id: 'm2', label: 'Rögzítetlen talplemez', isCorrect: true },
+    { id: 'm3', label: 'Megfelelő betonfedés', isCorrect: false },
+  ];
+
+  it('validates and round-trips error_identification tasks alongside legacy tasks', () => {
+    const base = createEmptySceneProject('m');
+    const o1 = createDefaultSceneObject('box', 1, 0);
+    const o2 = createDefaultSceneObject('cylinder', 2, 1);
+    const project = { ...base, objects: [o1, o2] };
+
+    const tErr = createInteractiveTask([], [o1.id, o2.id], {
+      type: 'error_identification',
+      title: 'Zsaluhiba',
+      prompt: 'Jelöld meg a hibás elemeket és okukat!',
+      errorCategory: 'execution',
+      diagnosisOptions: diagOptionsSingle,
+      allowPartialCredit: true,
+      explanation: 'A kengyel hiánya nyírási tönkremenetelt okoz.',
+      points: 100,
+    });
+    expect(tErr).not.toBeNull();
+    expect(tErr!.type).toBe('error_identification');
+    expect(tErr!.targetObjectIds).toEqual([o1.id, o2.id]);
+    expect(tErr!.errorCategory).toBe('execution');
+
+    // Invalid: < 2 options or 0 correct options -> rejected
+    expect(sanitizeDiagnosisOptions([{ id: 'x', label: 'Egy', isCorrect: true }])).toBeUndefined();
+    expect(
+      sanitizeDiagnosisOptions([
+        { id: 'x1', label: 'A', isCorrect: false },
+        { id: 'x2', label: 'B', isCorrect: false },
+      ]),
+    ).toBeUndefined();
+
+    const json = serializeSceneProjectToJson({ ...project, interactiveTasks: [tErr!] });
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.interactiveTasks).toHaveLength(1);
+    expect(restored.value.interactiveTasks![0].diagnosisOptions).toEqual(diagOptionsSingle);
+  });
+
+  it('scores single/multi error objects, wrong selections, diagnosis, empty answers, and partial credit', () => {
+    const singleTask = {
+      targetObjectId: 'obj-1',
+      targetObjectIds: ['obj-1'],
+      diagnosisOptions: diagOptionsSingle,
+      allowPartialCredit: true,
+      points: 100,
+    };
+
+    // 1. Single error object + correct diagnosis -> 100
+    const fullSingle = evaluateErrorIdentificationTask(singleTask, ['obj-1'], ['d1']);
+    expect(fullSingle.isFullyCorrect).toBe(true);
+    expect(fullSingle.objectEval.earnedPoints).toBe(50);
+    expect(fullSingle.diagnosisEarnedPoints).toBe(50);
+    expect(fullSingle.earnedPoints).toBe(100);
+
+    // 2. Correct object + wrong diagnosis -> 50 + 0 = 50
+    const wrongDiag = evaluateErrorIdentificationTask(singleTask, ['obj-1'], ['d2']);
+    expect(wrongDiag.objectEval.earnedPoints).toBe(50);
+    expect(wrongDiag.diagnosisEarnedPoints).toBe(0);
+    expect(wrongDiag.earnedPoints).toBe(50);
+
+    // 3. Wrong object + correct diagnosis -> 0 + 50 = 50
+    const wrongObj = evaluateErrorIdentificationTask(singleTask, ['obj-999'], ['d1']);
+    expect(wrongObj.objectEval.earnedPoints).toBe(0);
+    expect(wrongObj.diagnosisEarnedPoints).toBe(50);
+    expect(wrongObj.earnedPoints).toBe(50);
+
+    // 4. Empty object & empty diagnosis -> 0
+    const emptyBoth = evaluateErrorIdentificationTask(singleTask, [], []);
+    expect(emptyBoth.objectEval.earnedPoints).toBe(0);
+    expect(emptyBoth.diagnosisEarnedPoints).toBe(0);
+    expect(emptyBoth.earnedPoints).toBe(0);
+
+    // 5. Multi error objects + partial credit + wrong penalty
+    const multiTask = {
+      targetObjectId: 'obj-1',
+      targetObjectIds: ['obj-1', 'obj-2'],
+      diagnosisOptions: diagOptionsMulti,
+      allowPartialCredit: true,
+      points: 100,
+    };
+
+    // 1 of 2 objects + 0 wrong -> 25; 1 of 2 correct diag + 0 wrong -> 25 => 50
+    const partialBoth = evaluateErrorIdentificationTask(multiTask, ['obj-1'], ['m1']);
+    expect(partialBoth.objectEval.earnedPoints).toBe(25);
+    expect(partialBoth.diagnosisEarnedPoints).toBe(25);
+    expect(partialBoth.earnedPoints).toBe(50);
+
+    // 1 correct + 1 wrong object -> (1-1)/2 = 0; 1 correct + 1 wrong diag -> 0 (wrong diag always 0)
+    const wrongPenalty = evaluateErrorIdentificationTask(
+      multiTask,
+      ['obj-1', 'obj-wrong'],
+      ['m1', 'm3'],
+    );
+    expect(wrongPenalty.objectEval.earnedPoints).toBe(0);
+    expect(wrongPenalty.diagnosisEarnedPoints).toBe(0);
+    expect(wrongPenalty.earnedPoints).toBe(0);
+
+    // allowPartialCredit: false -> strict 0 unless exact match
+    const strictPartial = evaluateErrorIdentificationTask(
+      { ...multiTask, allowPartialCredit: false },
+      ['obj-1'],
+      ['m1'],
+    );
+    expect(strictPartial.objectEval.earnedPoints).toBe(0);
+    expect(strictPartial.diagnosisEarnedPoints).toBe(0);
+    expect(strictPartial.earnedPoints).toBe(0);
   });
 });

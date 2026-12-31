@@ -26,6 +26,7 @@ import {
   moveSequenceItemOrder,
   createShuffledSequenceOrder,
   evaluateExecutionSequenceTask,
+  evaluateErrorIdentificationTask,
   renameSceneObject,
   serializeSceneProjectToJson,
   type Model3DAnimationStep,
@@ -827,5 +828,39 @@ describe('Model3DViewer 7F-3/B execution_sequence logic', () => {
     );
     expect(result.isCorrect).toBe(true);
     expect(result.earnedPoints).toBe(10);
+  });
+});
+
+describe('Model3DViewer 7F-4/A error_identification & perTaskPoints', () => {
+  it('evaluates two-stage error_identification and preserves best score across retries without double counting', () => {
+    const task = createInteractiveTask([], ['obj-a', 'obj-b'], {
+      type: 'error_identification',
+      title: 'Állványzat hiba',
+      prompt: 'Keresd meg a hibás elemeket és válaszd ki a hiba okát!',
+      errorCategory: 'safety',
+      diagnosisOptions: [
+        { id: 'd-ok', label: 'Hiányzó védőkorlát és lábdeszka', isCorrect: true },
+        { id: 'd-bad', label: 'Túl világos festés', isCorrect: false },
+      ],
+      allowPartialCredit: true,
+      points: 100,
+    })!;
+
+    const perTaskPoints: Record<string, number> = {};
+
+    // Attempt 1: 1/2 object + wrong diag -> 25 + 0 = 25
+    const attempt1 = evaluateErrorIdentificationTask(task, ['obj-a'], ['d-bad']);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, attempt1.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(25);
+
+    // Attempt 2: both objects + right diag -> 50 + 50 = 100
+    const attempt2 = evaluateErrorIdentificationTask(task, ['obj-a', 'obj-b'], ['d-ok']);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, attempt2.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(100);
+
+    // Attempt 3: empty/worse attempt -> best score 100 preserved
+    const attempt3 = evaluateErrorIdentificationTask(task, [], []);
+    perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, attempt3.earnedPoints);
+    expect(perTaskPoints[task.id]).toBe(100);
   });
 });

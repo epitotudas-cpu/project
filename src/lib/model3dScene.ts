@@ -77,7 +77,19 @@ export interface Model3DAnimationStep {
 export type Model3DInteractiveTaskType =
   | 'object_recognition'
   | 'multi_object_recognition'
-  | 'execution_sequence';
+  | 'execution_sequence'
+  | 'error_identification';
+
+export type Model3DErrorCategory = 'structural' | 'execution' | 'safety' | 'material';
+
+export interface Model3DErrorDiagnosisOption {
+  id: string;
+  label: string;
+  isCorrect: boolean;
+}
+
+export const MIN_ERROR_DIAGNOSIS_OPTIONS = 2;
+export const MAX_ERROR_DIAGNOSIS_OPTIONS = 8;
 
 export interface Model3DSequenceItem {
   id: string;
@@ -97,6 +109,8 @@ export interface Model3DInteractiveTask {
   targetObjectId: string;
   targetObjectIds?: string[];
   sequenceItems?: Model3DSequenceItem[];
+  errorCategory?: Model3DErrorCategory;
+  diagnosisOptions?: Model3DErrorDiagnosisOption[];
   allowPartialCredit?: boolean;
   explanation?: string;
   points?: number;
@@ -1410,7 +1424,42 @@ const VALID_INTERACTIVE_TASK_TYPES = new Set<Model3DInteractiveTaskType>([
   'object_recognition',
   'multi_object_recognition',
   'execution_sequence',
+  'error_identification',
 ]);
+
+const VALID_ERROR_CATEGORIES = new Set<Model3DErrorCategory>([
+  'structural',
+  'execution',
+  'safety',
+  'material',
+]);
+
+export function sanitizeDiagnosisOptions(raw: unknown): Model3DErrorDiagnosisOption[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seenIds = new Set<string>();
+  const collected: Model3DErrorDiagnosisOption[] = [];
+
+  for (let i = 0; i < raw.length && collected.length < MAX_ERROR_DIAGNOSIS_OPTIONS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const r = item as Record<string, unknown>;
+    const label = typeof r.label === 'string' ? r.label.trim() : '';
+    if (!label) continue;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `diag-${i + 1}`;
+    if (seenIds.has(id)) continue;
+    seenIds.add(id);
+
+    collected.push({
+      id,
+      label,
+      isCorrect: Boolean(r.isCorrect),
+    });
+  }
+
+  if (collected.length < MIN_ERROR_DIAGNOSIS_OPTIONS) return undefined;
+  if (!collected.some((opt) => opt.isCorrect)) return undefined;
+  return collected;
+}
 
 export function sanitizeSequenceItems(raw: unknown): Model3DSequenceItem[] | undefined {
   if (!Array.isArray(raw)) return undefined;
@@ -1483,12 +1532,32 @@ export function sanitizeInteractiveTasks(
     let resolvedTargetId = '';
     let resolvedTargetIds: string[] | undefined;
     let resolvedSequenceItems: Model3DSequenceItem[] | undefined;
+    let resolvedErrorCategory: Model3DErrorCategory | undefined;
+    let resolvedDiagnosisOptions: Model3DErrorDiagnosisOption[] | undefined;
 
     if (taskType === 'execution_sequence') {
       const seq = sanitizeSequenceItems(r.sequenceItems);
       if (!seq || seq.length < MIN_SEQUENCE_ITEMS) continue;
       resolvedSequenceItems = seq;
       resolvedTargetId = '';
+    } else if (taskType === 'error_identification') {
+      const rawIds =
+        Array.isArray(r.targetObjectIds) && r.targetObjectIds.length > 0
+          ? r.targetObjectIds
+          : [r.targetObjectId];
+      const deduped = dedupeValidObjectIds(rawIds, validObjectIds);
+      if (deduped.length < 1) continue;
+      const diag = sanitizeDiagnosisOptions(r.diagnosisOptions);
+      if (!diag) continue;
+      resolvedTargetIds = deduped;
+      resolvedTargetId = deduped[0];
+      resolvedDiagnosisOptions = diag;
+      if (
+        typeof r.errorCategory === 'string' &&
+        VALID_ERROR_CATEGORIES.has(r.errorCategory as Model3DErrorCategory)
+      ) {
+        resolvedErrorCategory = r.errorCategory as Model3DErrorCategory;
+      }
     } else if (taskType === 'multi_object_recognition') {
       const deduped = dedupeValidObjectIds(r.targetObjectIds, validObjectIds);
       if (deduped.length < 2) continue;
@@ -1516,7 +1585,9 @@ export function sanitizeInteractiveTasks(
         ? r.points
         : undefined;
     const allowPartialCredit =
-      (taskType === 'multi_object_recognition' || taskType === 'execution_sequence') &&
+      (taskType === 'multi_object_recognition' ||
+        taskType === 'execution_sequence' ||
+        taskType === 'error_identification') &&
       typeof r.allowPartialCredit === 'boolean'
         ? r.allowPartialCredit
         : undefined;
@@ -1529,6 +1600,8 @@ export function sanitizeInteractiveTasks(
       targetObjectId: resolvedTargetId,
       ...(resolvedTargetIds ? { targetObjectIds: resolvedTargetIds } : {}),
       ...(resolvedSequenceItems ? { sequenceItems: resolvedSequenceItems } : {}),
+      ...(resolvedErrorCategory ? { errorCategory: resolvedErrorCategory } : {}),
+      ...(resolvedDiagnosisOptions ? { diagnosisOptions: resolvedDiagnosisOptions } : {}),
       ...(allowPartialCredit !== undefined ? { allowPartialCredit } : {}),
       ...(explanation ? { explanation } : {}),
       ...(points !== undefined ? { points } : {}),
@@ -1549,6 +1622,8 @@ export function createInteractiveTask(
     type?: Model3DInteractiveTaskType;
     targetObjectIds?: string[];
     sequenceItems?: Model3DSequenceItem[];
+    errorCategory?: Model3DErrorCategory;
+    diagnosisOptions?: Model3DErrorDiagnosisOption[];
     allowPartialCredit?: boolean;
     explanation?: string;
     points?: number;
@@ -1565,12 +1640,30 @@ export function createInteractiveTask(
   let resolvedTargetId = '';
   let resolvedTargetIds: string[] | undefined;
   let resolvedSequenceItems: Model3DSequenceItem[] | undefined;
+  let resolvedErrorCategory: Model3DErrorCategory | undefined;
+  let resolvedDiagnosisOptions: Model3DErrorDiagnosisOption[] | undefined;
 
   if (taskType === 'execution_sequence') {
     const seq = sanitizeSequenceItems(opts.sequenceItems);
     if (!seq || seq.length < MIN_SEQUENCE_ITEMS) return null;
     resolvedSequenceItems = seq;
     resolvedTargetId = '';
+  } else if (taskType === 'error_identification') {
+    const rawList = Array.isArray(targetObjectIdOrIds)
+      ? targetObjectIdOrIds
+      : opts.targetObjectIds && opts.targetObjectIds.length > 0
+        ? opts.targetObjectIds
+        : [targetObjectIdOrIds];
+    const deduped = dedupeValidObjectIds(rawList);
+    if (deduped.length < 1) return null;
+    const diag = sanitizeDiagnosisOptions(opts.diagnosisOptions);
+    if (!diag) return null;
+    resolvedTargetIds = deduped;
+    resolvedTargetId = deduped[0];
+    resolvedDiagnosisOptions = diag;
+    if (opts.errorCategory && VALID_ERROR_CATEGORIES.has(opts.errorCategory)) {
+      resolvedErrorCategory = opts.errorCategory;
+    }
   } else if (taskType === 'multi_object_recognition') {
     const rawList = Array.isArray(targetObjectIdOrIds)
       ? targetObjectIdOrIds
@@ -1603,7 +1696,11 @@ export function createInteractiveTask(
     targetObjectId: resolvedTargetId,
     ...(resolvedTargetIds ? { targetObjectIds: resolvedTargetIds } : {}),
     ...(resolvedSequenceItems ? { sequenceItems: resolvedSequenceItems } : {}),
-    ...(taskType === 'multi_object_recognition' || taskType === 'execution_sequence'
+    ...(resolvedErrorCategory ? { errorCategory: resolvedErrorCategory } : {}),
+    ...(resolvedDiagnosisOptions ? { diagnosisOptions: resolvedDiagnosisOptions } : {}),
+    ...(taskType === 'multi_object_recognition' ||
+    taskType === 'execution_sequence' ||
+    taskType === 'error_identification'
       ? { allowPartialCredit: Boolean(opts.allowPartialCredit) }
       : {}),
     ...(explanation ? { explanation } : {}),
@@ -1639,22 +1736,45 @@ export function updateInteractiveTask(
       patch.sequenceItems !== undefined
         ? sanitizeSequenceItems(patch.sequenceItems) ?? task.sequenceItems
         : task.sequenceItems;
+    let nextErrorCategory =
+      patch.errorCategory !== undefined
+        ? VALID_ERROR_CATEGORIES.has(patch.errorCategory)
+          ? patch.errorCategory
+          : undefined
+        : task.errorCategory;
+    let nextDiagnosisOptions =
+      patch.diagnosisOptions !== undefined
+        ? sanitizeDiagnosisOptions(patch.diagnosisOptions) ?? task.diagnosisOptions
+        : task.diagnosisOptions;
 
     if (nextType === 'execution_sequence') {
       nextTarget = '';
       nextTargetIds = undefined;
+      nextErrorCategory = undefined;
+      nextDiagnosisOptions = undefined;
+    } else if (nextType === 'error_identification') {
+      nextSequenceItems = undefined;
+      if (nextTargetIds && nextTargetIds.length > 0) {
+        nextTarget = nextTargetIds[0];
+      }
     } else if (nextType === 'multi_object_recognition') {
       nextSequenceItems = undefined;
+      nextErrorCategory = undefined;
+      nextDiagnosisOptions = undefined;
       if (nextTargetIds && nextTargetIds.length > 0) {
         nextTarget = nextTargetIds[0];
       }
     } else {
       nextTargetIds = undefined;
       nextSequenceItems = undefined;
+      nextErrorCategory = undefined;
+      nextDiagnosisOptions = undefined;
     }
 
     const nextAllowPartial =
-      nextType === 'multi_object_recognition' || nextType === 'execution_sequence'
+      nextType === 'multi_object_recognition' ||
+      nextType === 'execution_sequence' ||
+      nextType === 'error_identification'
         ? patch.allowPartialCredit !== undefined
           ? Boolean(patch.allowPartialCredit)
           : Boolean(task.allowPartialCredit)
@@ -1682,6 +1802,10 @@ export function updateInteractiveTask(
       ...(nextSequenceItems
         ? { sequenceItems: nextSequenceItems }
         : { sequenceItems: undefined }),
+      ...(nextErrorCategory ? { errorCategory: nextErrorCategory } : { errorCategory: undefined }),
+      ...(nextDiagnosisOptions
+        ? { diagnosisOptions: nextDiagnosisOptions }
+        : { diagnosisOptions: undefined }),
       ...(nextAllowPartial !== undefined
         ? { allowPartialCredit: nextAllowPartial }
         : { allowPartialCredit: undefined }),
@@ -1903,6 +2027,146 @@ export function evaluateExecutionSequenceTask(
     isCorrect,
     correctPositions,
     totalItems,
+    earnedPoints,
+    maxPoints,
+  };
+}
+
+export interface ErrorIdentificationObjectEvaluation {
+  isExactMatch: boolean;
+  correctSelectedIds: string[];
+  missingIds: string[];
+  wrongSelectedIds: string[];
+  earnedPoints: number;
+  maxPoints: number;
+}
+
+export interface ErrorIdentificationEvaluation {
+  objectEval: ErrorIdentificationObjectEvaluation;
+  isDiagnosisExactMatch: boolean;
+  correctDiagnosisIds: string[];
+  missingDiagnosisIds: string[];
+  wrongDiagnosisIds: string[];
+  diagnosisEarnedPoints: number;
+  diagnosisMaxPoints: number;
+  isFullyCorrect: boolean;
+  earnedPoints: number;
+  maxPoints: number;
+}
+
+function roundScore2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export function evaluateErrorIdentificationObjectSelection(
+  task: Pick<
+    Model3DInteractiveTask,
+    'targetObjectId' | 'targetObjectIds' | 'points' | 'allowPartialCredit'
+  >,
+  rawSelectedIds: unknown,
+): ErrorIdentificationObjectEvaluation {
+  const maxPoints =
+    typeof task.points === 'number' && Number.isFinite(task.points) && task.points >= 0
+      ? task.points
+      : 0;
+  const objectMax = roundScore2(maxPoints / 2);
+
+  const expectedIds =
+    Array.isArray(task.targetObjectIds) && task.targetObjectIds.length > 0
+      ? dedupeValidObjectIds(task.targetObjectIds)
+      : dedupeValidObjectIds([task.targetObjectId]);
+  const expectedSet = new Set(expectedIds);
+  const selectedIds = dedupeValidObjectIds(rawSelectedIds);
+  const selectedSet = new Set(selectedIds);
+
+  const correctSelectedIds = selectedIds.filter((id) => expectedSet.has(id));
+  const missingIds = expectedIds.filter((id) => !selectedSet.has(id));
+  const wrongSelectedIds = selectedIds.filter((id) => !expectedSet.has(id));
+  const isExactMatch =
+    expectedIds.length > 0 && missingIds.length === 0 && wrongSelectedIds.length === 0;
+
+  let earnedPoints = 0;
+  if (objectMax > 0 && expectedIds.length > 0 && selectedIds.length > 0) {
+    if (isExactMatch) {
+      earnedPoints = objectMax;
+    } else if (task.allowPartialCredit) {
+      const ratio = (correctSelectedIds.length - wrongSelectedIds.length) / expectedIds.length;
+      const clampedRatio = Math.max(0, Math.min(1, ratio));
+      earnedPoints = roundScore2(objectMax * clampedRatio);
+    }
+  }
+
+  return {
+    isExactMatch,
+    correctSelectedIds,
+    missingIds,
+    wrongSelectedIds,
+    earnedPoints,
+    maxPoints: objectMax,
+  };
+}
+
+export function evaluateErrorIdentificationTask(
+  task: Pick<
+    Model3DInteractiveTask,
+    'targetObjectId' | 'targetObjectIds' | 'diagnosisOptions' | 'points' | 'allowPartialCredit'
+  >,
+  rawSelectedObjectIds: unknown,
+  rawSelectedDiagnosisIds: unknown,
+): ErrorIdentificationEvaluation {
+  const maxPoints =
+    typeof task.points === 'number' && Number.isFinite(task.points) && task.points >= 0
+      ? task.points
+      : 0;
+  const objectEval = evaluateErrorIdentificationObjectSelection(task, rawSelectedObjectIds);
+  const diagnosisMaxPoints = roundScore2(Math.max(0, maxPoints - objectEval.maxPoints));
+
+  const validOptions = sanitizeDiagnosisOptions(task.diagnosisOptions) ?? [];
+  const validOptionIds = new Set(validOptions.map((o) => o.id));
+  const expectedDiagnosisIds = validOptions.filter((o) => o.isCorrect).map((o) => o.id);
+  const expectedDiagSet = new Set(expectedDiagnosisIds);
+
+  const selectedDiagnosisIds = dedupeValidObjectIds(rawSelectedDiagnosisIds, validOptionIds);
+  const selectedDiagSet = new Set(selectedDiagnosisIds);
+
+  const correctDiagnosisIds = selectedDiagnosisIds.filter((id) => expectedDiagSet.has(id));
+  const wrongDiagnosisIds = selectedDiagnosisIds.filter((id) => !expectedDiagSet.has(id));
+  const missingDiagnosisIds = expectedDiagnosisIds.filter((id) => !selectedDiagSet.has(id));
+  const isDiagnosisExactMatch =
+    expectedDiagnosisIds.length > 0 &&
+    missingDiagnosisIds.length === 0 &&
+    wrongDiagnosisIds.length === 0;
+
+  let diagnosisEarnedPoints = 0;
+  if (
+    diagnosisMaxPoints > 0 &&
+    expectedDiagnosisIds.length > 0 &&
+    selectedDiagnosisIds.length > 0 &&
+    wrongDiagnosisIds.length === 0
+  ) {
+    if (isDiagnosisExactMatch) {
+      diagnosisEarnedPoints = diagnosisMaxPoints;
+    } else if (task.allowPartialCredit) {
+      const diagRatio = Math.max(0, Math.min(1, correctDiagnosisIds.length / expectedDiagnosisIds.length));
+      diagnosisEarnedPoints = roundScore2(diagnosisMaxPoints * diagRatio);
+    }
+  }
+
+  const earnedPoints = Math.min(
+    maxPoints,
+    roundScore2(objectEval.earnedPoints + diagnosisEarnedPoints),
+  );
+  const isFullyCorrect = objectEval.isExactMatch && isDiagnosisExactMatch;
+
+  return {
+    objectEval,
+    isDiagnosisExactMatch,
+    correctDiagnosisIds,
+    missingDiagnosisIds,
+    wrongDiagnosisIds,
+    diagnosisEarnedPoints,
+    diagnosisMaxPoints,
+    isFullyCorrect,
     earnedPoints,
     maxPoints,
   };

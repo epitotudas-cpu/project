@@ -89,6 +89,10 @@ import {
   duplicateSceneObject,
   evaluateExecutionSequenceTask,
   evaluateMultiObjectTaskSelection,
+  evaluateErrorIdentificationObjectSelection,
+  evaluateErrorIdentificationTask,
+  MAX_ERROR_DIAGNOSIS_OPTIONS,
+  MIN_ERROR_DIAGNOSIS_OPTIONS,
   fromMeters,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
@@ -390,6 +394,9 @@ export default function Model3DEditorModal({
   const [taskPreviewMultiEval, setTaskPreviewMultiEval] = useState<MultiObjectTaskEvaluation | null>(null);
   const [taskPreviewSequenceIds, setTaskPreviewSequenceIds] = useState<string[]>([]);
   const [taskPreviewSequenceEval, setTaskPreviewSequenceEval] = useState<ExecutionSequenceEvaluation | null>(null);
+  const [taskPreviewErrorObjectEval, setTaskPreviewErrorObjectEval] = useState<ReturnType<typeof evaluateErrorIdentificationObjectSelection> | null>(null);
+  const [taskPreviewErrorDiagnosisIds, setTaskPreviewErrorDiagnosisIds] = useState<string[]>([]);
+  const [taskPreviewErrorFinalEval, setTaskPreviewErrorFinalEval] = useState<ReturnType<typeof evaluateErrorIdentificationTask> | null>(null);
   const [newTaskType, setNewTaskType] = useState<Model3DInteractiveTaskType>('object_recognition');
   const [newTaskTitle, setNewTaskTitle] = useState('');
   const [newTaskPrompt, setNewTaskPrompt] = useState('');
@@ -399,6 +406,9 @@ export default function Model3DEditorModal({
   const [newTaskSequenceItems, setNewTaskSequenceItems] = useState<Model3DSequenceItem[]>([]);
   const [newSeqLabelDraft, setNewSeqLabelDraft] = useState('');
   const [newSeqDescDraft, setNewSeqDescDraft] = useState('');
+  const [newTaskErrorCategory, setNewTaskErrorCategory] = useState<'structural' | 'execution' | 'safety' | 'material' | ''>('');
+  const [newTaskDiagnosisOptions, setNewTaskDiagnosisOptions] = useState<Array<{ id: string; label: string; isCorrect: boolean }>>([]);
+  const [newDiagLabelDraft, setNewDiagLabelDraft] = useState('');
   const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
@@ -717,6 +727,14 @@ export default function Model3DEditorModal({
           );
           return;
         }
+        if (previewTask.type === 'error_identification') {
+          if (taskPreviewErrorObjectEval !== null) return;
+          setTaskPreviewMultiIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+          );
+          return;
+        }
+        if (previewTask.type === 'execution_sequence') return;
         setTaskPreviewFeedback(id === previewTask.targetObjectId ? 'correct' : 'incorrect');
         return;
       }
@@ -748,7 +766,14 @@ export default function Model3DEditorModal({
       setSelectedObjectIds([id]);
       lastClickedIdRef.current = id;
     },
-    [project.objects, isTaskPreviewActive, sortedInteractiveTasks, taskPreviewId, taskPreviewMultiEval],
+    [
+      project.objects,
+      isTaskPreviewActive,
+      sortedInteractiveTasks,
+      taskPreviewId,
+      taskPreviewMultiEval,
+      taskPreviewErrorObjectEval,
+    ],
   );
 
   if (!isOpen) return null;
@@ -1942,7 +1967,7 @@ export default function Model3DEditorModal({
               </div>
 
               <div className="rounded-xl border border-[#55575E] bg-[#383A40] p-2.5 space-y-2 text-xs">
-                <div className="grid grid-cols-3 gap-1 rounded-lg bg-[#282A2F] p-0.5 border border-[#55575E]">
+                <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#282A2F] p-0.5 border border-[#55575E]">
                   <button
                     type="button"
                     onClick={() => setNewTaskType('object_recognition')}
@@ -1975,6 +2000,17 @@ export default function Model3DEditorModal({
                     }`}
                   >
                     Sorrend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewTaskType('error_identification')}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                      newTaskType === 'error_identification'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'text-[#AEB2BA] hover:text-white'
+                    }`}
+                  >
+                    Hibaazonosítás
                   </button>
                 </div>
 
@@ -2190,7 +2226,8 @@ export default function Model3DEditorModal({
                   />
                 </div>
                 {(newTaskType === 'multi_object_recognition' ||
-                  newTaskType === 'execution_sequence') && (
+                  newTaskType === 'execution_sequence' ||
+                  newTaskType === 'error_identification') && (
                   <label className="flex items-center justify-between gap-2 text-[11px] text-[#E2E4E8] cursor-pointer">
                     <span>Részpontszám engedélyezése</span>
                     <input
@@ -2201,6 +2238,158 @@ export default function Model3DEditorModal({
                     />
                   </label>
                 )}
+                {newTaskType === 'error_identification' && (
+                  <div className="space-y-2 rounded-lg border border-[#55575E] bg-[#282A2F] p-2">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                        Hiba kategóriája (opcionális):
+                      </span>
+                      <select
+                        aria-label="Hiba kategóriája"
+                        value={newTaskErrorCategory}
+                        onChange={(e) =>
+                          setNewTaskErrorCategory(
+                            e.target.value as 'structural' | 'execution' | 'safety' | 'material' | '',
+                          )
+                        }
+                        className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                      >
+                        <option value="">Nincs megadva</option>
+                        <option value="structural">Szerkezeti hiba</option>
+                        <option value="execution">Kivitelezési hiba</option>
+                        <option value="safety">Munkavédelmi hiba</option>
+                        <option value="material">Anyag- / rétegrendi hiba</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                          Hibás objektumok ({newTaskTargetIds.length > 0 ? newTaskTargetIds.length : selectedObject ? 1 : 0} db):
+                        </span>
+                        <button
+                          type="button"
+                          disabled={selectedObjectIds.length === 0}
+                          onClick={() =>
+                            setNewTaskTargetIds((prev) =>
+                              Array.from(new Set([...prev, ...selectedObjectIds])),
+                            )
+                          }
+                          className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer"
+                        >
+                          + Kijelöltek ({selectedObjectIds.length})
+                        </button>
+                      </div>
+                      {newTaskTargetIds.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {newTaskTargetIds.map((tid) => {
+                            const obj = project.objects.find((o) => o.id === tid);
+                            return (
+                              <span
+                                key={tid}
+                                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#383A40] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                              >
+                                <span className="truncate max-w-[110px]">{obj ? obj.name : tid}</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setNewTaskTargetIds((prev) => prev.filter((x) => x !== tid))
+                                  }
+                                  className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-semibold text-[#AEB2BA]">
+                        Diagnózisválaszok ({newTaskDiagnosisOptions.length}/{MAX_ERROR_DIAGNOSIS_OPTIONS}, min. {MIN_ERROR_DIAGNOSIS_OPTIONS}):
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          placeholder="Diagnózis válasz szövege"
+                          aria-label="Új diagnózisválasz szövege"
+                          value={newDiagLabelDraft}
+                          onChange={(e) => setNewDiagLabelDraft(e.target.value)}
+                          className="flex-1 min-w-0 px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={
+                            !newDiagLabelDraft.trim() ||
+                            newTaskDiagnosisOptions.length >= MAX_ERROR_DIAGNOSIS_OPTIONS
+                          }
+                          onClick={() => {
+                            const label = newDiagLabelDraft.trim();
+                            if (!label) return;
+                            setNewTaskDiagnosisOptions((prev) => [
+                              ...prev,
+                              {
+                                id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                label,
+                                isCorrect: prev.length === 0,
+                              },
+                            ]);
+                            setNewDiagLabelDraft('');
+                          }}
+                          className="px-2 py-1 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                        >
+                          + Hozzáad
+                        </button>
+                      </div>
+                      {newTaskDiagnosisOptions.length > 0 && (
+                        <ul className="space-y-1">
+                          {newTaskDiagnosisOptions.map((opt) => (
+                            <li
+                              key={opt.id}
+                              className="flex items-center justify-between gap-1.5 rounded bg-[#383A40] border border-[#55575E] px-2 py-1"
+                            >
+                              <label className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={opt.isCorrect}
+                                  onChange={(e) =>
+                                    setNewTaskDiagnosisOptions((prev) =>
+                                      prev.map((x) =>
+                                        x.id === opt.id ? { ...x, isCorrect: e.target.checked } : x,
+                                      ),
+                                    )
+                                  }
+                                  className="accent-[#35C6A0] shrink-0"
+                                />
+                                <span className="text-[11px] text-[#E2E4E8] truncate">
+                                  {opt.label}
+                                </span>
+                              </label>
+                              <button
+                                type="button"
+                                aria-label={`Diagnózis törlése (${opt.label})`}
+                                onClick={() =>
+                                  setNewTaskDiagnosisOptions((prev) =>
+                                    prev.filter((x) => x.id !== opt.id),
+                                  )
+                                }
+                                className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {(newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
+                        !newTaskDiagnosisOptions.some((o) => o.isCorrect)) && (
+                        <p className="text-[10px] text-[#AEB2BA]">
+                          Legalább {MIN_ERROR_DIAGNOSIS_OPTIONS} válasz és legalább 1 helyes diagnózis jelölése szükséges.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={
@@ -2210,16 +2399,26 @@ export default function Model3DEditorModal({
                       ? !selectedObject
                       : newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds.length < 2
-                        : newTaskSequenceItems.length < MIN_SEQUENCE_ITEMS)
+                        : newTaskType === 'execution_sequence'
+                          ? newTaskSequenceItems.length < MIN_SEQUENCE_ITEMS
+                          : (newTaskTargetIds.length === 0 && !selectedObject) ||
+                            newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
+                            !newTaskDiagnosisOptions.some((o) => o.isCorrect))
                   }
                   onClick={() => {
                     const parsedPts = Number(newTaskPoints);
                     const targetArg =
                       newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds
-                        : newTaskType === 'object_recognition'
-                          ? selectedObject?.id ?? ''
-                          : '';
+                        : newTaskType === 'error_identification'
+                          ? newTaskTargetIds.length > 0
+                            ? newTaskTargetIds
+                            : selectedObject
+                              ? [selectedObject.id]
+                              : []
+                          : newTaskType === 'object_recognition'
+                            ? selectedObject?.id ?? ''
+                            : '';
                     const created = createInteractiveTask(
                       project.interactiveTasks ?? [],
                       targetArg,
@@ -2230,6 +2429,14 @@ export default function Model3DEditorModal({
                         explanation: newTaskExplanation,
                         sequenceItems:
                           newTaskType === 'execution_sequence' ? newTaskSequenceItems : undefined,
+                        errorCategory:
+                          newTaskType === 'error_identification' && newTaskErrorCategory
+                            ? newTaskErrorCategory
+                            : undefined,
+                        diagnosisOptions:
+                          newTaskType === 'error_identification'
+                            ? newTaskDiagnosisOptions
+                            : undefined,
                         allowPartialCredit: newTaskPartialCredit,
                         points:
                           newTaskPoints.trim() !== '' &&
@@ -2254,6 +2461,11 @@ export default function Model3DEditorModal({
                       setNewTaskSequenceItems([]);
                       setNewSeqLabelDraft('');
                       setNewSeqDescDraft('');
+                    } else if (newTaskType === 'error_identification') {
+                      setNewTaskTargetIds([]);
+                      setNewTaskErrorCategory('');
+                      setNewTaskDiagnosisOptions([]);
+                      setNewDiagLabelDraft('');
                     }
                   }}
                   className="w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
@@ -2267,6 +2479,7 @@ export default function Model3DEditorModal({
                 const activePreviewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
                 const isMultiPreview = activePreviewTask?.type === 'multi_object_recognition';
                 const isSeqPreview = activePreviewTask?.type === 'execution_sequence';
+                const isErrorPreview = activePreviewTask?.type === 'error_identification';
                 return (
                   <div className="rounded-xl border border-[#397FE0] bg-[#397FE0]/15 p-2.5 space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
@@ -2282,6 +2495,9 @@ export default function Model3DEditorModal({
                           setTaskPreviewMultiEval(null);
                           setTaskPreviewSequenceIds([]);
                           setTaskPreviewSequenceEval(null);
+                          setTaskPreviewErrorObjectEval(null);
+                          setTaskPreviewErrorDiagnosisIds([]);
+                          setTaskPreviewErrorFinalEval(null);
                         }}
                         className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer"
                       >
@@ -2455,12 +2671,134 @@ export default function Model3DEditorModal({
                         )}
                       </div>
                     )}
-                    {!isMultiPreview && !isSeqPreview && taskPreviewFeedback === 'correct' && (
+                    {isErrorPreview && activePreviewTask && (() => {
+                      const diagOpts = activePreviewTask.diagnosisOptions ?? [];
+                      const isMultiDiag = diagOpts.filter((o) => o.isCorrect).length > 1;
+                      return (
+                        <div className="space-y-1.5 pt-1">
+                          <p className="text-[11px] font-semibold text-[#E2E4E8]">
+                            1. lépés – Kijelölve: {taskPreviewMultiIds.length} db
+                          </p>
+                          {!taskPreviewErrorObjectEval ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                disabled={taskPreviewMultiIds.length === 0}
+                                onClick={() =>
+                                  setTaskPreviewErrorObjectEval(
+                                    evaluateErrorIdentificationObjectSelection(
+                                      activePreviewTask,
+                                      taskPreviewMultiIds,
+                                    ),
+                                  )
+                                }
+                                className="px-2.5 py-1 rounded text-[10px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 cursor-pointer"
+                              >
+                                Ellenőrzés
+                              </button>
+                              {taskPreviewMultiIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTaskPreviewMultiIds([])}
+                                  className="px-2 py-1 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] cursor-pointer"
+                                >
+                                  Kijelölés törlése
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-semibold text-[#35C6A0]">
+                                1. lépés: Helyes {taskPreviewErrorObjectEval.correctSelectedIds.length}, Hiányzó {taskPreviewErrorObjectEval.missingIds.length}, Téves {taskPreviewErrorObjectEval.wrongSelectedIds.length} ({taskPreviewErrorObjectEval.earnedPoints}/{taskPreviewErrorObjectEval.maxPoints} pont)
+                              </p>
+                              <p className="text-[11px] font-semibold text-[#E2E4E8]">
+                                2. lépés – Mi a hiba oka?
+                              </p>
+                              <div className="space-y-1">
+                                {diagOpts.map((opt) => {
+                                  const selected = taskPreviewErrorDiagnosisIds.includes(opt.id);
+                                  return (
+                                    <label
+                                      key={opt.id}
+                                      className="flex items-center gap-1.5 rounded bg-[#282A2F] border border-[#55575E] px-2 py-1 text-[11px] text-[#E2E4E8] cursor-pointer"
+                                    >
+                                      <input
+                                        type={isMultiDiag ? 'checkbox' : 'radio'}
+                                        name={`preview-diag-${activePreviewTask.id}`}
+                                        disabled={taskPreviewErrorFinalEval !== null}
+                                        checked={selected}
+                                        onChange={() => {
+                                          if (taskPreviewErrorFinalEval !== null) return;
+                                          if (isMultiDiag) {
+                                            setTaskPreviewErrorDiagnosisIds((prev) =>
+                                              prev.includes(opt.id)
+                                                ? prev.filter((x) => x !== opt.id)
+                                                : [...prev, opt.id],
+                                            );
+                                          } else {
+                                            setTaskPreviewErrorDiagnosisIds([opt.id]);
+                                          }
+                                        }}
+                                        className="accent-[#35C6A0]"
+                                      />
+                                      <span className="break-words">{opt.label}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                              {!taskPreviewErrorFinalEval ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setTaskPreviewErrorFinalEval(
+                                      evaluateErrorIdentificationTask(
+                                        activePreviewTask,
+                                        taskPreviewMultiIds,
+                                        taskPreviewErrorDiagnosisIds,
+                                      ),
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded text-[10px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] cursor-pointer"
+                                >
+                                  Végleges értékelés
+                                </button>
+                              ) : (
+                                <div className="space-y-1">
+                                  <p
+                                    className={`text-[11px] font-bold ${
+                                      taskPreviewErrorFinalEval.isFullyCorrect ||
+                                      taskPreviewErrorFinalEval.earnedPoints > 0
+                                        ? 'text-[#35C6A0]'
+                                        : 'text-[#E05252]'
+                                    }`}
+                                  >
+                                    Objektum: {taskPreviewErrorFinalEval.objectEval.earnedPoints}/{taskPreviewErrorFinalEval.objectEval.maxPoints} · Diagnózis: {taskPreviewErrorFinalEval.diagnosisEarnedPoints}/{taskPreviewErrorFinalEval.diagnosisMaxPoints} · Összesen: {taskPreviewErrorFinalEval.earnedPoints}/{taskPreviewErrorFinalEval.maxPoints} pont
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setTaskPreviewMultiIds([]);
+                                      setTaskPreviewErrorObjectEval(null);
+                                      setTaskPreviewErrorDiagnosisIds([]);
+                                      setTaskPreviewErrorFinalEval(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] cursor-pointer"
+                                  >
+                                    Újrapróbálás
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && taskPreviewFeedback === 'correct' && (
                       <p className="text-[11px] font-bold text-[#35C6A0]">
                         Helyes célobjektum kiválasztva!
                       </p>
                     )}
-                    {!isMultiPreview && !isSeqPreview && taskPreviewFeedback === 'incorrect' && (
+                    {!isMultiPreview && !isSeqPreview && !isErrorPreview && taskPreviewFeedback === 'incorrect' && (
                       <p className="text-[11px] font-bold text-[#E05252]">
                         Nem a beállított célobjektumra kattintottál.
                       </p>
@@ -2478,6 +2816,7 @@ export default function Model3DEditorModal({
                   {sortedInteractiveTasks.map((task, idx) => {
                     const isSeqTask = task.type === 'execution_sequence';
                     const isMultiTask = task.type === 'multi_object_recognition';
+                    const isErrorTask = task.type === 'error_identification';
                     const taskTargetIds = task.targetObjectIds ?? [task.targetObjectId];
                     const targetObj = project.objects.find((o) => o.id === task.targetObjectId);
                     const isPreviewingThis = taskPreviewId === task.id;
@@ -2496,11 +2835,13 @@ export default function Model3DEditorModal({
                             {idx + 1}.{' '}
                             {isSeqTask
                               ? `Sorrend (${(task.sequenceItems ?? []).length} lépés)`
-                              : isMultiTask
-                                ? `Több objektum (${taskTargetIds.length} db)`
-                                : targetObj
-                                  ? targetObj.name
-                                  : 'Ismeretlen objektum'}
+                              : isErrorTask
+                                ? `Hibaazonosítás (${taskTargetIds.length} elem)`
+                                : isMultiTask
+                                  ? `Több objektum (${taskTargetIds.length} db)`
+                                  : targetObj
+                                    ? targetObj.name
+                                    : 'Ismeretlen objektum'}
                           </span>
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
@@ -2708,8 +3049,107 @@ export default function Model3DEditorModal({
                                 className="accent-[#397FE0]"
                               />
                             </label>
+                            {isErrorTask && (
+                              <div className="space-y-1.5 pt-1 border-t border-[#55575E]/60">
+                                <select
+                                  aria-label={`Hiba kategóriája (${idx + 1})`}
+                                  value={task.errorCategory ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value as
+                                      | 'structural'
+                                      | 'execution'
+                                      | 'safety'
+                                      | 'material'
+                                      | '';
+                                    setProject((prev) => ({
+                                      ...prev,
+                                      interactiveTasks: updateInteractiveTask(
+                                        prev.interactiveTasks ?? [],
+                                        task.id,
+                                        { errorCategory: val || undefined },
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                                >
+                                  <option value="">Kategória: nincs megadva</option>
+                                  <option value="structural">Szerkezeti hiba</option>
+                                  <option value="execution">Kivitelezési hiba</option>
+                                  <option value="safety">Munkavédelmi hiba</option>
+                                  <option value="material">Anyag- / rétegrendi hiba</option>
+                                </select>
+                                <div className="space-y-1">
+                                  {(task.diagnosisOptions ?? []).map((opt) => (
+                                    <div key={opt.id} className="flex items-center gap-1">
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`Helyes diagnózis (${opt.label})`}
+                                        checked={opt.isCorrect}
+                                        onChange={(e) => {
+                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
+                                            o.id === opt.id ? { ...o, isCorrect: e.target.checked } : o,
+                                          );
+                                          if (!nextOpts.some((o) => o.isCorrect)) return;
+                                          setProject((prev) => ({
+                                            ...prev,
+                                            interactiveTasks: updateInteractiveTask(
+                                              prev.interactiveTasks ?? [],
+                                              task.id,
+                                              { diagnosisOptions: nextOpts },
+                                            ),
+                                          }));
+                                        }}
+                                        className="accent-[#35C6A0] shrink-0"
+                                      />
+                                      <input
+                                        type="text"
+                                        aria-label={`Diagnózis szövege (${opt.id})`}
+                                        value={opt.label}
+                                        onChange={(e) => {
+                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
+                                            o.id === opt.id ? { ...o, label: e.target.value } : o,
+                                          );
+                                          setProject((prev) => ({
+                                            ...prev,
+                                            interactiveTasks: updateInteractiveTask(
+                                              prev.interactiveTasks ?? [],
+                                              task.id,
+                                              { diagnosisOptions: nextOpts },
+                                            ),
+                                          }));
+                                        }}
+                                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                      />
+                                      {(task.diagnosisOptions ?? []).length > MIN_ERROR_DIAGNOSIS_OPTIONS && (
+                                        <button
+                                          type="button"
+                                          aria-label={`Opció törlése (${opt.label})`}
+                                          onClick={() => {
+                                            const nextOpts = (task.diagnosisOptions ?? []).filter(
+                                              (o) => o.id !== opt.id,
+                                            );
+                                            if (!nextOpts.some((o) => o.isCorrect)) return;
+                                            setProject((prev) => ({
+                                              ...prev,
+                                              interactiveTasks: updateInteractiveTask(
+                                                prev.interactiveTasks ?? [],
+                                                task.id,
+                                                { diagnosisOptions: nextOpts },
+                                              ),
+                                            }));
+                                          }}
+                                          className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
+                                        >
+                                          <Trash2 size={10} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        ) : isMultiTask ? (
+                        ) : (isMultiTask || isErrorTask) ? (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
                               <span>Célok ({taskTargetIds.length} db):</span>
@@ -2795,6 +3235,105 @@ export default function Model3DEditorModal({
                                 className="accent-[#397FE0]"
                               />
                             </label>
+                            {isErrorTask && (
+                              <div className="space-y-1.5 pt-1 border-t border-[#55575E]/60">
+                                <select
+                                  aria-label={`Hiba kategóriája (${idx + 1})`}
+                                  value={task.errorCategory ?? ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value as
+                                      | 'structural'
+                                      | 'execution'
+                                      | 'safety'
+                                      | 'material'
+                                      | '';
+                                    setProject((prev) => ({
+                                      ...prev,
+                                      interactiveTasks: updateInteractiveTask(
+                                        prev.interactiveTasks ?? [],
+                                        task.id,
+                                        { errorCategory: val || undefined },
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
+                                >
+                                  <option value="">Kategória: nincs megadva</option>
+                                  <option value="structural">Szerkezeti hiba</option>
+                                  <option value="execution">Kivitelezési hiba</option>
+                                  <option value="safety">Munkavédelmi hiba</option>
+                                  <option value="material">Anyag- / rétegrendi hiba</option>
+                                </select>
+                                <div className="space-y-1">
+                                  {(task.diagnosisOptions ?? []).map((opt) => (
+                                    <div key={opt.id} className="flex items-center gap-1">
+                                      <input
+                                        type="checkbox"
+                                        aria-label={`Helyes diagnózis (${opt.label})`}
+                                        checked={opt.isCorrect}
+                                        onChange={(e) => {
+                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
+                                            o.id === opt.id ? { ...o, isCorrect: e.target.checked } : o,
+                                          );
+                                          if (!nextOpts.some((o) => o.isCorrect)) return;
+                                          setProject((prev) => ({
+                                            ...prev,
+                                            interactiveTasks: updateInteractiveTask(
+                                              prev.interactiveTasks ?? [],
+                                              task.id,
+                                              { diagnosisOptions: nextOpts },
+                                            ),
+                                          }));
+                                        }}
+                                        className="accent-[#35C6A0] shrink-0"
+                                      />
+                                      <input
+                                        type="text"
+                                        aria-label={`Diagnózis szövege (${opt.id})`}
+                                        value={opt.label}
+                                        onChange={(e) => {
+                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
+                                            o.id === opt.id ? { ...o, label: e.target.value } : o,
+                                          );
+                                          setProject((prev) => ({
+                                            ...prev,
+                                            interactiveTasks: updateInteractiveTask(
+                                              prev.interactiveTasks ?? [],
+                                              task.id,
+                                              { diagnosisOptions: nextOpts },
+                                            ),
+                                          }));
+                                        }}
+                                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                      />
+                                      {(task.diagnosisOptions ?? []).length > MIN_ERROR_DIAGNOSIS_OPTIONS && (
+                                        <button
+                                          type="button"
+                                          aria-label={`Opció törlése (${opt.label})`}
+                                          onClick={() => {
+                                            const nextOpts = (task.diagnosisOptions ?? []).filter(
+                                              (o) => o.id !== opt.id,
+                                            );
+                                            if (!nextOpts.some((o) => o.isCorrect)) return;
+                                            setProject((prev) => ({
+                                              ...prev,
+                                              interactiveTasks: updateInteractiveTask(
+                                                prev.interactiveTasks ?? [],
+                                                task.id,
+                                                { diagnosisOptions: nextOpts },
+                                              ),
+                                            }));
+                                          }}
+                                          className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
+                                        >
+                                          <Trash2 size={10} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
                           </div>
                         ) : (
                           <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
@@ -2914,6 +3453,9 @@ export default function Model3DEditorModal({
                                 setTaskPreviewMultiEval(null);
                                 setTaskPreviewSequenceIds([]);
                                 setTaskPreviewSequenceEval(null);
+                                setTaskPreviewErrorObjectEval(null);
+                                setTaskPreviewErrorDiagnosisIds([]);
+                                setTaskPreviewErrorFinalEval(null);
                               } else {
                                 setTaskPreviewId(task.id);
                                 setTaskPreviewFeedback(null);
@@ -2928,6 +3470,9 @@ export default function Model3DEditorModal({
                                     : [],
                                 );
                                 setTaskPreviewSequenceEval(null);
+                                setTaskPreviewErrorObjectEval(null);
+                                setTaskPreviewErrorDiagnosisIds([]);
+                                setTaskPreviewErrorFinalEval(null);
                               }
                             }}
                             className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
