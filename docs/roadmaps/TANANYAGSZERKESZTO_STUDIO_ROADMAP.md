@@ -311,6 +311,8 @@ Ezt a táblázatot minden fejlesztési alkalommal frissíteni kell. A státusz c
 | 5. Központi médiatár | Tervezett | R2 és jogosultságok |
 | 6. 3D szemléltetés | Tervezett | Formátum- és teljesítményvizsgálat |
 | 7. Próbaüzem és élesítés | Tervezett | Szerepkörös tesztek |
+| 7E. Animált 3D szakmai folyamatok (7E-1–7E-4) | Technikai & lokális QA PASS (hálózati E2E nyitott) | Adatmodell, szerkesztői fül, tanulói lejátszó és 100-obj benchmark kész; éles DB/R2 írás tiltva, staging nincs |
+| 7F. Interaktív 3D oktatási feladatok | Előkészítés kész | Követelményspecifikáció és MVP-terv rögzítve; fejlesztés jóváhagyásra vár |
 
 ### Munkamenet-szabály
 
@@ -333,3 +335,78 @@ Minden fejlesztési alkalom végén frissíteni kell:
 Az első fejlesztési cél a teljes képernyős szerkesztő és az élő előnézet legyen. A médiatár, a gyártói engedélyek, a videók és a 3D modellek ennek a stúdiónak a későbbi, egymásra épülő képességei.
 
 **A dokumentum a projekt közös fejlesztési térképe.** A státuszokat csak ténylegesen elvégzett és ellenőrzött munka után szabad frissíteni.
+
+---
+
+## 11. 7E Fázis lezárása – Animált szakmai folyamatok (2026. december 31.)
+
+**Branch:** `feature/7b-3d-models` (kiinduló commit: `2a12920e36c1ed64f5ffd0af7821d85ec2224eba`, helyi módosításként)
+
+### 11.1. Megvalósított szakaszok
+- **7E-1 – Adatmodell és biztonságos alapok (`src/lib/model3dScene.ts`, `src/lib/model3dGlbExport.ts`, `src/components/Model3DViewer.tsx`):**
+  - Opcionális `Model3DAnimationStep`, `Model3DAnimationObjectState` és `Model3DSceneProject.animationSteps` bevezetése (`version: 1` változatlan, régi `sceneData` visszafelé kompatibilis).
+  - Szanitizáló és CRUD segédfüggvények (`sanitizeAnimationSteps`, `createAnimationStep`, `updateAnimationStep`, `renameAnimationStep`, `deleteAnimationStep`, `moveAnimationStepOrder`, `captureAnimationStepFromScene`, `resolveAnimationStepObjectTarget`).
+  - GLB export bővítése: az alapjelenetben rejtett, de legalább egy animációs lépésben `visible: true` állapotú objektumok `initialVisible: false` metaadattal bekerülnek a GLB-be (`GLTFExporter` `onlyVisible: false`), míg a végig rejtett objektumok kimaradnak.
+  - A `Model3DViewer` `MatchedViewerNodeEntry` struktúrája rögzíti az `originalPosition`, `originalRotation`, `originalScale` és `originalVisible` értékeket.
+- **7E-2 – Szerkesztői felület és előnézeti lejátszó (`src/components/Model3DEditorModal.tsx`, `src/components/Model3DEditorCanvas.tsx`):**
+  - Új **„Folyamat”** fül a 3D Szerkesztő Stúdióban: lépésrögzítés tiszta JSON-ként (kamera, metszetsíkok, objektumállapotok az eredeti jelenet módosítása nélkül), inline átnevezés, leírás, `DurationMsInput` (100–30000 ms), fel/le sorrendezés, törlés.
+  - Nem-destruktív előnézeti lejátszó: Lejátszás/Szünet, Újraindítás, Előző/Következő lépés, `0.5x` / `1x` / `2x` sebesség, `Vector3.lerp` + `Quaternion.slerp` interpoláció, és teljes visszaállítás *Alapállapot* gombra vagy modal bezárásakor.
+- **7E-3 – Tanulói animációlejátszó (`src/components/Model3DViewer.tsx`):**
+  - Csak akkor jelenik meg, ha `sceneData.animationSteps` tartalmaz legalább 1 érvényes lépést; statikus modelleknél változatlan UI.
+  - Lejátszás/Szünet (előrehaladás megőrzésével), Újraindítás, Előző/Következő, `0.5x`/`1x`/`2x` sebesség, folyamatjelző sáv, lépéscím és szakmai magyarázat.
+  - `THREE.Vector3` és `THREE.Quaternion.slerp` alapú nem-halmozódó interpoláció `objectId` párosítással (régi `objectId` nélküli GLB esetén biztonságos fallback), kézi `OrbitControls` interakcióval megszakítható kameraátmenetek, lépésenként frissülő `clippingPlanes`, és teljes `RAF` / WebGL cleanup.
+- **7E-4 – Integrációs QA és célzott hibajavítás:**
+  - Desktop (`1280×800`) és mobil (`390×844`) szerkesztői WebGL böngészős QA sikeres (5 objektum, 3 lépés, konzol- és túlcsordulás-mentes).
+  - 100 objektumos, 10 lépéses teljesítményteszt (`Model3DViewer.test.ts`): GLB `686 624 B`, export `150.5 ms`, `GLTFLoader` betöltés `167.5 ms`, 20 interpolációs frame `21.2 ms`, heap `40.09 MB`.
+  - Feltárt és javított hiba: `DurationMsInput` fókusz közbeni gépelés-clampelési hiba javítva a `Model3DEditorModal.tsx`-ben.
+
+### 11.2. Ellenőrzési eredmények (7E-4 után)
+- **Vitest:** `50/50` tesztfájl PASS, `437/437` teszt PASS.
+- **TypeScript (`tsc --noEmit`):** PASS (`0` hiba).
+- **ESLint:** `0` error, `5` meglévő `react-refresh/only-export-components` warning (`Model3DViewer.tsx`).
+- **Production build (`npm run build`):** PASS.
+- **Desktop és mobil szerkesztői böngészős tesztek:** PASS.
+
+### 11.3. Fennmaradó korlátozás (nyitott hálózati validáció)
+> **FONTOS:** A 7E teljes **mentés → R2 feltöltés → tanulói kurzusoldal** adatfolyam **nem lett éles környezetben végponttól végpontig tesztelve**. Ennek oka, hogy jelenleg nincs elkülönített staging Supabase-adatbázis és staging R2 bucket, éles adatokkal pedig nem végzünk tesztírást.
+> Ezért a 7E fázis:
+> - **technikai és lokális QA szempontból sikeres**,
+> - **teljes hálózati integrációs validáció szempontjából még nem lezárt**.
+
+---
+
+## 12. 7F Előkészítés – Interaktív 3D oktatási feladatok
+
+### 12.1. Cél és alapelv
+A tanuló a 3D modellek és animált folyamatok megtekintése mellett interaktív gyakorlófeladatokat is megoldhasson közvetlenül a `Model3DViewer` komponensben, a meglévő `Model3DSceneProject` (`sceneData`) JSON-struktúrára és az `objectId` alapú GLB-párosításra építve, **Supabase-séma- és router-módosítás nélkül**.
+
+### 12.2. Feladattípusok technikai megvalósíthatósága
+
+| Típus | Működés | Adatmodell & `objectId` | Technikai megvalósíthatóság |
+|---|---|---|---|
+| **A. Objektumfelismerés (MVP)** | „Kattints a megnevezett szerkezeti elemre!” – helyes/helytelen visszajelzés | `targetObjectId` -> `userData.objectId` | **Magas (ajánlott MVP):** `THREE.Raycaster` a `Model3DViewer`-ben (`<= 5px` pointer elmozdulás, `OrbitControls` megtartva) |
+| **B. Sorrendbe rendezés** | Elemek/lépések helyes technológiai sorrendbe állítása | `orderedObjectIds` vagy `animationSteps` ID-k | **Magas:** UI lista + opcionális 3D kijelölési kiemelés |
+| **C. Objektumhoz kapcsolódó kérdés** | Objektum kiválasztása után feleletválasztós kérdés + magyarázat | `objectId` + `question`, `options`, `correctIndex` | **Magas:** `A` típus raycast kijelölésére és kvíz UI-ra épül |
+| **D. Interaktív folyamatfeladat** | A 7E folyamat adott pontján a következő lépés/elem kiválasztása | `animationSteps` ID + elvárt válasz | **Közepes:** a 7E `jumpToAnimationStep` motorra épül |
+| **E. Metszet- és rétegfeladatok** | Adott réteg/belső elem azonosítása metszet segítségével | `objectId -> sceneObject.layerId -> layers` + `clippingPlanes` | **Közepes:** réteg-feloldás `sceneData`-ból már lehetséges, metszet bekapcsolása utáni raycast figyeléssel |
+
+**Régi tananyagok kompatibilitása:** opcionális `interactiveTasks?: Model3DInteractiveTask[]` mező a `Model3DSceneProject`-ben (`version: 1` marad); `objectId` nélküli régi GLB-knél a 3D kijelöléses feladatok nem jelennek meg vagy biztonságos jelzéssel tiltva maradnak.
+
+### 12.3. Javasolt 7F MVP és fejlesztési bontás
+
+1. **7F-1 – Adatmodell és `Raycaster` alapok (`model3dScene.ts`, `Model3DViewer.tsx`):**
+   - *Cél:* `Model3DInteractiveTask` (`recognition` / `question` alap) típusok, `sanitizeInteractiveTasks`, valamint könnyűsúlyú kattintásos objektumkijelölés (`THREE.Raycaster`, `<= 5px` küszöb) a `Model3DViewer`-ben.
+   - *Teszt:* szanitizálás, régi `sceneData` kompatibilitás, mock raycast / `objectId` nélküli fallback.
+   - *Kockázat / Komplexitás:* alacsony / közepes (függőség: 7E-1 `objectId` térkép).
+2. **7F-2 – MVP Objektumfelismerő feladat szerkesztője és tanulói visszajelzés (`Model3DEditorModal.tsx`, `Model3DViewer.tsx`):**
+   - *Cél:* szerkesztői „Feladatok” fül (célobjektum kiválasztása, kérdés/utasítás, magyarázat), tanulói felületen azonnali helyes/helytelen visszajelzés, vizuális kiemelés és pontszámkijelzés (mobilon is kényelmes érintéssel).
+   - *Teszt:* feladat CRUD, mentés/visszatöltés, helyes/helytelen ellenőrzés.
+   - *Kockázat / Komplexitás:* közepes (függőség: 7F-1).
+3. **7F-3 – Sorrendbe rendezés és 7E folyamatfeladatok (`Model3DEditorModal.tsx`, `Model3DViewer.tsx`):**
+   - *Cél:* technológiai sorrend-feladatok és 7E `animationSteps`-hez kötött interaktív lépésválasztás.
+   - *Teszt:* sorrend-kiértékelés, 7E lépésszinkron.
+   - *Kockázat / Komplexitás:* közepes (függőség: 7F-2, 7E-3).
+4. **7F-4 – Metszet- és rétegalapú feladatok + 7F QA (`Model3DViewer.tsx`, böngészős tesztek):**
+   - *Cél:* réteghez és aktív metszetsíkhoz kötött felismerési feladatok + desktop/mobil QA.
+   - *Teszt:* metszet + raycast együttműködés, `objectId` nélküli fallback.
+   - *Kockázat / Komplexitás:* közepes (függőség: 7F-2).

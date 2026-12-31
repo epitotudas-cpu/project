@@ -33,6 +33,23 @@ import {
   renameSceneLayer,
   deleteSceneLayer,
   moveSceneLayerOrder,
+  MAX_ANIMATION_STEPS,
+  MIN_ANIMATION_STEP_DURATION_MS,
+  MAX_ANIMATION_STEP_DURATION_MS,
+  createAnimationStep,
+  updateAnimationStep,
+  renameAnimationStep,
+  deleteAnimationStep,
+  moveAnimationStepOrder,
+  sanitizeAnimationSteps,
+  captureAnimationStepFromScene,
+  resolveAnimationStepObjectTarget,
+  MAX_INTERACTIVE_TASKS,
+  sanitizeInteractiveTasks,
+  createInteractiveTask,
+  updateInteractiveTask,
+  deleteInteractiveTask,
+  moveInteractiveTaskOrder,
   setSceneLayerColor,
   toggleSceneLayerVisibility,
   toggleSceneLayerLock,
@@ -773,5 +790,309 @@ describe('model3dScene (7C-0)', () => {
     if (legacy.ok) {
       expect(legacy.value.educationalViews).toBeUndefined();
     }
+  });
+
+  it('creates, updates, reorders, deletes, sanitizes and round-trips animationSteps (7E-1)', () => {
+    const project = createEmptySceneProject('cm');
+    const obj1 = createDefaultSceneObject('box', 1, 0);
+    const obj2 = createDefaultSceneObject('cylinder', 2, 1);
+    project.objects.push(obj1, obj2);
+
+    const step1 = createAnimationStep([], {
+      title: 'Alapozás',
+      description: 'Vasbeton sávalap megjelenítése',
+      durationMs: 1500,
+      camera: { position: { x: 4, y: 3, z: 5 }, target: { x: 0, y: 0, z: 0 } },
+      objectStates: {
+        [obj1.id]: { position: { x: 0, y: 1, z: 0 }, visible: true },
+      },
+    });
+    expect(step1).not.toBeNull();
+    if (!step1) return;
+
+    const step2 = createAnimationStep([step1], {
+      title: 'Falazás',
+      durationMs: 900,
+      objectStates: {
+        [obj2.id]: { rotation: { x: 0, y: 1.57, z: 0 }, scale: { x: 1, y: 2, z: 1 }, visible: true },
+      },
+      clippingPlanes: [createClippingPlaneConfig(0, 'y', 'Metszet')],
+    });
+    expect(step2).not.toBeNull();
+    if (!step2) return;
+
+    let steps = [step1, step2];
+    steps = renameAnimationStep(steps, step2.id, 'Főfalak') ?? steps;
+    expect(steps[1].title).toBe('Főfalak');
+    expect(renameAnimationStep(steps, step2.id, '   ')).toBeNull();
+
+    steps = updateAnimationStep(steps, step1.id, { durationMs: 2200, description: 'Frissített leírás' });
+    expect(steps[0].durationMs).toBe(2200);
+    expect(steps[0].description).toBe('Frissített leírás');
+
+    steps = moveAnimationStepOrder(steps, step2.id, 'up');
+    expect(steps[0].id).toBe(step2.id);
+    expect(steps[0].order).toBe(0);
+    expect(steps[1].order).toBe(1);
+
+    // Round-trip serialize/deserialize
+    project.animationSteps = steps;
+    const json = serializeSceneProjectToJson(project);
+    const restored = deserializeSceneProject(json);
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.animationSteps).toHaveLength(2);
+    expect(restored.value.animationSteps![0].title).toBe('Főfalak');
+    expect(restored.value.animationSteps![0].clippingPlanes).toHaveLength(1);
+    expect(restored.value.animationSteps![1].durationMs).toBe(2200);
+    expect(restored.value.animationSteps![1].camera?.position.x).toBe(4);
+    expect(restored.value.animationSteps![1].objectStates?.[obj1.id]?.position?.y).toBe(1);
+
+    // Delete re-indexes order
+    const afterDelete = deleteAnimationStep(restored.value.animationSteps!, step2.id);
+    expect(afterDelete).toHaveLength(1);
+    expect(afterDelete[0].id).toBe(step1.id);
+    expect(afterDelete[0].order).toBe(0);
+
+    // Sanitizer drops unknown objectIds, clamps durationMs, caps at MAX_ANIMATION_STEPS
+    const validIds = new Set([obj1.id]);
+    const sanitized = sanitizeAnimationSteps(
+      [
+        null,
+        {
+          id: 's-clamp',
+          title: '  Teszt  ',
+          order: 0,
+          durationMs: 999999,
+          objectStates: {
+            [obj1.id]: { visible: false },
+            'non-existent-id': { visible: true },
+          },
+        },
+        {
+          id: 's-min',
+          title: 'Min',
+          order: 1,
+          durationMs: 1,
+          objectStates: {
+            [obj1.id]: {
+              position: { x: Number.NaN, y: 0, z: 0 },
+              rotation: { x: Number.POSITIVE_INFINITY, y: 0, z: 0 },
+              scale: { x: 0, y: -2, z: 1.5 },
+            },
+          },
+        },
+        {
+          id: 's-min',
+          title: 'Duplikált ID',
+          order: 1.5,
+          durationMs: 500,
+        },
+        ...Array.from({ length: MAX_ANIMATION_STEPS + 5 }, (_, idx) => ({
+          id: `extra-${idx}`,
+          title: `Extra ${idx}`,
+          order: idx + 2,
+          durationMs: 1000,
+        })),
+      ],
+      validIds,
+    );
+    expect(sanitized).toHaveLength(MAX_ANIMATION_STEPS);
+    expect(sanitized![0].durationMs).toBe(MAX_ANIMATION_STEP_DURATION_MS);
+    expect(sanitized![0].objectStates).toEqual({ [obj1.id]: { visible: false } });
+    expect(sanitized![1].durationMs).toBe(MIN_ANIMATION_STEP_DURATION_MS);
+    expect(sanitized![1].objectStates?.[obj1.id]?.position).toBeUndefined();
+    expect(sanitized![1].objectStates?.[obj1.id]?.rotation).toBeUndefined();
+    expect(sanitized![1].objectStates?.[obj1.id]?.scale).toEqual({
+      x: MIN_GEOMETRY_SIZE_METERS,
+      y: MIN_GEOMETRY_SIZE_METERS,
+      z: 1.5,
+    });
+    expect(sanitized!.filter((s) => s.id === 's-min')).toHaveLength(1);
+    expect(sanitized!.some((s) => s.title === 'Duplikált ID')).toBe(false);
+
+    // Legacy sceneData without animationSteps
+    const legacy = deserializeSceneProject({ version: 1, unit: 'cm', objects: [obj1], groups: [] });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.value.animationSteps).toBeUndefined();
+    }
+  });
+
+  it('captures pure JSON animation steps from scene without mutating base objects and resolves targets (7E-2)', () => {
+    let project = createEmptySceneProject('cm');
+    const obj1 = createDefaultSceneObject('box', 1, 0);
+    obj1.position = { x: 1, y: 2, z: 3 };
+    obj1.rotation = { x: 0.1, y: 0.2, z: 0.3 };
+    obj1.scale = { x: 1, y: 1.5, z: 2 };
+    const obj2 = createDefaultSceneObject('cylinder', 2, 1);
+    project.objects.push(obj1, obj2);
+
+    const layerRes = createSceneLayer(project, 'Rejtett réteg');
+    project = toggleSceneLayerVisibility(layerRes.project, layerRes.layer.id);
+    project = assignObjectToLayer(project, obj2.id, layerRes.layer.id);
+    project.clippingPlanes = [createClippingPlaneConfig(0, 'y', 'Alap metszet')];
+
+    const camPose = { position: { x: 5, y: 4, z: 6 }, target: { x: 0, y: 1, z: 0 } };
+    const captured = captureAnimationStepFromScene(project, camPose, {
+      title: 'Zsaluzat összeállítása',
+      description: 'Zsaluelemek és vasalás pozícionálása',
+      durationMs: 1800,
+    });
+    expect(captured).not.toBeNull();
+    if (!captured) return;
+
+    expect(captured.title).toBe('Zsaluzat összeállítása');
+    expect(captured.description).toBe('Zsaluelemek és vasalás pozícionálása');
+    expect(captured.durationMs).toBe(1800);
+    expect(captured.camera).toEqual(camPose);
+    expect(captured.clippingPlanes).toHaveLength(1);
+    expect(captured.objectStates?.[obj1.id]).toEqual({
+      position: { x: 1, y: 2, z: 3 },
+      rotation: { x: 0.1, y: 0.2, z: 0.3 },
+      scale: { x: 1, y: 1.5, z: 2 },
+      visible: true,
+    });
+    expect(captured.objectStates?.[obj2.id]?.visible).toBe(false);
+
+    // Mutating captured step must NOT mutate base project objects, camera or clippingPlanes
+    captured.objectStates![obj1.id].position!.x = 999;
+    captured.camera!.position.x = 999;
+    captured.clippingPlanes![0].position = 999;
+    expect(project.objects[0].position.x).toBe(1);
+    expect(camPose.position.x).toBe(5);
+    expect(project.clippingPlanes[0].position).toBe(0);
+
+    // Target resolution falls back to base state when step or objectState is missing
+    const resolvedFallback = resolveAnimationStepObjectTarget(obj1, project.layers, null);
+    expect(resolvedFallback).toEqual({
+      position: { x: 1, y: 2, z: 3 },
+      rotation: { x: 0.1, y: 0.2, z: 0.3 },
+      scale: { x: 1, y: 1.5, z: 2 },
+      visible: true,
+    });
+
+    const partialStep = {
+      id: 'partial',
+      title: 'Részleges',
+      order: 0,
+      durationMs: 1000,
+      objectStates: {
+        [obj1.id]: { position: { x: 4, y: 5, z: 6 }, visible: false },
+      },
+    };
+    const resolvedPartial = resolveAnimationStepObjectTarget(obj1, project.layers, partialStep);
+    expect(resolvedPartial).toEqual({
+      position: { x: 4, y: 5, z: 6 },
+      rotation: { x: 0.1, y: 0.2, z: 0.3 },
+      scale: { x: 1, y: 1.5, z: 2 },
+      visible: false,
+    });
+  });
+
+  it('creates, updates, reorders, deletes, sanitizes and round-trips interactiveTasks (7F-1)', () => {
+    const project = createEmptySceneProject('cm');
+    const obj1 = createDefaultSceneObject('box', 1, 0);
+    const obj2 = createDefaultSceneObject('cylinder', 2, 1);
+    project.objects.push(obj1, obj2);
+
+    // Legacy sceneData without interactiveTasks
+    const legacy = deserializeSceneProject({ version: 1, unit: 'cm', objects: [obj1], groups: [] });
+    expect(legacy.ok).toBe(true);
+    if (legacy.ok) {
+      expect(legacy.value.version).toBe(1);
+      expect(legacy.value.interactiveTasks).toBeUndefined();
+    }
+
+    // Create tasks
+    const t1 = createInteractiveTask([], obj1.id, {
+      prompt: 'Válaszd ki a vasbeton sávalapot!',
+      explanation: 'Az alaptest adja át a terhet a talajnak.',
+      points: 10,
+    });
+    expect(t1).not.toBeNull();
+    if (!t1) return;
+
+    const t2 = createInteractiveTask([t1], obj2.id, {
+      prompt: 'Kattints a tartóoszlopra!',
+      points: 5,
+      active: false,
+    });
+    expect(t2).not.toBeNull();
+    if (!t2) return;
+
+    // Empty prompt or empty targetObjectId rejected
+    expect(createInteractiveTask([t1], obj1.id, { prompt: '   ' })).toBeNull();
+    expect(createInteractiveTask([t1], '  ', { prompt: 'Érvényes kérdés' })).toBeNull();
+
+    // Update, reorder, delete
+    let tasks = updateInteractiveTask([t1, t2], t1.id, {
+      prompt: 'Jelöld ki a sávalapot!',
+      points: 15,
+    });
+    expect(tasks[0].prompt).toBe('Jelöld ki a sávalapot!');
+    expect(tasks[0].points).toBe(15);
+
+    tasks = moveInteractiveTaskOrder(tasks, t2.id, 'up');
+    expect(tasks[0].id).toBe(t2.id);
+    expect(tasks[0].order).toBe(0);
+    expect(tasks[1].order).toBe(1);
+
+    // Round-trip serialize/deserialize
+    project.interactiveTasks = tasks;
+    const restored = deserializeSceneProject(serializeSceneProjectToJson(project));
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.version).toBe(1);
+    expect(restored.value.interactiveTasks).toHaveLength(2);
+    expect(restored.value.interactiveTasks![0].active).toBe(false);
+    expect(restored.value.interactiveTasks![1].explanation).toBe(
+      'Az alaptest adja át a terhet a talajnak.',
+    );
+
+    const afterDelete = deleteInteractiveTask(restored.value.interactiveTasks!, t2.id);
+    expect(afterDelete).toHaveLength(1);
+    expect(afterDelete[0].id).toBe(t1.id);
+    expect(afterDelete[0].order).toBe(0);
+
+    // Sanitization: non-existent objectId, duplicate task ID, empty prompt, bad type, negative/NaN points
+    const validIds = new Set([obj1.id]);
+    const sanitized = sanitizeInteractiveTasks(
+      [
+        null,
+        { id: 'bad-type', type: 'unknown', prompt: 'Kérdés', targetObjectId: obj1.id, active: true, order: 0 },
+        { id: 'empty-prompt', type: 'object_recognition', prompt: '   ', targetObjectId: obj1.id, active: true, order: 1 },
+        { id: 'missing-obj', type: 'object_recognition', prompt: 'Kérdés', targetObjectId: 'does-not-exist', active: true, order: 2 },
+        { id: 'dup-1', type: 'object_recognition', prompt: 'Első', targetObjectId: obj1.id, points: -5, active: true, order: 3 },
+        { id: 'dup-1', type: 'object_recognition', prompt: 'Duplikált ID', targetObjectId: obj1.id, points: 10, active: true, order: 4 },
+        { id: 'nan-pts', type: 'object_recognition', prompt: 'Második', targetObjectId: obj1.id, points: Number.NaN, active: false, order: 5 },
+      ],
+      validIds,
+    );
+    expect(sanitized).toHaveLength(2);
+    expect(sanitized![0].id).toBe('dup-1');
+    expect(sanitized![0].prompt).toBe('Első');
+    expect(sanitized![0].points).toBeUndefined();
+    expect(sanitized![1].id).toBe('nan-pts');
+    expect(sanitized![1].points).toBeUndefined();
+    expect(sanitized![1].active).toBe(false);
+
+    // Empty list -> undefined; corrupt interactiveTasks field does not break sceneData loading
+    expect(sanitizeInteractiveTasks([], validIds)).toBeUndefined();
+    expect(sanitizeInteractiveTasks('invalid' as unknown, validIds)).toBeUndefined();
+    const corruptTasksScene = deserializeSceneProject({
+      version: 1,
+      unit: 'cm',
+      objects: [obj1],
+      groups: [],
+      interactiveTasks: 'not-an-array',
+    });
+    expect(corruptTasksScene.ok).toBe(true);
+    if (corruptTasksScene.ok) {
+      expect(corruptTasksScene.value.interactiveTasks).toBeUndefined();
+    }
+    expect(MAX_INTERACTIVE_TASKS).toBe(50);
   });
 });

@@ -56,6 +56,44 @@ export interface Model3DEducationalView {
 
 export const MAX_EDUCATIONAL_VIEWS = 20;
 
+export interface Model3DAnimationObjectState {
+  position?: Model3DVec3;
+  rotation?: Model3DVec3;
+  scale?: Model3DVec3;
+  visible?: boolean;
+}
+
+export interface Model3DAnimationStep {
+  id: string;
+  title: string;
+  description?: string;
+  order: number;
+  durationMs: number;
+  camera?: Model3DCameraPose;
+  objectStates?: Record<string, Model3DAnimationObjectState>;
+  clippingPlanes?: Model3DClippingPlaneConfig[];
+}
+
+export type Model3DInteractiveTaskType = 'object_recognition';
+
+export interface Model3DInteractiveTask {
+  id: string;
+  type: Model3DInteractiveTaskType;
+  prompt: string;
+  targetObjectId: string;
+  explanation?: string;
+  points?: number;
+  active: boolean;
+  order: number;
+}
+
+export const MAX_INTERACTIVE_TASKS = 50;
+
+export const MAX_ANIMATION_STEPS = 50;
+export const DEFAULT_ANIMATION_STEP_DURATION_MS = 1200;
+export const MIN_ANIMATION_STEP_DURATION_MS = 100;
+export const MAX_ANIMATION_STEP_DURATION_MS = 30000;
+
 export interface Model3DVec3 {
   x: number;
   y: number;
@@ -140,6 +178,8 @@ export interface Model3DSceneProject {
   explodeConfig?: Model3DExplodeConfig;
   clippingPlanes?: Model3DClippingPlaneConfig[];
   educationalViews?: Model3DEducationalView[];
+  animationSteps?: Model3DAnimationStep[];
+  interactiveTasks?: Model3DInteractiveTask[];
   settings: Model3DSceneSettings;
 }
 
@@ -1080,6 +1120,423 @@ export function sanitizeEducationalViews(
   return collected.length > 0 ? collected : undefined;
 }
 
+export function sanitizeAnimationSteps(
+  raw: unknown,
+  validObjectIds: Set<string>,
+): Model3DAnimationStep[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const collected: Model3DAnimationStep[] = [];
+  const sortedRaw = [...raw]
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v))
+    .sort((a, b) => finiteOr(a.order, 0) - finiteOr(b.order, 0));
+
+  for (let i = 0; i < sortedRaw.length && collected.length < MAX_ANIMATION_STEPS; i++) {
+    const r = sortedRaw[i];
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `anim-step-${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const title =
+      typeof r.title === 'string' && r.title.trim()
+        ? r.title.trim()
+        : `Lépés #${collected.length + 1}`;
+    const description =
+      typeof r.description === 'string' && r.description.trim()
+        ? r.description.trim()
+        : undefined;
+    const rawDuration = finiteOr(r.durationMs, DEFAULT_ANIMATION_STEP_DURATION_MS);
+    const durationMs = Math.max(
+      MIN_ANIMATION_STEP_DURATION_MS,
+      Math.min(MAX_ANIMATION_STEP_DURATION_MS, Math.round(rawDuration)),
+    );
+    const camera = sanitizeCameraPose(r.camera) ?? undefined;
+    const clippingPlanes = sanitizeClippingPlanes(r.clippingPlanes);
+
+    let sanitizedObjectStates: Record<string, Model3DAnimationObjectState> | undefined;
+    if (r.objectStates && typeof r.objectStates === 'object' && !Array.isArray(r.objectStates)) {
+      const nextStates: Record<string, Model3DAnimationObjectState> = {};
+      for (const [objId, rawState] of Object.entries(r.objectStates as Record<string, unknown>)) {
+        if (!validObjectIds.has(objId)) continue;
+        if (!rawState || typeof rawState !== 'object' || Array.isArray(rawState)) continue;
+        const s = rawState as Record<string, unknown>;
+        const state: Model3DAnimationObjectState = {};
+        if (isValidVec3(s.position)) {
+          state.position = { x: s.position.x, y: s.position.y, z: s.position.z };
+        }
+        if (isValidVec3(s.rotation)) {
+          state.rotation = { x: s.rotation.x, y: s.rotation.y, z: s.rotation.z };
+        }
+        if (isValidVec3(s.scale)) {
+          state.scale = {
+            x: Math.max(MIN_GEOMETRY_SIZE_METERS, s.scale.x),
+            y: Math.max(MIN_GEOMETRY_SIZE_METERS, s.scale.y),
+            z: Math.max(MIN_GEOMETRY_SIZE_METERS, s.scale.z),
+          };
+        }
+        if (typeof s.visible === 'boolean') {
+          state.visible = s.visible;
+        }
+        if (
+          state.position !== undefined ||
+          state.rotation !== undefined ||
+          state.scale !== undefined ||
+          state.visible !== undefined
+        ) {
+          nextStates[objId] = state;
+        }
+      }
+      if (Object.keys(nextStates).length > 0) {
+        sanitizedObjectStates = nextStates;
+      }
+    }
+
+    collected.push({
+      id,
+      title,
+      ...(description ? { description } : {}),
+      order: collected.length,
+      durationMs,
+      ...(camera ? { camera } : {}),
+      ...(sanitizedObjectStates ? { objectStates: sanitizedObjectStates } : {}),
+      ...(clippingPlanes ? { clippingPlanes } : {}),
+    });
+  }
+
+  return collected.length > 0 ? collected : undefined;
+}
+
+export function createAnimationStep(
+  existingSteps: Model3DAnimationStep[],
+  opts?: {
+    title?: string;
+    description?: string;
+    durationMs?: number;
+    camera?: Model3DCameraPose;
+    objectStates?: Record<string, Model3DAnimationObjectState>;
+    clippingPlanes?: Model3DClippingPlaneConfig[];
+  },
+): Model3DAnimationStep | null {
+  if (existingSteps.length >= MAX_ANIMATION_STEPS) return null;
+  const order = existingSteps.length;
+  const title = opts?.title?.trim() || `Lépés #${order + 1}`;
+  const description = opts?.description?.trim() || undefined;
+  const rawDuration = finiteOr(opts?.durationMs, DEFAULT_ANIMATION_STEP_DURATION_MS);
+  const durationMs = Math.max(
+    MIN_ANIMATION_STEP_DURATION_MS,
+    Math.min(MAX_ANIMATION_STEP_DURATION_MS, Math.round(rawDuration)),
+  );
+  const camera = opts?.camera ? sanitizeCameraPose(opts.camera) ?? undefined : undefined;
+  const clippingPlanes = opts?.clippingPlanes ? sanitizeClippingPlanes(opts.clippingPlanes) : undefined;
+  const id = `anim-step-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+  return {
+    id,
+    title,
+    ...(description ? { description } : {}),
+    order,
+    durationMs,
+    ...(camera ? { camera } : {}),
+    ...(opts?.objectStates && Object.keys(opts.objectStates).length > 0
+      ? { objectStates: opts.objectStates }
+      : {}),
+    ...(clippingPlanes ? { clippingPlanes } : {}),
+  };
+}
+
+export function updateAnimationStep(
+  steps: Model3DAnimationStep[],
+  stepId: string,
+  patch: Partial<Omit<Model3DAnimationStep, 'id' | 'order'>>,
+): Model3DAnimationStep[] {
+  return steps.map((step) => {
+    if (step.id !== stepId) return step;
+    const nextTitle =
+      patch.title !== undefined
+        ? patch.title.trim() || step.title
+        : step.title;
+    const nextDescription =
+      patch.description !== undefined
+        ? patch.description.trim() || undefined
+        : step.description;
+    const nextDuration =
+      patch.durationMs !== undefined
+        ? Math.max(
+            MIN_ANIMATION_STEP_DURATION_MS,
+            Math.min(MAX_ANIMATION_STEP_DURATION_MS, Math.round(finiteOr(patch.durationMs, step.durationMs))),
+          )
+        : step.durationMs;
+    const nextCamera =
+      patch.camera !== undefined
+        ? (patch.camera ? sanitizeCameraPose(patch.camera) ?? undefined : undefined)
+        : step.camera;
+    const nextObjectStates =
+      patch.objectStates !== undefined ? patch.objectStates : step.objectStates;
+    const nextClippingPlanes =
+      patch.clippingPlanes !== undefined
+        ? (patch.clippingPlanes ? sanitizeClippingPlanes(patch.clippingPlanes) : undefined)
+        : step.clippingPlanes;
+
+    return {
+      ...step,
+      title: nextTitle,
+      ...(nextDescription ? { description: nextDescription } : { description: undefined }),
+      durationMs: nextDuration,
+      ...(nextCamera ? { camera: nextCamera } : { camera: undefined }),
+      ...(nextObjectStates && Object.keys(nextObjectStates).length > 0
+        ? { objectStates: nextObjectStates }
+        : { objectStates: undefined }),
+      ...(nextClippingPlanes ? { clippingPlanes: nextClippingPlanes } : { clippingPlanes: undefined }),
+    };
+  });
+}
+
+export function renameAnimationStep(
+  steps: Model3DAnimationStep[],
+  stepId: string,
+  rawTitle: string,
+): Model3DAnimationStep[] | null {
+  if (typeof rawTitle !== 'string') return null;
+  const trimmed = rawTitle.trim();
+  if (!trimmed) return null;
+  return steps.map((step) => (step.id === stepId ? { ...step, title: trimmed } : step));
+}
+
+export function deleteAnimationStep(
+  steps: Model3DAnimationStep[],
+  stepId: string,
+): Model3DAnimationStep[] {
+  return steps
+    .filter((step) => step.id !== stepId)
+    .sort((a, b) => a.order - b.order)
+    .map((step, idx) => ({ ...step, order: idx }));
+}
+
+export function moveAnimationStepOrder(
+  steps: Model3DAnimationStep[],
+  stepId: string,
+  direction: 'up' | 'down',
+): Model3DAnimationStep[] {
+  const sorted = [...steps].sort((a, b) => a.order - b.order);
+  const idx = sorted.findIndex((step) => step.id === stepId);
+  if (idx < 0) return steps;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return steps;
+  const tmp = sorted[idx];
+  sorted[idx] = sorted[swapIdx];
+  sorted[swapIdx] = tmp;
+  return sorted.map((step, order) => ({ ...step, order }));
+}
+
+export function captureAnimationStepFromScene(
+  project: Model3DSceneProject,
+  cameraPose: Model3DCameraPose | null,
+  opts?: {
+    title?: string;
+    description?: string;
+    durationMs?: number;
+  },
+): Model3DAnimationStep | null {
+  const objectStates: Record<string, Model3DAnimationObjectState> = {};
+  for (const obj of project.objects) {
+    objectStates[obj.id] = {
+      position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
+      rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
+      scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
+      visible: getEffectiveObjectVisibility(obj, project.layers),
+    };
+  }
+  const camera = cameraPose ? sanitizeCameraPose(cameraPose) ?? undefined : undefined;
+  const clippingPlanes = project.clippingPlanes
+    ? sanitizeClippingPlanes(project.clippingPlanes)
+    : undefined;
+
+  return createAnimationStep(project.animationSteps ?? [], {
+    title: opts?.title,
+    description: opts?.description,
+    durationMs: opts?.durationMs,
+    camera,
+    objectStates,
+    clippingPlanes,
+  });
+}
+
+export function resolveAnimationStepObjectTarget(
+  baseObject: Model3DSceneObject,
+  layers: Model3DLayer[] | undefined,
+  step: Model3DAnimationStep | null | undefined,
+): {
+  position: Model3DVec3;
+  rotation: Model3DVec3;
+  scale: Model3DVec3;
+  visible: boolean;
+} {
+  const state = step?.objectStates?.[baseObject.id];
+  return {
+    position: state?.position
+      ? { x: state.position.x, y: state.position.y, z: state.position.z }
+      : { x: baseObject.position.x, y: baseObject.position.y, z: baseObject.position.z },
+    rotation: state?.rotation
+      ? { x: state.rotation.x, y: state.rotation.y, z: state.rotation.z }
+      : { x: baseObject.rotation.x, y: baseObject.rotation.y, z: baseObject.rotation.z },
+    scale: state?.scale
+      ? { x: state.scale.x, y: state.scale.y, z: state.scale.z }
+      : { x: baseObject.scale.x, y: baseObject.scale.y, z: baseObject.scale.z },
+    visible:
+      state?.visible !== undefined
+        ? state.visible
+        : getEffectiveObjectVisibility(baseObject, layers),
+  };
+}
+
+const VALID_INTERACTIVE_TASK_TYPES = new Set<Model3DInteractiveTaskType>(['object_recognition']);
+
+export function sanitizeInteractiveTasks(
+  raw: unknown,
+  validObjectIds: Set<string>,
+): Model3DInteractiveTask[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const collected: Model3DInteractiveTask[] = [];
+  const sortedRaw = [...raw]
+    .filter((v): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v))
+    .sort((a, b) => finiteOr(a.order, 0) - finiteOr(b.order, 0));
+
+  for (let i = 0; i < sortedRaw.length && collected.length < MAX_INTERACTIVE_TASKS; i++) {
+    const r = sortedRaw[i];
+    if (!VALID_INTERACTIVE_TASK_TYPES.has(r.type as Model3DInteractiveTaskType)) continue;
+    const prompt = typeof r.prompt === 'string' ? r.prompt.trim() : '';
+    if (!prompt) continue;
+    const targetObjectId =
+      typeof r.targetObjectId === 'string' ? r.targetObjectId.trim() : '';
+    if (!targetObjectId || !validObjectIds.has(targetObjectId)) continue;
+
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `task-${i + 1}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const explanation =
+      typeof r.explanation === 'string' && r.explanation.trim()
+        ? r.explanation.trim()
+        : undefined;
+    const points =
+      typeof r.points === 'number' && Number.isFinite(r.points) && r.points >= 0
+        ? r.points
+        : undefined;
+
+    collected.push({
+      id,
+      type: r.type as Model3DInteractiveTaskType,
+      prompt,
+      targetObjectId,
+      ...(explanation ? { explanation } : {}),
+      ...(points !== undefined ? { points } : {}),
+      active: r.active !== false,
+      order: collected.length,
+    });
+  }
+
+  return collected.length > 0 ? collected : undefined;
+}
+
+export function createInteractiveTask(
+  existingTasks: Model3DInteractiveTask[],
+  targetObjectId: string,
+  opts: {
+    prompt: string;
+    type?: Model3DInteractiveTaskType;
+    explanation?: string;
+    points?: number;
+    active?: boolean;
+  },
+): Model3DInteractiveTask | null {
+  if (existingTasks.length >= MAX_INTERACTIVE_TASKS) return null;
+  const trimmedPrompt = typeof opts.prompt === 'string' ? opts.prompt.trim() : '';
+  const trimmedTarget = typeof targetObjectId === 'string' ? targetObjectId.trim() : '';
+  if (!trimmedPrompt || !trimmedTarget) return null;
+
+  const taskType: Model3DInteractiveTaskType =
+    opts.type && VALID_INTERACTIVE_TASK_TYPES.has(opts.type) ? opts.type : 'object_recognition';
+  const explanation = opts.explanation?.trim() || undefined;
+  const points =
+    typeof opts.points === 'number' && Number.isFinite(opts.points) && opts.points >= 0
+      ? opts.points
+      : undefined;
+
+  return {
+    id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    type: taskType,
+    prompt: trimmedPrompt,
+    targetObjectId: trimmedTarget,
+    ...(explanation ? { explanation } : {}),
+    ...(points !== undefined ? { points } : {}),
+    active: opts.active !== false,
+    order: existingTasks.length,
+  };
+}
+
+export function updateInteractiveTask(
+  tasks: Model3DInteractiveTask[],
+  taskId: string,
+  patch: Partial<Omit<Model3DInteractiveTask, 'id' | 'order'>>,
+): Model3DInteractiveTask[] {
+  return tasks.map((task) => {
+    if (task.id !== taskId) return task;
+    const nextPrompt =
+      patch.prompt !== undefined ? patch.prompt.trim() || task.prompt : task.prompt;
+    const nextTarget =
+      patch.targetObjectId !== undefined
+        ? patch.targetObjectId.trim() || task.targetObjectId
+        : task.targetObjectId;
+    const nextExplanation =
+      patch.explanation !== undefined ? patch.explanation.trim() || undefined : task.explanation;
+    const nextPoints =
+      patch.points !== undefined
+        ? typeof patch.points === 'number' &&
+          Number.isFinite(patch.points) &&
+          patch.points >= 0
+          ? patch.points
+          : undefined
+        : task.points;
+    const nextActive = patch.active !== undefined ? Boolean(patch.active) : task.active;
+
+    return {
+      ...task,
+      prompt: nextPrompt,
+      targetObjectId: nextTarget,
+      ...(nextExplanation ? { explanation: nextExplanation } : { explanation: undefined }),
+      ...(nextPoints !== undefined ? { points: nextPoints } : { points: undefined }),
+      active: nextActive,
+    };
+  });
+}
+
+export function deleteInteractiveTask(
+  tasks: Model3DInteractiveTask[],
+  taskId: string,
+): Model3DInteractiveTask[] {
+  return tasks
+    .filter((t) => t.id !== taskId)
+    .sort((a, b) => a.order - b.order)
+    .map((t, idx) => ({ ...t, order: idx }));
+}
+
+export function moveInteractiveTaskOrder(
+  tasks: Model3DInteractiveTask[],
+  taskId: string,
+  direction: 'up' | 'down',
+): Model3DInteractiveTask[] {
+  const sorted = [...tasks].sort((a, b) => a.order - b.order);
+  const idx = sorted.findIndex((t) => t.id === taskId);
+  if (idx < 0) return tasks;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return tasks;
+  const tmp = sorted[idx];
+  sorted[idx] = sorted[swapIdx];
+  sorted[swapIdx] = tmp;
+  return sorted.map((t, order) => ({ ...t, order }));
+}
+
 export function createEducationalView(
   existingCount: number,
   camera: Model3DCameraPose,
@@ -1292,6 +1749,8 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   const explodeConfig = sanitizeExplodeConfig(project.explodeConfig, seenObjIds);
   const clippingPlanes = sanitizeClippingPlanes(project.clippingPlanes);
   const educationalViews = sanitizeEducationalViews(project.educationalViews, seenObjIds);
+  const animationSteps = sanitizeAnimationSteps(project.animationSteps, seenObjIds);
+  const interactiveTasks = sanitizeInteractiveTasks(project.interactiveTasks, seenObjIds);
   return {
     version: 1,
     unit,
@@ -1301,6 +1760,8 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     ...(explodeConfig ? { explodeConfig } : {}),
     ...(clippingPlanes ? { clippingPlanes } : {}),
     ...(educationalViews ? { educationalViews } : {}),
+    ...(animationSteps ? { animationSteps } : {}),
+    ...(interactiveTasks ? { interactiveTasks } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -1487,6 +1948,8 @@ export function deserializeSceneProject(
   const explodeConfig = sanitizeExplodeConfig(proj.explodeConfig, seenIds);
   const clippingPlanes = sanitizeClippingPlanes(proj.clippingPlanes);
   const educationalViews = sanitizeEducationalViews(proj.educationalViews, seenIds);
+  const animationSteps = sanitizeAnimationSteps(proj.animationSteps, seenIds);
+  const interactiveTasks = sanitizeInteractiveTasks(proj.interactiveTasks, seenIds);
 
   return {
     ok: true,
@@ -1500,6 +1963,8 @@ export function deserializeSceneProject(
       ...(explodeConfig ? { explodeConfig } : {}),
       ...(clippingPlanes ? { clippingPlanes } : {}),
       ...(educationalViews ? { educationalViews } : {}),
+      ...(animationSteps ? { animationSteps } : {}),
+      ...(interactiveTasks ? { interactiveTasks } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,

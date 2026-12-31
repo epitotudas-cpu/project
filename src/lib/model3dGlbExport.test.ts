@@ -299,4 +299,54 @@ describe('model3dGlbExport (7C-6)', () => {
     expect(loadedIds).toContain(obj1.id);
     expect(loadedIds).toContain(obj2.id);
   });
+
+  it('exports hidden base objects if they become visible in animationSteps, and excludes permanently hidden ones (7E-1)', async () => {
+    const project = createEmptySceneProject('cm');
+    const baseVisible = renameSceneObject(createDefaultSceneObject('box', 1, 0), 'Alap Elem')!;
+    const animRevealed = {
+      ...renameSceneObject(createDefaultSceneObject('cylinder', 2, 1), 'Animált Elem')!,
+      visible: false,
+    };
+    const alwaysHidden = {
+      ...renameSceneObject(createDefaultSceneObject('sphere', 3, 2), 'Mindig Rejtett')!,
+      visible: false,
+    };
+    project.objects.push(baseVisible, animRevealed, alwaysHidden);
+    project.animationSteps = [
+      {
+        id: 'step-1',
+        title: 'Megjelenés',
+        order: 0,
+        durationMs: 1000,
+        objectStates: {
+          [animRevealed.id]: { visible: true },
+        },
+      },
+    ];
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.objectCount).toBe(2);
+
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    const loaded = await loader.parseAsync(
+      res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength),
+      '',
+    );
+    const loadedMap = new Map<string, Record<string, unknown>>();
+    loaded.scene.traverse((node) => {
+      if (typeof node.userData?.objectId === 'string') {
+        loadedMap.set(node.userData.objectId, node.userData);
+      }
+    });
+
+    expect(loadedMap.has(baseVisible.id)).toBe(true);
+    expect(loadedMap.get(baseVisible.id)?.initialVisible).toBeUndefined();
+    expect(loadedMap.has(animRevealed.id)).toBe(true);
+    expect(loadedMap.get(animRevealed.id)?.initialVisible).toBe(false);
+    expect(loadedMap.has(alwaysHidden.id)).toBe(false);
+  });
 });

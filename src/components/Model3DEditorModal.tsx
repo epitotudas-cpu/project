@@ -40,9 +40,17 @@ import {
   Scissors,
   ArrowLeftRight,
   Camera,
+  Film,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
-import Model3DEditorCanvas, { type Model3DEditorCameraApi } from './Model3DEditorCanvas';
+import Model3DEditorCanvas, {
+  type Model3DEditorAnimationPreview,
+  type Model3DEditorCameraApi,
+} from './Model3DEditorCanvas';
 import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
 import { uploadLearning3dModel } from '../services/learning3dModelService';
 import {
@@ -50,16 +58,21 @@ import {
   MIN_GEOMETRY_SIZE_METERS,
   MAX_CLIPPING_PLANES,
   MAX_EDUCATIONAL_VIEWS,
+  MAX_ANIMATION_STEPS,
+  MIN_ANIMATION_STEP_DURATION_MS,
+  MAX_ANIMATION_STEP_DURATION_MS,
   DEFAULT_EXPLODE_CONFIG,
   applyObjectTransformMeters,
   assignObjectToLayer,
   assignObjectsToLayer,
+  captureAnimationStepFromScene,
   createClippingPlaneConfig,
   createDefaultSceneObject,
   createEducationalView,
   createEmptySceneProject,
   createSceneGroupFromSelection,
   createSceneLayer,
+  deleteAnimationStep,
   deleteClippingPlane,
   deleteEducationalView,
   deleteSceneLayer,
@@ -70,12 +83,14 @@ import {
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
   getObjectIdsInLayer,
+  moveAnimationStepOrder,
   moveEducationalViewOrder,
   moveSceneLayerOrder,
   normalizeHexColor,
   radiansToDegrees,
   removeObjectFromGroup,
   removeSceneObject,
+  renameAnimationStep,
   renameClippingPlane,
   renameEducationalView,
   renameSceneLayer,
@@ -88,6 +103,7 @@ import {
   toggleSceneObjectLock,
   toggleSceneObjectVisibility,
   toMeters,
+  updateAnimationStep,
   updateClippingPlane,
   updateEducationalViewDescription,
   updateEducationalViewState,
@@ -95,6 +111,7 @@ import {
   updateObjectPositionField,
   updateObjectRotationField,
   updateObjectScaleField,
+  type Model3DCameraPose,
   type Model3DMaterialType,
   type Model3DObjectPreset,
   type Model3DClippingAxis,
@@ -106,6 +123,83 @@ import {
   type Model3DUnit,
   type Model3DVec3,
 } from '../lib/model3dScene';
+
+function DurationMsInput({
+  value,
+  ariaLabel,
+  onCommit,
+}: {
+  value: number;
+  ariaLabel: string;
+  onCommit: (nextMs: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(String(value));
+    }
+  }, [value, focused]);
+
+  const commitDraft = () => {
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed) || draft.trim() === '') {
+      setDraft(String(value));
+      return;
+    }
+    const clamped = Math.max(
+      MIN_ANIMATION_STEP_DURATION_MS,
+      Math.min(MAX_ANIMATION_STEP_DURATION_MS, Math.round(parsed)),
+    );
+    setDraft(String(clamped));
+    if (clamped !== value) {
+      onCommit(clamped);
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      min={MIN_ANIMATION_STEP_DURATION_MS}
+      max={MAX_ANIMATION_STEP_DURATION_MS}
+      step={100}
+      aria-label={ariaLabel}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        const parsed = Number(next);
+        if (
+          next.trim() !== '' &&
+          Number.isFinite(parsed) &&
+          parsed >= MIN_ANIMATION_STEP_DURATION_MS &&
+          parsed <= MAX_ANIMATION_STEP_DURATION_MS
+        ) {
+          onCommit(Math.round(parsed));
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          commitDraft();
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          setDraft(String(value));
+          setFocused(false);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commitDraft();
+      }}
+      className="w-24 px-2 py-0.5 rounded bg-[#383A40] border border-[#55575E]/70 text-[11px] font-mono text-white text-right focus:border-[#397FE0] focus:outline-none"
+    />
+  );
+}
 
 function HexColorInput({
   color,
@@ -138,7 +232,7 @@ function HexColorInput({
             setDraft(next);
             onCommit(next);
           }}
-          className="w-9 h-8 rounded-lg border border-white/15 bg-[#020617] cursor-pointer shrink-0 p-0.5"
+          className="w-9 h-8 rounded-lg border border-[#55575E] bg-[#383A40] cursor-pointer shrink-0 p-0.5"
         />
         <input
           type="text"
@@ -164,7 +258,7 @@ function HexColorInput({
             }
           }}
           placeholder="#8B9AAF"
-          className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+          className="w-full px-2.5 py-1.5 rounded-lg border border-[#55575E] bg-[#383A40] text-xs font-mono text-[#E2E4E8] focus:outline-none focus:ring-2 focus:ring-[#397FE0]"
         />
       </div>
       {focused && !isValid && (
@@ -202,7 +296,7 @@ function NumericAxisInput({
 
   return (
     <label className="flex flex-col gap-1">
-      <span className="text-[10px] font-bold text-slate-400">{label}</span>
+      <span className="text-[10px] font-bold text-[#AEB2BA]">{label}</span>
       <input
         type="number"
         step={step ?? 'any'}
@@ -226,7 +320,7 @@ function NumericAxisInput({
           if (typeof min === 'number' && parsed < min) return;
           onCommit(parsed);
         }}
-        className="w-full px-2 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+        className="w-full px-2 py-1.5 rounded-lg border border-[#55575E] bg-[#383A40] text-xs font-mono text-[#E2E4E8] disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-[#397FE0]"
       />
     </label>
   );
@@ -271,13 +365,31 @@ export default function Model3DEditorModal({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [collapsedGroupIds, setCollapsedGroupIds] = useState<Record<string, boolean>>({});
   const [leftPanelTab, setLeftPanelTab] = useState<'objects' | 'layers'>('objects');
-  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping' | 'views'>('properties');
+  const [rightPanelTab, setRightPanelTab] = useState<'properties' | 'explode' | 'clipping' | 'views' | 'process'>('properties');
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
   const [clipRenameDraft, setClipRenameDraft] = useState('');
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
   const [viewRenameDraft, setViewRenameDraft] = useState('');
+  const [renamingStepId, setRenamingStepId] = useState<string | null>(null);
+  const [stepRenameDraft, setStepRenameDraft] = useState('');
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [previewState, setPreviewState] = useState<{
+    active: boolean;
+    isPlaying: boolean;
+    stepIndex: number;
+    speed: 0.5 | 1 | 2;
+    transitionKey: number;
+    animateTransition: boolean;
+  }>({
+    active: false,
+    isPlaying: false,
+    stepIndex: 0,
+    speed: 1,
+    transitionKey: 0,
+    animateTransition: false,
+  });
   const [isSaving, setIsSaving] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [isUploadingGlb, setIsUploadingGlb] = useState(false);
@@ -292,6 +404,9 @@ export default function Model3DEditorModal({
   const layerEscapeCancelRef = useRef(false);
   const clipEscapeCancelRef = useRef(false);
   const viewEscapeCancelRef = useRef(false);
+  const stepEscapeCancelRef = useRef(false);
+  const previewBackupCameraRef = useRef<Model3DCameraPose | null>(null);
+  const previewTimerRef = useRef<number | null>(null);
   const lastSavedJsonRef = useRef<string>('');
 
   useEffect(() => {
@@ -343,7 +458,132 @@ export default function Model3DEditorModal({
     () => [...(project.educationalViews ?? [])].sort((a, b) => a.order - b.order),
     [project.educationalViews],
   );
+  const sortedAnimationSteps = useMemo(
+    () => [...(project.animationSteps ?? [])].sort((a, b) => a.order - b.order),
+    [project.animationSteps],
+  );
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
+
+  const stopProcessPreview = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    setPreviewState((prev) => ({
+      ...prev,
+      active: false,
+      isPlaying: false,
+      transitionKey: prev.transitionKey + 1,
+      animateTransition: false,
+    }));
+    const backupCam = previewBackupCameraRef.current;
+    previewBackupCameraRef.current = null;
+    if (backupCam) {
+      cameraApiRef.current?.setCameraPose(backupCam, false);
+    }
+  }, []);
+
+  const enterPreviewAtStep = useCallback(
+    (
+      targetIdx: number,
+      opts?: { play?: boolean; animate?: boolean; speedOverride?: 0.5 | 1 | 2 },
+    ) => {
+      if (sortedAnimationSteps.length === 0) return;
+      const clampedIdx = Math.max(0, Math.min(sortedAnimationSteps.length - 1, targetIdx));
+      const targetStep = sortedAnimationSteps[clampedIdx];
+      if (!previewBackupCameraRef.current && !previewState.active) {
+        previewBackupCameraRef.current = cameraApiRef.current?.getCameraPose() ?? null;
+      }
+      const nextSpeed = opts?.speedOverride ?? previewState.speed;
+      const animate = opts?.animate ?? true;
+      setSelectedStepId(targetStep.id);
+      setPreviewState((prev) => ({
+        ...prev,
+        active: true,
+        isPlaying: opts?.play ?? prev.isPlaying,
+        stepIndex: clampedIdx,
+        speed: nextSpeed,
+        transitionKey: prev.transitionKey + 1,
+        animateTransition: animate,
+      }));
+      if (targetStep.camera) {
+        const camDuration = Math.max(100, Math.round(targetStep.durationMs / nextSpeed));
+        cameraApiRef.current?.setCameraPose(targetStep.camera, animate, camDuration);
+      }
+    },
+    [sortedAnimationSteps, previewState.active, previewState.speed],
+  );
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      previewBackupCameraRef.current = null;
+      setPreviewState((prev) =>
+        prev.active || prev.isPlaying
+          ? { ...prev, active: false, isPlaying: false }
+          : prev,
+      );
+      return;
+    }
+
+    if (!previewState.active || !previewState.isPlaying || sortedAnimationSteps.length === 0) {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      return;
+    }
+
+    const currentStep = sortedAnimationSteps[previewState.stepIndex];
+    if (!currentStep) {
+      setPreviewState((prev) => ({ ...prev, isPlaying: false }));
+      return;
+    }
+
+    const waitMs = Math.max(100, Math.round(currentStep.durationMs / previewState.speed));
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      if (previewState.stepIndex + 1 < sortedAnimationSteps.length) {
+        enterPreviewAtStep(previewState.stepIndex + 1, { play: true, animate: true });
+      } else {
+        setPreviewState((prev) => ({ ...prev, isPlaying: false }));
+      }
+    }, waitMs);
+
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+    };
+  }, [
+    isOpen,
+    previewState.active,
+    previewState.isPlaying,
+    previewState.stepIndex,
+    previewState.speed,
+    sortedAnimationSteps,
+    enterPreviewAtStep,
+  ]);
+
+  const activePreviewStep = previewState.active
+    ? sortedAnimationSteps[previewState.stepIndex] ?? null
+    : null;
+
+  const canvasAnimationPreview: Model3DEditorAnimationPreview | undefined = previewState.active
+    ? {
+        active: true,
+        targetStep: activePreviewStep,
+        transitionDurationMs: activePreviewStep
+          ? Math.max(100, Math.round(activePreviewStep.durationMs / previewState.speed))
+          : 300,
+        animateTransition: previewState.animateTransition,
+        transitionKey: previewState.transitionKey,
+      }
+    : undefined;
 
   useEffect(() => {
     if (!exportedGlb || isUploadingGlb) return;
@@ -355,12 +595,15 @@ export default function Model3DEditorModal({
 
   const handleRequestClose = useCallback(() => {
     if (isSaving || isExporting || isUploadingGlb) return;
+    if (previewState.active) {
+      stopProcessPreview();
+    }
     if (isDirty) {
       setConfirmDiscardOpen(true);
       return;
     }
     onClose();
-  }, [isSaving, isExporting, isUploadingGlb, isDirty, onClose]);
+  }, [isSaving, isExporting, isUploadingGlb, previewState.active, stopProcessPreview, isDirty, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -389,6 +632,11 @@ export default function Model3DEditorModal({
         setRenamingViewId(null);
         return;
       }
+      if (renamingStepId !== null) {
+        stepEscapeCancelRef.current = true;
+        setRenamingStepId(null);
+        return;
+      }
       if (pendingDeleteId !== null) {
         setPendingDeleteId(null);
         return;
@@ -401,7 +649,7 @@ export default function Model3DEditorModal({
     };
     window.addEventListener('keydown', handleKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
-  }, [isOpen, renamingId, renamingLayerId, renamingClipId, renamingViewId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
+  }, [isOpen, renamingId, renamingLayerId, renamingClipId, renamingViewId, renamingStepId, pendingDeleteId, confirmDiscardOpen, handleRequestClose]);
 
   const handleObjectTransform = useCallback(
     (
@@ -560,6 +808,9 @@ export default function Model3DEditorModal({
 
   const handleSaveScene = async () => {
     if (!onSaveScene || isSaving) return;
+    if (previewState.active) {
+      stopProcessPreview();
+    }
     setIsSaving(true);
     setSaveError(null);
     setSaveNotice(null);
@@ -648,29 +899,29 @@ export default function Model3DEditorModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[1150] flex flex-col w-full h-[100dvh] bg-[#020617] text-[#f8fafc] overflow-hidden"
+      className="fixed inset-0 z-[1150] flex flex-col w-full h-[100dvh] bg-[#424242] text-[#E2E4E8] overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="3D Szerkesztő Stúdió"
     >
       {/* Top Toolbar */}
-      <header className="shrink-0 min-h-14 border-b border-white/10 bg-[#0f172a] px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+      <header className="shrink-0 min-h-14 border-b border-[#55575E]/70 bg-[#303238] px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#14b8a6]/20 border border-[#14b8a6]/40 flex items-center justify-center shrink-0">
-            <Box className="w-4 h-4 text-[#2dd4bf]" />
+          <div className="w-8 h-8 rounded-lg bg-[#397FE0]/20 border border-[#35C6A0]/50 flex items-center justify-center shrink-0">
+            <Box className="w-4 h-4 text-[#35C6A0]" />
           </div>
           <div className="min-w-0">
             <h2 className="text-sm font-extrabold tracking-tight truncate">
               3D Szerkesztő Stúdió
             </h2>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-[11px] text-[#AEB2BA] truncate">
               1 egység = 1 méter · Rács: 10 m
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="group" aria-label="Transzformációs mód">
+          <div className="inline-flex rounded-lg border border-[#55575E] bg-[#383A40] p-0.5" role="group" aria-label="Transzformációs mód">
             {(
               [
                 { mode: 'translate', label: 'Mozgatás', icon: Move },
@@ -686,8 +937,8 @@ export default function Model3DEditorModal({
                 onClick={() => setTransformMode(mode)}
                 className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                   transformMode === mode
-                    ? 'bg-[#14b8a6] text-[#051a2e]'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-[#397FE0] text-white'
+                    : 'text-[#AEB2BA] hover:text-white'
                 }`}
               >
                 <Icon size={12} />
@@ -696,7 +947,7 @@ export default function Model3DEditorModal({
             ))}
           </div>
 
-          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="group" aria-label="Mértékegység">
+          <div className="inline-flex rounded-lg border border-[#55575E] bg-[#383A40] p-0.5" role="group" aria-label="Mértékegység">
             {(['mm', 'cm', 'm'] as const).map((unit) => (
               <button
                 key={unit}
@@ -706,8 +957,8 @@ export default function Model3DEditorModal({
                 onClick={() => handleUnitChange(unit)}
                 className={`px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                   project.unit === unit
-                    ? 'bg-[#14b8a6] text-[#051a2e]'
-                    : 'text-slate-300 hover:text-white'
+                    ? 'bg-[#397FE0] text-white'
+                    : 'text-[#AEB2BA] hover:text-white'
                 }`}
               >
                 {unit}
@@ -727,8 +978,8 @@ export default function Model3DEditorModal({
             }
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
               project.settings.showGrid
-                ? 'bg-[#0b2a4a] text-[#2dd4bf] border-[#14b8a6]/50'
-                : 'bg-[#020617] text-slate-400 border-white/10'
+                ? 'bg-[#383A40] text-[#35C6A0] border-[#35C6A0]/60'
+                : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E]/70'
             }`}
           >
             <Grid size={13} />
@@ -747,8 +998,8 @@ export default function Model3DEditorModal({
             }
             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
               project.settings.showAxes
-                ? 'bg-[#0b2a4a] text-[#2dd4bf] border-[#14b8a6]/50'
-                : 'bg-[#020617] text-slate-400 border-white/10'
+                ? 'bg-[#383A40] text-[#35C6A0] border-[#35C6A0]/60'
+                : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E]/70'
             }`}
           >
             <Move3d size={13} />
@@ -759,7 +1010,7 @@ export default function Model3DEditorModal({
             type="button"
             title="Kamera visszaállítása alapnézetbe"
             onClick={() => setResetSignal((s) => s + 1)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-white/15 bg-[#020617] text-slate-200 hover:border-[#2dd4bf]/60 cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#55575E] bg-[#383A40] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer transition-colors"
           >
             <RotateCcw size={13} />
             <span>Alapnézet</span>
@@ -770,7 +1021,7 @@ export default function Model3DEditorModal({
             title="Jelenet exportálása bináris GLB fájlba"
             disabled={isExporting || isUploadingGlb || isSaving}
             onClick={handleExportGlb}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#8b5cf6] hover:bg-[#7c3aed] text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
           >
             <FileDown size={13} />
             <span>{isExporting ? 'Exportálás...' : 'GLB exportálása'}</span>
@@ -782,7 +1033,7 @@ export default function Model3DEditorModal({
               title="3D jelenet átadása a tananyagszerkesztőnek"
               disabled={isSaving || isExporting || isUploadingGlb}
               onClick={handleSaveScene}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               <Save size={13} />
               <span>{isSaving ? 'Mentés...' : 'Jelenet mentése'}</span>
@@ -806,15 +1057,15 @@ export default function Model3DEditorModal({
         <div
           role="region"
           aria-label="GLB export és feltöltés"
-          className="shrink-0 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-b bg-[#0b2a4a] border-[#8b5cf6]/40 text-slate-100"
+          className="shrink-0 px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-b bg-[#383A40] border-[#397FE0]/50 text-[#E2E4E8]"
         >
           <div className="flex flex-wrap items-center gap-2 min-w-0">
-            <span className="inline-flex items-center gap-1.5 font-bold text-[#ddd6fe]">
-              <CheckCircle2 size={14} className="text-[#2dd4bf] shrink-0" />
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#E2E4E8]">
+              <CheckCircle2 size={14} className="text-[#35C6A0] shrink-0" />
               GLB export kész ({exportedGlb.sizeMbText} MB · {exportedGlb.objectCount} objektum · tömörítetlen)
             </span>
             {uploadedGlbUrl && (
-              <span className="text-[11px] font-mono text-[#2dd4bf] truncate max-w-md">
+              <span className="text-[11px] font-mono text-[#35C6A0] truncate max-w-md">
                 {uploadedGlbUrl}
               </span>
             )}
@@ -825,7 +1076,7 @@ export default function Model3DEditorModal({
                 type="button"
                 disabled={isUploadingGlb}
                 onClick={handleUploadExportedGlb}
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-50 cursor-pointer transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-50 cursor-pointer transition-colors"
               >
                 {saveError ? <RefreshCw size={12} /> : <Upload size={12} />}
                 <span>
@@ -847,14 +1098,14 @@ export default function Model3DEditorModal({
           className={`shrink-0 px-4 py-2 text-xs font-semibold flex items-center justify-between gap-3 border-b ${
             saveError
               ? 'bg-red-950/80 border-red-500/40 text-red-200'
-              : 'bg-[#0b2a4a] border-[#14b8a6]/40 text-[#99f6e4]'
+              : 'bg-[#383A40] border-[#35C6A0]/50 text-[#35C6A0]'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             {saveError ? (
               <AlertCircle size={14} className="shrink-0 text-red-400" />
             ) : (
-              <CheckCircle2 size={14} className="shrink-0 text-[#2dd4bf]" />
+              <CheckCircle2 size={14} className="shrink-0 text-[#35C6A0]" />
             )}
             <span className="truncate">{saveError || saveNotice}</span>
           </div>
@@ -864,7 +1115,7 @@ export default function Model3DEditorModal({
               setSaveError(null);
               setSaveNotice(null);
             }}
-            className="text-slate-300 hover:text-white cursor-pointer shrink-0"
+            className="text-[#AEB2BA] hover:text-white cursor-pointer shrink-0"
             aria-label="Értesítés bezárása"
           >
             <X size={13} />
@@ -875,9 +1126,9 @@ export default function Model3DEditorModal({
       {/* Main 3-column Workspace */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {/* Left Panel: Primitive Palette & Object List */}
-        <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-white/10 bg-[#0b1324] p-3 flex flex-col gap-3 lg:overflow-y-auto">
+        <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#55575E]/70 bg-[#303238] p-3 flex flex-col gap-3 lg:overflow-y-auto">
           <div>
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2dd4bf] mb-2">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#35C6A0] mb-2">
               Alapobjektumok hozzáadása
             </p>
             <div className="grid grid-cols-3 lg:grid-cols-2 gap-1.5">
@@ -892,16 +1143,16 @@ export default function Model3DEditorModal({
                   }
                   disabled={project.objects.length >= MAX_SCENE_OBJECTS}
                   onClick={() => handleAddObject(preset)}
-                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-white/10 bg-[#0f172a] hover:border-[#14b8a6]/60 hover:bg-[#0b2a4a] text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-[#55575E]/70 bg-[#383A40] hover:border-[#397FE0] hover:bg-[#383A40] text-[#E2E4E8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <Icon size={13} className="text-[#2dd4bf] shrink-0" />
+                  <Icon size={13} className="text-[#35C6A0] shrink-0" />
                   <span className="truncate">{label}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="inline-flex rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Bal oldali nézet">
+          <div className="inline-flex rounded-lg border border-[#55575E] bg-[#383A40] p-0.5" role="tablist" aria-label="Bal oldali nézet">
             <button
               type="button"
               role="tab"
@@ -909,8 +1160,8 @@ export default function Model3DEditorModal({
               onClick={() => setLeftPanelTab('objects')}
               className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 leftPanelTab === 'objects'
-                  ? 'bg-[#14b8a6] text-[#051a2e]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               Objektumok ({project.objects.length})
@@ -922,8 +1173,8 @@ export default function Model3DEditorModal({
               onClick={() => setLeftPanelTab('layers')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 leftPanelTab === 'layers'
-                  ? 'bg-[#14b8a6] text-[#051a2e]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               <Layers size={11} />
@@ -934,7 +1185,7 @@ export default function Model3DEditorModal({
           {leftPanelTab === 'layers' ? (
             <div className="flex-1 min-h-0 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#2dd4bf]">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#35C6A0]">
                   Szerkezeti rétegek
                 </p>
                 <button
@@ -944,7 +1195,7 @@ export default function Model3DEditorModal({
                     const res = createSceneLayer(project);
                     setProject(res.project);
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] cursor-pointer transition-colors"
                 >
                   <Plus size={12} />
                   <span>Új réteg</span>
@@ -952,8 +1203,8 @@ export default function Model3DEditorModal({
               </div>
 
               {selectedObjectIds.length > 0 && sortedLayers.length > 0 && (
-                <label className="block rounded-lg border border-[#14b8a6]/30 bg-[#0b2a4a]/60 p-2 space-y-1">
-                  <span className="block text-[10px] font-bold text-[#2dd4bf]">
+                <label className="block rounded-lg border border-[#55575E] bg-[#383A40]/60 p-2 space-y-1">
+                  <span className="block text-[10px] font-bold text-[#35C6A0]">
                     {selectedObjectIds.length} kijelölt objektum áthelyezése:
                   </span>
                   <select
@@ -967,7 +1218,7 @@ export default function Model3DEditorModal({
                         assignObjectsToLayer(prev, selectedObjectIds, nextLayerId),
                       );
                     }}
-                    className="w-full px-2 py-1 rounded bg-[#020617] border border-white/15 text-[11px] text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+                    className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E] text-[11px] text-[#E2E4E8] focus:outline-none focus:ring-2 focus:ring-[#397FE0]"
                   >
                     <option value="">Válassz célréteget...</option>
                     <option value="__none__">Réteg nélküli</option>
@@ -981,7 +1232,7 @@ export default function Model3DEditorModal({
               )}
 
               {sortedLayers.length === 0 ? (
-                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                <p className="text-xs text-[#AEB2BA] italic py-2 leading-relaxed">
                   Még nincs réteg. Hozz létre rétegeket (pl. Alapfalazat, Hőszigetelés, Vakolat) az objektumok rendszerezéséhez!
                 </p>
               ) : (
@@ -994,7 +1245,7 @@ export default function Model3DEditorModal({
                     return (
                       <li
                         key={layer.id}
-                        className={`rounded-lg border border-white/10 bg-[#0f172a] p-2 text-xs space-y-1.5 ${
+                        className={`rounded-lg border border-[#55575E]/70 bg-[#383A40] p-2 text-xs space-y-1.5 ${
                           !layer.visible ? 'opacity-55' : ''
                         }`}
                       >
@@ -1038,7 +1289,7 @@ export default function Model3DEditorModal({
                                   }
                                 }}
                                 onBlur={() => handleCommitLayerRename(layer.id)}
-                                className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                                className="w-full px-1.5 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs text-white focus:outline-none"
                               />
                             ) : (
                               <button
@@ -1055,13 +1306,13 @@ export default function Model3DEditorModal({
                                   }
                                 }}
                                 title="Kattintás: réteg objektumainak kijelölése · Dupla kattintás: átnevezés"
-                                className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#2dd4bf]"
+                                className="font-bold text-[#E2E4E8] truncate text-left flex-1 cursor-pointer hover:text-[#35C6A0]"
                               >
                                 {layer.name}
                               </button>
                             )}
                           </div>
-                          <span className="text-[10px] font-semibold text-slate-400 shrink-0">
+                          <span className="text-[10px] font-semibold text-[#AEB2BA] shrink-0">
                             {layerObjectCount}
                           </span>
                         </div>
@@ -1075,7 +1326,7 @@ export default function Model3DEditorModal({
                               onClick={() =>
                                 setProject((prev) => moveSceneLayerOrder(prev, layer.id, 'up'))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowUp size={11} />
                             </button>
@@ -1086,7 +1337,7 @@ export default function Model3DEditorModal({
                               onClick={() =>
                                 setProject((prev) => moveSceneLayerOrder(prev, layer.id, 'down'))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowDown size={11} />
                             </button>
@@ -1099,7 +1350,7 @@ export default function Model3DEditorModal({
                                 setSelectedObjectIds(ids);
                                 lastClickedIdRef.current = ids.length > 0 ? ids[ids.length - 1] : null;
                               }}
-                              className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                             >
                               <MousePointerClick size={11} />
                             </button>
@@ -1113,7 +1364,7 @@ export default function Model3DEditorModal({
                                 setRenamingLayerId(layer.id);
                                 setLayerRenameDraft(layer.name);
                               }}
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                             >
                               <Edit2 size={11} />
                             </button>
@@ -1123,7 +1374,7 @@ export default function Model3DEditorModal({
                               onClick={() =>
                                 setProject((prev) => toggleSceneLayerVisibility(prev, layer.id))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 cursor-pointer"
                             >
                               {layer.visible ? <Eye size={11} /> : <EyeOff size={11} />}
                             </button>
@@ -1134,7 +1385,7 @@ export default function Model3DEditorModal({
                                 setProject((prev) => toggleSceneLayerLock(prev, layer.id))
                               }
                               className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
-                                layer.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                                layer.locked ? 'text-amber-400' : 'text-[#AEB2BA] hover:text-white'
                               }`}
                             >
                               {layer.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1145,7 +1396,7 @@ export default function Model3DEditorModal({
                               onClick={() =>
                                 setProject((prev) => deleteSceneLayer(prev, layer.id))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                             >
                               <Trash2 size={11} />
                             </button>
@@ -1160,7 +1411,7 @@ export default function Model3DEditorModal({
           ) : (
             <div className="flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between gap-2 mb-1.5">
-              <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#AEB2BA]">
                 Jelenet objektumai
               </p>
               <div className="flex items-center gap-2">
@@ -1169,20 +1420,20 @@ export default function Model3DEditorModal({
                     type="button"
                     onClick={handleCreateGroup}
                     title="Kijelöltek csoportosítása"
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#14b8a6]/20 text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/30 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-[#397FE0]/20 text-[#35C6A0] border border-[#35C6A0]/50 hover:bg-[#397FE0]/30 cursor-pointer"
                   >
                     <FolderPlus size={11} />
                     <span>Csoport</span>
                   </button>
                 )}
-                <span className="text-[11px] font-bold text-[#2dd4bf]">
+                <span className="text-[11px] font-bold text-[#35C6A0]">
                   {project.objects.length} / {MAX_SCENE_OBJECTS}
                 </span>
               </div>
             </div>
 
             {project.objects.length === 0 ? (
-              <p className="text-xs text-slate-500 italic py-2">
+              <p className="text-xs text-[#AEB2BA] italic py-2">
                 Még nincs objektum a jelenetben. Kattints egy fenti formára!
               </p>
             ) : (
@@ -1191,24 +1442,24 @@ export default function Model3DEditorModal({
                   const groupObjects = project.objects.filter((o) => o.groupId === grp.id);
                   const isCollapsed = Boolean(collapsedGroupIds[grp.id]);
                   return (
-                    <div key={grp.id} className="rounded-lg border border-white/10 bg-[#0f172a]/70 p-1.5 space-y-1">
+                    <div key={grp.id} className="rounded-lg border border-[#55575E]/70 bg-[#383A40]/70 p-1.5 space-y-1">
                       <div className="flex items-center justify-between gap-1 px-1">
                         <button
                           type="button"
                           onClick={() =>
                             setCollapsedGroupIds((prev) => ({ ...prev, [grp.id]: !prev[grp.id] }))
                           }
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-200 hover:text-white cursor-pointer min-w-0"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E2E4E8] hover:text-white cursor-pointer min-w-0"
                         >
                           {isCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
                           <span className="truncate">{grp.name}</span>
-                          <span className="text-[10px] text-slate-400">({groupObjects.length})</span>
+                          <span className="text-[10px] text-[#AEB2BA]">({groupObjects.length})</span>
                         </button>
                         <button
                           type="button"
                           title="Csoport feloszlatása"
                           onClick={() => setProject((prev) => dissolveSceneGroup(prev, grp.id))}
-                          className="p-1 rounded text-slate-400 hover:text-amber-300 hover:bg-white/5 cursor-pointer"
+                          className="p-1 rounded text-[#AEB2BA] hover:text-amber-300 hover:bg-white/5 cursor-pointer"
                         >
                           <Ungroup size={11} />
                         </button>
@@ -1223,8 +1474,8 @@ export default function Model3DEditorModal({
                                 key={obj.id}
                                 className={`rounded-lg border px-2 py-1.5 text-xs transition-colors ${
                                   isSelected
-                                    ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
-                                    : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
+                                    ? 'border-[#397FE0] bg-[#397FE0]/20 text-white'
+                                    : 'border-[#55575E]/70 bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0]/60'
                                 } ${!getEffectiveObjectVisibility(obj, project.layers) ? 'opacity-55' : ''}`}
                               >
                                 <div className="flex items-center justify-between gap-1.5">
@@ -1253,7 +1504,7 @@ export default function Model3DEditorModal({
                                         }
                                       }}
                                       onBlur={() => handleCommitRename(obj.id)}
-                                      className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                                      className="w-full px-1.5 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs text-white focus:outline-none"
                                     />
                                   ) : (
                                     <button
@@ -1284,7 +1535,7 @@ export default function Model3DEditorModal({
                                       onClick={() =>
                                         setProject((prev) => removeObjectFromGroup(prev, obj.id))
                                       }
-                                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                      className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                                     >
                                       <Ungroup size={11} />
                                     </button>
@@ -1295,7 +1546,7 @@ export default function Model3DEditorModal({
                                         setRenamingId(obj.id);
                                         setRenameDraft(obj.name);
                                       }}
-                                      className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                      className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                                     >
                                       <Edit2 size={11} />
                                     </button>
@@ -1310,7 +1561,7 @@ export default function Model3DEditorModal({
                                           ),
                                         }))
                                       }
-                                      className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                                      className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 cursor-pointer"
                                     >
                                       {obj.visible ? <Eye size={11} /> : <EyeOff size={11} />}
                                     </button>
@@ -1326,7 +1577,7 @@ export default function Model3DEditorModal({
                                         }))
                                       }
                                       className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
-                                        obj.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                                        obj.locked ? 'text-amber-400' : 'text-[#AEB2BA] hover:text-white'
                                       }`}
                                     >
                                       {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1336,7 +1587,7 @@ export default function Model3DEditorModal({
                                       title="Duplikálás"
                                       disabled={project.objects.length >= MAX_SCENE_OBJECTS}
                                       onClick={() => handleDuplicateObject(obj)}
-                                      className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                      className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                                     >
                                       <Copy size={11} />
                                     </button>
@@ -1344,7 +1595,7 @@ export default function Model3DEditorModal({
                                       type="button"
                                       title="Törlés"
                                       onClick={() => setPendingDeleteId(obj.id)}
-                                      className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                                      className="p-1 rounded text-[#AEB2BA] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                                     >
                                       <Trash2 size={11} />
                                     </button>
@@ -1370,8 +1621,8 @@ export default function Model3DEditorModal({
                           key={obj.id}
                           className={`rounded-lg border px-2 py-1.5 text-xs transition-colors ${
                             isSelected
-                              ? 'border-[#14b8a6] bg-[#0b2a4a] text-white'
-                              : 'border-white/10 bg-[#0f172a] text-slate-200 hover:border-[#14b8a6]/50'
+                              ? 'border-[#397FE0] bg-[#397FE0]/20 text-white'
+                              : 'border-[#55575E]/70 bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0]/60'
                           } ${!getEffectiveObjectVisibility(obj, project.layers) ? 'opacity-55' : ''}`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
@@ -1400,7 +1651,7 @@ export default function Model3DEditorModal({
                                   }
                                 }}
                                 onBlur={() => handleCommitRename(obj.id)}
-                                className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                                className="w-full px-1.5 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs text-white focus:outline-none"
                               />
                             ) : (
                               <button
@@ -1432,7 +1683,7 @@ export default function Model3DEditorModal({
                                   setRenamingId(obj.id);
                                   setRenameDraft(obj.name);
                                 }}
-                                className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                                className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                               >
                                 <Edit2 size={11} />
                               </button>
@@ -1447,7 +1698,7 @@ export default function Model3DEditorModal({
                                     ),
                                   }))
                                 }
-                                className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 cursor-pointer"
+                                className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 cursor-pointer"
                               >
                                 {obj.visible ? <Eye size={11} /> : <EyeOff size={11} />}
                               </button>
@@ -1463,7 +1714,7 @@ export default function Model3DEditorModal({
                                   }))
                                 }
                                 className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
-                                  obj.locked ? 'text-amber-400' : 'text-slate-400 hover:text-white'
+                                  obj.locked ? 'text-amber-400' : 'text-[#AEB2BA] hover:text-white'
                                 }`}
                               >
                                 {obj.locked ? <Lock size={11} /> : <Unlock size={11} />}
@@ -1473,7 +1724,7 @@ export default function Model3DEditorModal({
                                 title="Duplikálás"
                                 disabled={project.objects.length >= MAX_SCENE_OBJECTS}
                                 onClick={() => handleDuplicateObject(obj)}
-                                className="p-1 rounded text-slate-400 hover:text-[#2dd4bf] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                className="p-1 rounded text-[#AEB2BA] hover:text-[#35C6A0] hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                               >
                                 <Copy size={11} />
                               </button>
@@ -1481,13 +1732,13 @@ export default function Model3DEditorModal({
                                 type="button"
                                 title="Törlés"
                                 onClick={() => setPendingDeleteId(obj.id)}
-                                className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                                className="p-1 rounded text-[#AEB2BA] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                               >
                                 <Trash2 size={11} />
                               </button>
                             </div>
                           </div>
-                          <div className="flex items-center justify-between text-[10px] text-slate-400 mt-0.5 pl-4">
+                          <div className="flex items-center justify-between text-[10px] text-[#AEB2BA] mt-0.5 pl-4">
                             <span>{obj.primitiveType}</span>
                             <span>
                               {fromMeters(obj.dimensions.width, project.unit)}×
@@ -1511,6 +1762,7 @@ export default function Model3DEditorModal({
             layers={project.layers}
             explodeConfig={project.explodeConfig}
             clippingPlanes={project.clippingPlanes}
+            animationPreview={canvasAnimationPreview}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -1525,8 +1777,8 @@ export default function Model3DEditorModal({
         </main>
 
         {/* Right Panel: Numeric & Material Inspector / Exploded View */}
-        <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#0b1324] p-3 flex flex-col gap-3 lg:overflow-y-auto">
-          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-white/15 bg-[#020617] p-0.5" role="tablist" aria-label="Jobb oldali nézet">
+        <aside className="w-full lg:w-72 shrink-0 border-t lg:border-t-0 lg:border-l border-[#55575E]/70 bg-[#303238] p-3 flex flex-col gap-3 lg:overflow-y-auto">
+          <div className="grid grid-cols-2 gap-0.5 rounded-lg border border-[#55575E] bg-[#383A40] p-0.5" role="tablist" aria-label="Jobb oldali nézet">
             <button
               type="button"
               role="tab"
@@ -1534,8 +1786,8 @@ export default function Model3DEditorModal({
               onClick={() => setRightPanelTab('properties')}
               className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'properties'
-                  ? 'bg-[#14b8a6] text-[#051a2e]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               Tulajdonságok
@@ -1547,8 +1799,8 @@ export default function Model3DEditorModal({
               onClick={() => setRightPanelTab('explode')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'explode'
-                  ? 'bg-[#8b5cf6] text-white'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               <Expand size={11} />
@@ -1561,8 +1813,8 @@ export default function Model3DEditorModal({
               onClick={() => setRightPanelTab('clipping')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'clipping'
-                  ? 'bg-[#14b8a6] text-[#051a2e]'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               <Scissors size={11} />
@@ -1580,21 +1832,389 @@ export default function Model3DEditorModal({
               onClick={() => setRightPanelTab('views')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'views'
-                  ? 'bg-[#8b5cf6] text-white'
-                  : 'text-slate-300 hover:text-white'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
               }`}
             >
               <Camera size={11} />
               <span>Nézetek{sortedViews.length > 0 ? ` (${sortedViews.length})` : ''}</span>
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={rightPanelTab === 'process'}
+              onClick={() => setRightPanelTab('process')}
+              className={`col-span-2 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                rightPanelTab === 'process'
+                  ? 'bg-[#397FE0] text-white'
+                  : 'text-[#AEB2BA] hover:text-white'
+              }`}
+            >
+              <Film size={11} />
+              <span>
+                Folyamat{sortedAnimationSteps.length > 0 ? ` (${sortedAnimationSteps.length})` : ''}
+              </span>
+            </button>
           </div>
 
-          {rightPanelTab === 'views' ? (
+          {rightPanelTab === 'process' ? (
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-extrabold text-[#ddd6fe]">Oktatási nézetek</p>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-xs font-extrabold text-[#35C6A0]">Animált folyamat</p>
+                  <p className="text-[10px] text-[#AEB2BA]">
+                    Lépések ({sortedAnimationSteps.length}/{MAX_ANIMATION_STEPS})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  title="Aktuális 3D jelenetállapot rögzítése új lépésként"
+                  disabled={sortedAnimationSteps.length >= MAX_ANIMATION_STEPS || previewState.active}
+                  onClick={() => {
+                    const pose = cameraApiRef.current?.getCameraPose() ?? null;
+                    setProject((prev) => {
+                      const nextStep = captureAnimationStepFromScene(prev, pose);
+                      if (!nextStep) return prev;
+                      setSelectedStepId(nextStep.id);
+                      return {
+                        ...prev,
+                        animationSteps: [...(prev.animationSteps ?? []), nextStep],
+                      };
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+                >
+                  <Plus size={12} />
+                  <span>Új lépés rögzítése</span>
+                </button>
+              </div>
+
+              {sortedAnimationSteps.length > 0 && (
+                <div className="rounded-xl border border-[#35C6A0]/50 bg-[#383A40] p-2.5 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold text-[#35C6A0]">
+                      Előnézeti lejátszó
+                    </span>
+                    <span className="text-[10px] font-mono text-[#AEB2BA]">
+                      {previewState.active
+                        ? `${previewState.stepIndex + 1} / ${sortedAnimationSteps.length}`
+                        : `0 / ${sortedAnimationSteps.length}`}
+                    </span>
+                  </div>
+
+                  {activePreviewStep && (
+                    <div className="rounded-lg bg-[#282A2F] border border-[#55575E]/70 px-2 py-1.5 space-y-0.5">
+                      <p className="text-[11px] font-bold text-white truncate">
+                        {activePreviewStep.title}
+                      </p>
+                      {activePreviewStep.description && (
+                        <p className="text-[10px] text-[#AEB2BA] line-clamp-2">
+                          {activePreviewStep.description}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      title="Előző lépés"
+                      aria-label="Előző lépés"
+                      disabled={
+                        sortedAnimationSteps.length === 0 ||
+                        (previewState.active && previewState.stepIndex <= 0)
+                      }
+                      onClick={() => {
+                        const prevIdx = previewState.active ? previewState.stepIndex - 1 : 0;
+                        enterPreviewAtStep(prevIdx, { play: false, animate: true });
+                      }}
+                      className="p-1.5 rounded-md border border-[#55575E] bg-white/5 hover:bg-white/10 text-[#E2E4E8] disabled:opacity-35 cursor-pointer"
+                    >
+                      <SkipBack size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      title={previewState.isPlaying ? 'Szünet' : 'Lejátszás'}
+                      aria-label={previewState.isPlaying ? 'Szünet' : 'Lejátszás'}
+                      onClick={() => {
+                        if (previewState.isPlaying) {
+                          setPreviewState((prev) => ({ ...prev, isPlaying: false }));
+                        } else {
+                          const startIdx =
+                            previewState.active &&
+                            previewState.stepIndex < sortedAnimationSteps.length - 1
+                              ? previewState.stepIndex
+                              : 0;
+                          enterPreviewAtStep(startIdx, { play: true, animate: true });
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] cursor-pointer"
+                    >
+                      {previewState.isPlaying ? <Pause size={12} /> : <Play size={12} />}
+                      <span>{previewState.isPlaying ? 'Szünet' : 'Lejátszás'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Következő lépés"
+                      aria-label="Következő lépés"
+                      disabled={
+                        sortedAnimationSteps.length === 0 ||
+                        (previewState.active &&
+                          previewState.stepIndex >= sortedAnimationSteps.length - 1)
+                      }
+                      onClick={() => {
+                        const nextIdx = previewState.active ? previewState.stepIndex + 1 : 0;
+                        enterPreviewAtStep(nextIdx, { play: false, animate: true });
+                      }}
+                      className="p-1.5 rounded-md border border-[#55575E] bg-white/5 hover:bg-white/10 text-[#E2E4E8] disabled:opacity-35 cursor-pointer"
+                    >
+                      <SkipForward size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      title="Újraindítás az 1. lépésről"
+                      aria-label="Újraindítás"
+                      onClick={() => enterPreviewAtStep(0, { play: false, animate: false })}
+                      className="p-1.5 rounded-md border border-[#55575E] bg-white/5 hover:bg-white/10 text-[#E2E4E8] cursor-pointer"
+                    >
+                      <RotateCcw size={12} />
+                    </button>
+                    {previewState.active && (
+                      <button
+                        type="button"
+                        title="Előnézet leállítása és eredeti jelenet visszaállítása"
+                        onClick={stopProcessPreview}
+                        className="ml-auto px-2 py-1 rounded-md text-[10px] font-bold border border-amber-400/40 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 cursor-pointer"
+                      >
+                        Alapállapot
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#55575E]/70">
+                    <span className="text-[10px] text-[#AEB2BA] font-semibold">Sebesség:</span>
+                    <div className="flex items-center gap-1" role="group" aria-label="Lejátszási sebesség">
+                      {([0.5, 1, 2] as const).map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => setPreviewState((prev) => ({ ...prev, speed: spd }))}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer transition-colors ${
+                            previewState.speed === spd
+                              ? 'bg-[#397FE0] text-white'
+                              : 'bg-white/5 text-[#AEB2BA] hover:bg-white/10'
+                          }`}
+                        >
+                          {spd}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {sortedAnimationSteps.length === 0 ? (
+                <p className="text-xs text-[#AEB2BA] italic py-2 leading-relaxed">
+                  Még nincs rögzített folyamatlépés. Állítsd be az objektumokat, a kamerát és a metszetet, majd kattints az &bdquo;Új lépés rögzítése&rdquo; gombra!
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {sortedAnimationSteps.map((step, idx) => {
+                    const isRenamingStep = renamingStepId === step.id;
+                    const isCurrentPreview =
+                      previewState.active && previewState.stepIndex === idx;
+                    const isSelected = selectedStepId === step.id;
+
+                    return (
+                      <li
+                        key={step.id}
+                        className={`rounded-xl border p-2.5 space-y-2 text-xs transition-colors ${
+                          isCurrentPreview
+                            ? 'border-[#397FE0] bg-[#397FE0]/15'
+                            : isSelected
+                              ? 'border-[#397FE0] bg-[#383A40]'
+                              : 'border-[#55575E]/70 bg-[#383A40]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          {isRenamingStep ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label="Lépés átnevezése"
+                              value={stepRenameDraft}
+                              onChange={(e) => setStepRenameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  setProject((prev) => ({
+                                    ...prev,
+                                    animationSteps:
+                                      renameAnimationStep(
+                                        prev.animationSteps ?? [],
+                                        step.id,
+                                        stepRenameDraft,
+                                      ) ?? prev.animationSteps,
+                                  }));
+                                  setRenamingStepId(null);
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  stepEscapeCancelRef.current = true;
+                                  setRenamingStepId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                if (stepEscapeCancelRef.current) {
+                                  stepEscapeCancelRef.current = false;
+                                  return;
+                                }
+                                setProject((prev) => ({
+                                  ...prev,
+                                  animationSteps:
+                                    renameAnimationStep(
+                                      prev.animationSteps ?? [],
+                                      step.id,
+                                      stepRenameDraft,
+                                    ) ?? prev.animationSteps,
+                                }));
+                                setRenamingStepId(null);
+                              }}
+                              className="flex-1 min-w-0 px-2 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs font-bold text-white focus:outline-none"
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => enterPreviewAtStep(idx, { play: false, animate: true })}
+                              className="flex-1 min-w-0 text-left font-bold text-[#E2E4E8] hover:text-[#35C6A0] truncate cursor-pointer"
+                              title="Ugrás erre a lépésre az előnézetben"
+                            >
+                              {idx + 1}. {step.title}
+                            </button>
+                          )}
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              title="Lépés feljebb"
+                              disabled={idx === 0 || previewState.active}
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  animationSteps: moveAnimationStepOrder(
+                                    prev.animationSteps ?? [],
+                                    step.id,
+                                    'up',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Lépés lejjebb"
+                              disabled={
+                                idx === sortedAnimationSteps.length - 1 || previewState.active
+                              }
+                              onClick={() =>
+                                setProject((prev) => ({
+                                  ...prev,
+                                  animationSteps: moveAnimationStepOrder(
+                                    prev.animationSteps ?? [],
+                                    step.id,
+                                    'down',
+                                  ),
+                                }))
+                              }
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white disabled:opacity-30 cursor-pointer"
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Lépés átnevezése"
+                              onClick={() => {
+                                setRenamingStepId(step.id);
+                                setStepRenameDraft(step.title);
+                              }}
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white cursor-pointer"
+                            >
+                              <Edit2 size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              title="Lépés törlése"
+                              disabled={previewState.active}
+                              onClick={() => {
+                                setProject((prev) => ({
+                                  ...prev,
+                                  animationSteps: deleteAnimationStep(
+                                    prev.animationSteps ?? [],
+                                    step.id,
+                                  ),
+                                }));
+                                if (selectedStepId === step.id) setSelectedStepId(null);
+                              }}
+                              className="p-1 rounded text-[#AEB2BA] hover:text-[#E05252] disabled:opacity-30 cursor-pointer"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-1.5">
+                          <input
+                            type="text"
+                            placeholder="Rövid szakmai leírás..."
+                            aria-label={`Lépés leírása (${step.title})`}
+                            value={step.description ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setProject((prev) => ({
+                                ...prev,
+                                animationSteps: updateAnimationStep(
+                                  prev.animationSteps ?? [],
+                                  step.id,
+                                  { description: val },
+                                ),
+                              }));
+                            }}
+                            className="w-full px-2 py-1 rounded bg-[#383A40] border border-[#55575E]/70 text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA] focus:border-[#397FE0] focus:outline-none"
+                          />
+
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="text-[10px] text-[#AEB2BA] font-semibold">
+                              Időtartam (ms):
+                            </label>
+                            <DurationMsInput
+                              value={step.durationMs}
+                              ariaLabel={`Lépés időtartama ms (${step.title})`}
+                              onCommit={(nextMs) => {
+                                setProject((prev) => ({
+                                  ...prev,
+                                  animationSteps: updateAnimationStep(
+                                    prev.animationSteps ?? [],
+                                    step.id,
+                                    { durationMs: nextMs },
+                                  ),
+                                }));
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          ) : rightPanelTab === 'views' ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-extrabold text-[#E2E4E8]">Oktatási nézetek</p>
+                  <p className="text-[10px] text-[#AEB2BA]">
                     Kamera, robbantás és metszet ({sortedViews.length}/{MAX_EDUCATIONAL_VIEWS})
                   </p>
                 </div>
@@ -1620,7 +2240,7 @@ export default function Model3DEditorModal({
                       };
                     });
                   }}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#8b5cf6] hover:bg-[#7c3aed] text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
                 >
                   <Plus size={12} />
                   <span>Új nézet</span>
@@ -1628,7 +2248,7 @@ export default function Model3DEditorModal({
               </div>
 
               {sortedViews.length === 0 ? (
-                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                <p className="text-xs text-[#AEB2BA] italic py-2 leading-relaxed">
                   Még nincs mentett oktatási nézet. Állítsd be a kamerát, a robbantást vagy a metszetet, majd kattints az &bdquo;Új nézet&rdquo; gombra!
                 </p>
               ) : (
@@ -1651,7 +2271,7 @@ export default function Model3DEditorModal({
                     return (
                       <li
                         key={view.id}
-                        className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2 text-xs"
+                        className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2 text-xs"
                       >
                         <div className="flex items-center justify-between gap-1.5">
                           {isRenamingView ? (
@@ -1679,7 +2299,7 @@ export default function Model3DEditorModal({
                                 }
                               }}
                               onBlur={() => handleCommitViewRename(view.id)}
-                              className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#8b5cf6] text-xs text-white focus:outline-none"
+                              className="w-full px-1.5 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs text-white focus:outline-none"
                             />
                           ) : (
                             <button
@@ -1690,7 +2310,7 @@ export default function Model3DEditorModal({
                                 setViewRenameDraft(view.name);
                               }}
                               title="Kattintás: nézet aktiválása · Dupla kattintás: átnevezés"
-                              className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#ddd6fe]"
+                              className="font-bold text-[#E2E4E8] truncate text-left flex-1 cursor-pointer hover:text-[#E2E4E8]"
                             >
                               {idx + 1}. {view.name}
                             </button>
@@ -1711,7 +2331,7 @@ export default function Model3DEditorModal({
                                   ),
                                 }))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowUp size={11} />
                             </button>
@@ -1729,7 +2349,7 @@ export default function Model3DEditorModal({
                                   ),
                                 }))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
                             >
                               <ArrowDown size={11} />
                             </button>
@@ -1740,7 +2360,7 @@ export default function Model3DEditorModal({
                                 setRenamingViewId(view.id);
                                 setViewRenameDraft(view.name);
                               }}
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                             >
                               <Edit2 size={11} />
                             </button>
@@ -1756,7 +2376,7 @@ export default function Model3DEditorModal({
                                   ),
                                 }))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                             >
                               <Trash2 size={11} />
                             </button>
@@ -1779,14 +2399,14 @@ export default function Model3DEditorModal({
                               ),
                             }));
                           }}
-                          className="w-full px-2 py-1 rounded-lg border border-white/10 bg-[#020617] text-[11px] text-slate-200 placeholder:text-slate-500 resize-none focus:outline-none focus:ring-1 focus:ring-[#8b5cf6]"
+                          className="w-full px-2 py-1 rounded-lg border border-[#55575E]/70 bg-[#383A40] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA] resize-none focus:outline-none focus:ring-1 focus:ring-[#397FE0]"
                         />
 
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={activateView}
-                            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#0b2a4a] text-[#2dd4bf] border border-[#14b8a6]/40 hover:bg-[#14b8a6]/20 cursor-pointer"
+                            className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#383A40] text-[#35C6A0] border border-[#35C6A0]/50 hover:bg-[#397FE0]/20 cursor-pointer"
                           >
                             <Eye size={11} />
                             <span>Előnézet</span>
@@ -1810,7 +2430,7 @@ export default function Model3DEditorModal({
                                 ),
                               }));
                             }}
-                            className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#020617] text-slate-300 border border-white/15 hover:border-[#8b5cf6]/60 hover:text-white cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#383A40] text-[#AEB2BA] border border-[#55575E] hover:border-[#397FE0] hover:text-white cursor-pointer"
                           >
                             <RefreshCw size={11} />
                             <span>Frissítés</span>
@@ -1826,8 +2446,8 @@ export default function Model3DEditorModal({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-extrabold text-[#2dd4bf]">Metszetsíkok</p>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-xs font-extrabold text-[#35C6A0]">Metszetsíkok</p>
+                  <p className="text-[10px] text-[#AEB2BA]">
                     Valós idejű GPU metszet ({(project.clippingPlanes ?? []).length}/{MAX_CLIPPING_PLANES})
                   </p>
                 </div>
@@ -1845,7 +2465,7 @@ export default function Model3DEditorModal({
                       };
                     })
                   }
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] hover:bg-[#0d9488] text-[#051a2e] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#35C6A0] hover:bg-[#2BAE8B] text-[#0D2820] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors shrink-0"
                 >
                   <Plus size={12} />
                   <span>Új metszet</span>
@@ -1853,7 +2473,7 @@ export default function Model3DEditorModal({
               </div>
 
               {(project.clippingPlanes ?? []).length === 0 ? (
-                <p className="text-xs text-slate-500 italic py-2 leading-relaxed">
+                <p className="text-xs text-[#AEB2BA] italic py-2 leading-relaxed">
                   Még nincs metszetsík. Kattints az &bdquo;Új metszet&rdquo; gombra a szerkezet belsejének megtekintéséhez!
                 </p>
               ) : (
@@ -1868,7 +2488,7 @@ export default function Model3DEditorModal({
                     return (
                       <li
                         key={plane.id}
-                        className={`rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2 text-xs ${
+                        className={`rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2 text-xs ${
                           !plane.enabled ? 'opacity-60' : ''
                         }`}
                       >
@@ -1898,7 +2518,7 @@ export default function Model3DEditorModal({
                                 }
                               }}
                               onBlur={() => handleCommitClipRename(plane.id)}
-                              className="w-full px-1.5 py-0.5 rounded bg-[#020617] border border-[#14b8a6] text-xs text-white focus:outline-none"
+                              className="w-full px-1.5 py-0.5 rounded bg-[#383A40] border border-[#397FE0] text-xs text-white focus:outline-none"
                             />
                           ) : (
                             <button
@@ -1907,7 +2527,7 @@ export default function Model3DEditorModal({
                                 setRenamingClipId(plane.id);
                                 setClipRenameDraft(plane.name);
                               }}
-                              className="font-bold text-slate-100 truncate text-left flex-1 cursor-pointer hover:text-[#2dd4bf]"
+                              className="font-bold text-[#E2E4E8] truncate text-left flex-1 cursor-pointer hover:text-[#35C6A0]"
                               title="Dupla kattintás az átnevezéshez"
                             >
                               {plane.name}
@@ -1922,7 +2542,7 @@ export default function Model3DEditorModal({
                                 setRenamingClipId(plane.id);
                                 setClipRenameDraft(plane.name);
                               }}
-                              className="p-1 rounded text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-white hover:bg-white/10 cursor-pointer"
                             >
                               <Edit2 size={11} />
                             </button>
@@ -1941,7 +2561,7 @@ export default function Model3DEditorModal({
                                 }))
                               }
                               className={`p-1 rounded hover:bg-white/10 cursor-pointer ${
-                                plane.enabled ? 'text-[#2dd4bf]' : 'text-slate-400'
+                                plane.enabled ? 'text-[#35C6A0]' : 'text-[#AEB2BA]'
                               }`}
                             >
                               {plane.enabled ? <Eye size={11} /> : <EyeOff size={11} />}
@@ -1958,7 +2578,7 @@ export default function Model3DEditorModal({
                                   ),
                                 }))
                               }
-                              className="p-1 rounded text-slate-400 hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                              className="p-1 rounded text-[#AEB2BA] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                             >
                               <Trash2 size={11} />
                             </button>
@@ -1983,8 +2603,8 @@ export default function Model3DEditorModal({
                               }
                               className={`py-1 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
                                 plane.axis === ax
-                                  ? 'bg-[#14b8a6] text-[#051a2e] border-[#14b8a6]'
-                                  : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/50'
+                                  ? 'bg-[#397FE0] text-white border-[#397FE0]'
+                                  : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E] hover:border-[#35C6A0]/60'
                               }`}
                             >
                               {ax.toUpperCase()}
@@ -1994,10 +2614,10 @@ export default function Model3DEditorModal({
 
                         <label className="block space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="text-slate-300 font-semibold">
+                            <span className="text-[#AEB2BA] font-semibold">
                               Pozíció ({project.unit})
                             </span>
-                            <span className="font-mono text-[#2dd4bf]">
+                            <span className="font-mono text-[#35C6A0]">
                               {displayPos} {project.unit}
                             </span>
                           </div>
@@ -2019,7 +2639,7 @@ export default function Model3DEditorModal({
                                 ),
                               }));
                             }}
-                            className="w-full accent-[#14b8a6] cursor-pointer"
+                            className="w-full accent-[#397FE0] cursor-pointer"
                           />
                         </label>
 
@@ -2038,8 +2658,8 @@ export default function Model3DEditorModal({
                           }
                           className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                             plane.inverted
-                              ? 'bg-[#8b5cf6]/25 text-[#ddd6fe] border-[#8b5cf6]/50'
-                              : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#2dd4bf]/60'
+                              ? 'bg-[#397FE0]/25 text-[#E2E4E8] border-[#397FE0]/60'
+                              : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E] hover:border-[#397FE0]'
                           }`}
                         >
                           <ArrowLeftRight size={11} />
@@ -2055,11 +2675,11 @@ export default function Model3DEditorModal({
             </div>
           ) : rightPanelTab === 'explode' ? (
             <div className="space-y-3">
-              <div className="rounded-xl border border-[#8b5cf6]/35 bg-[#0f172a] p-3 space-y-3">
+              <div className="rounded-xl border border-[#55575E] bg-[#303238] p-3 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-xs font-extrabold text-[#ddd6fe]">Robbantott nézet</p>
-                    <p className="text-[10px] text-slate-400">
+                    <p className="text-xs font-extrabold text-[#E2E4E8]">Robbantott nézet</p>
+                    <p className="text-[10px] text-[#AEB2BA]">
                       Rétegek és elemek nem-destruktív szétválasztása
                     </p>
                   </div>
@@ -2077,8 +2697,8 @@ export default function Model3DEditorModal({
                     }
                     className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors shrink-0 ${
                       isExplodedActive
-                        ? 'bg-[#8b5cf6] text-white'
-                        : 'bg-white/10 text-slate-300 hover:text-white'
+                        ? 'bg-[#397FE0] text-white'
+                        : 'bg-white/10 text-[#AEB2BA] hover:text-white'
                     }`}
                   >
                     {isExplodedActive ? 'Bekapcsolva' : 'Kikapcsolva'}
@@ -2086,7 +2706,7 @@ export default function Model3DEditorModal({
                 </div>
 
                 <div className="space-y-1.5">
-                  <p className="text-[11px] font-bold text-[#2dd4bf]">Szétválasztás iránya</p>
+                  <p className="text-[11px] font-bold text-[#35C6A0]">Szétválasztás iránya</p>
                   <div className="grid grid-cols-4 gap-1" role="group" aria-label="Robbantás iránya">
                     {(
                       [
@@ -2103,8 +2723,8 @@ export default function Model3DEditorModal({
                         onClick={() => updateExplodeConfig({ direction: dir })}
                         className={`px-1.5 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                           explodeConfig.direction === dir
-                            ? 'bg-[#14b8a6] text-[#051a2e] border-[#14b8a6]'
-                            : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/50'
+                            ? 'bg-[#397FE0] text-white border-[#397FE0]'
+                            : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E] hover:border-[#35C6A0]/60'
                         }`}
                       >
                         {label}
@@ -2115,8 +2735,8 @@ export default function Model3DEditorModal({
 
                 <label className="block space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300 font-semibold">Mérték</span>
-                    <span className="font-mono text-[#2dd4bf]">
+                    <span className="text-[#AEB2BA] font-semibold">Mérték</span>
+                    <span className="font-mono text-[#35C6A0]">
                       {Math.round(explodeConfig.factor * 100)}%
                     </span>
                   </div>
@@ -2133,12 +2753,12 @@ export default function Model3DEditorModal({
                         factor: Number(e.target.value) / 100,
                       })
                     }
-                    className="w-full accent-[#8b5cf6] cursor-pointer"
+                    className="w-full accent-[#397FE0] cursor-pointer"
                   />
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-[11px] text-slate-300 font-semibold">
+                  <span className="text-[11px] text-[#AEB2BA] font-semibold">
                     Max. távolság (m / lépésköz)
                   </span>
                   <input
@@ -2153,7 +2773,7 @@ export default function Model3DEditorModal({
                         updateExplodeConfig({ distanceMeters: val });
                       }
                     }}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs font-mono text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#8b5cf6]"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-[#55575E] bg-[#383A40] text-xs font-mono text-[#E2E4E8] focus:outline-none focus:ring-2 focus:ring-[#397FE0]"
                   />
                 </label>
 
@@ -2165,7 +2785,7 @@ export default function Model3DEditorModal({
                       factor: 0,
                     })
                   }
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-white/15 bg-[#020617] text-slate-200 hover:border-[#2dd4bf]/60 cursor-pointer transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-[#55575E] bg-[#383A40] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer transition-colors"
                 >
                   <RotateCcw size={12} />
                   <span>Alaphelyzet visszaállítása</span>
@@ -2181,14 +2801,14 @@ export default function Model3DEditorModal({
           ) : (
             <>
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#AEB2BA]">
               Kijelölt elem
             </p>
             {selectedObject && (
               <button
                 type="button"
                 onClick={() => setSelectedObjectIds([])}
-                className="text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+                className="text-[11px] font-semibold text-[#AEB2BA] hover:text-white cursor-pointer"
               >
                 Kijelölés törlése
               </button>
@@ -2204,12 +2824,12 @@ export default function Model3DEditorModal({
           {selectedObject ? (
             <div className="space-y-3">
               {selectedObjectIds.length > 1 && (
-                <div className="rounded-lg border border-[#14b8a6]/30 bg-[#0b2a4a]/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#2dd4bf]">
+                <div className="rounded-lg border border-[#55575E] bg-[#383A40]/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#35C6A0]">
                   {selectedObjectIds.length} objektum kijelölve (elsődleges szerkesztése)
                 </div>
               )}
 
-              <div className="rounded-xl border border-[#14b8a6]/30 bg-[#0f172a] p-2.5 flex items-center justify-between gap-2">
+              <div className="rounded-xl border border-[#55575E] bg-[#383A40] p-2.5 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span
                     className="w-3 h-3 rounded-full shrink-0"
@@ -2224,8 +2844,8 @@ export default function Model3DEditorModal({
                 )}
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-1.5">
-                <label className="block text-[11px] font-bold text-[#2dd4bf]">
+              <div className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-1.5">
+                <label className="block text-[11px] font-bold text-[#35C6A0]">
                   Réteg-hozzárendelés
                   <select
                     aria-label="Objektum rétege"
@@ -2236,7 +2856,7 @@ export default function Model3DEditorModal({
                         assignObjectToLayer(prev, selectedObject.id, nextLayerId),
                       );
                     }}
-                    className="mt-1 w-full px-2 py-1.5 rounded-lg border border-white/15 bg-[#020617] text-xs text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#14b8a6]"
+                    className="mt-1 w-full px-2 py-1.5 rounded-lg border border-[#55575E] bg-[#383A40] text-xs text-[#E2E4E8] focus:outline-none focus:ring-2 focus:ring-[#397FE0]"
                   >
                     <option value="">Réteg nélküli</option>
                     {sortedLayers.map((l) => (
@@ -2248,8 +2868,8 @@ export default function Model3DEditorModal({
                 </label>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2">
-                <p className="text-[11px] font-bold text-[#2dd4bf]">
+              <div className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2">
+                <p className="text-[11px] font-bold text-[#35C6A0]">
                   Pozíció ({project.unit})
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -2274,8 +2894,8 @@ export default function Model3DEditorModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2">
-                <p className="text-[11px] font-bold text-[#2dd4bf]">
+              <div className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2">
+                <p className="text-[11px] font-bold text-[#35C6A0]">
                   Forgatás (°)
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -2300,8 +2920,8 @@ export default function Model3DEditorModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2">
-                <p className="text-[11px] font-bold text-[#2dd4bf]">
+              <div className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2">
+                <p className="text-[11px] font-bold text-[#35C6A0]">
                   Méretezés (szorzó)
                 </p>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -2327,8 +2947,8 @@ export default function Model3DEditorModal({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-white/10 bg-[#0f172a] p-2.5 space-y-2.5">
-                <p className="text-[11px] font-bold text-[#2dd4bf]">
+              <div className="rounded-xl border border-[#55575E]/70 bg-[#383A40] p-2.5 space-y-2.5">
+                <p className="text-[11px] font-bold text-[#35C6A0]">
                   Anyag és szín
                 </p>
 
@@ -2369,8 +2989,8 @@ export default function Model3DEditorModal({
                         }
                         className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
                           active
-                            ? 'bg-[#14b8a6] text-[#051a2e] border-[#2dd4bf]'
-                            : 'bg-[#020617] text-slate-300 border-white/15 hover:border-[#14b8a6]/60'
+                            ? 'bg-[#397FE0] text-white border-[#397FE0]'
+                            : 'bg-[#383A40] text-[#AEB2BA] border-[#55575E] hover:border-[#397FE0]'
                         }`}
                       >
                         {label}
@@ -2381,8 +3001,8 @@ export default function Model3DEditorModal({
 
                 <label className="block space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300 font-semibold">Érdesség (Roughness)</span>
-                    <span className="font-mono text-[#2dd4bf]">
+                    <span className="text-[#AEB2BA] font-semibold">Érdesség (Roughness)</span>
+                    <span className="font-mono text-[#35C6A0]">
                       {selectedObject.material.roughness.toFixed(2)}
                     </span>
                   </div>
@@ -2403,14 +3023,14 @@ export default function Model3DEditorModal({
                         }),
                       }));
                     }}
-                    className="w-full accent-[#14b8a6] cursor-pointer"
+                    className="w-full accent-[#397FE0] cursor-pointer"
                   />
                 </label>
 
                 <label className="block space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300 font-semibold">Fémesség (Metalness)</span>
-                    <span className="font-mono text-[#2dd4bf]">
+                    <span className="text-[#AEB2BA] font-semibold">Fémesség (Metalness)</span>
+                    <span className="font-mono text-[#35C6A0]">
                       {selectedObject.material.metalness.toFixed(2)}
                     </span>
                   </div>
@@ -2431,14 +3051,14 @@ export default function Model3DEditorModal({
                         }),
                       }));
                     }}
-                    className="w-full accent-[#14b8a6] cursor-pointer"
+                    className="w-full accent-[#397FE0] cursor-pointer"
                   />
                 </label>
 
                 <label className="block space-y-1">
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-slate-300 font-semibold">Átlátszóság (Opacity)</span>
-                    <span className="font-mono text-[#2dd4bf]">
+                    <span className="text-[#AEB2BA] font-semibold">Átlátszóság (Opacity)</span>
+                    <span className="font-mono text-[#35C6A0]">
                       {selectedObject.material.opacity.toFixed(2)}
                     </span>
                   </div>
@@ -2459,21 +3079,21 @@ export default function Model3DEditorModal({
                         }),
                       }));
                     }}
-                    className="w-full accent-[#14b8a6] cursor-pointer"
+                    className="w-full accent-[#397FE0] cursor-pointer"
                   />
                 </label>
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-[#14b8a6]/25 bg-[#0f172a] p-3 space-y-2 text-xs text-slate-300">
-              <div className="flex items-center gap-1.5 text-[#2dd4bf] font-bold">
+            <div className="rounded-xl border border-[#397FE0]/25 bg-[#303238] p-3 space-y-2 text-xs text-[#AEB2BA]">
+              <div className="flex items-center gap-1.5 text-[#35C6A0] font-bold">
                 <Info size={14} />
                 <span>Nincs kijelölt objektum</span>
               </div>
-              <p className="text-[11px] leading-relaxed text-slate-400">
+              <p className="text-[11px] leading-relaxed text-[#AEB2BA]">
                 Kattints egy objektumra a 3D vásznon vagy a bal oldali listában a pozíció, forgatás és méretezés szerkesztéséhez.
               </p>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-[#AEB2BA]">
                 Kamera: bal gomb / 1 ujj = forgatás, görgő / 2 ujj = zoom, jobb gomb = mozgatás.
               </p>
             </div>

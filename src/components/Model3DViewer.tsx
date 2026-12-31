@@ -14,6 +14,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Camera,
+  SkipBack,
+  SkipForward,
+  Film,
 } from 'lucide-react';
 import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
@@ -22,8 +25,10 @@ import {
   computeExplodeOffsets,
   getClippingPlaneNormalAndConstant,
   getDisplayPosition,
+  sanitizeAnimationSteps,
   sanitizeClippingPlanes,
   sanitizeEducationalViews,
+  type Model3DAnimationStep,
   type Model3DCameraPose,
   type Model3DExplodeConfig,
   type Model3DSceneObject,
@@ -69,6 +74,7 @@ export interface Model3DViewerProps {
   cameraControls?: boolean;
   autoRotate?: boolean;
   sceneData?: Model3DSceneProject;
+  onObjectPick?: (objectId: string | null) => void;
 }
 
 export function sanitizeModel3dUrl(rawUrl: string | undefined): string | null {
@@ -126,12 +132,31 @@ function disposeObject3D(root: THREE.Object3D) {
 }
 
 export interface MatchedViewerNodeEntry {
-  node: { position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown } };
+  node: {
+    position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown };
+    rotation?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
+    quaternion?: { copy: (q: unknown) => unknown };
+    scale?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
+    visible?: boolean;
+  };
   originalPosition: Model3DVec3;
+  originalRotation: Model3DVec3;
+  originalScale: Model3DVec3;
+  originalVisible: boolean;
 }
 
 export function buildUniqueObjectNodeMap(
-  root: { traverse: (cb: (obj: { userData?: Record<string, unknown>; position?: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown } }) => void) => void },
+  root: {
+    traverse: (
+      cb: (obj: {
+        userData?: Record<string, unknown>;
+        position?: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => unknown };
+        rotation?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
+        scale?: { x: number; y: number; z: number; set?: (x: number, y: number, z: number) => unknown };
+        visible?: boolean;
+      }) => void,
+    ) => void;
+  },
   sceneObjects: Model3DSceneObject[],
 ): Map<string, MatchedViewerNodeEntry> {
   const validIds = new Set(
@@ -152,6 +177,8 @@ export function buildUniqueObjectNodeMap(
     const nextCount = (counts.get(objectId) ?? 0) + 1;
     counts.set(objectId, nextCount);
     if (nextCount === 1) {
+      const originalVisible =
+        obj.userData?.initialVisible === false ? false : obj.visible !== false;
       candidates.set(objectId, {
         node: obj as MatchedViewerNodeEntry['node'],
         originalPosition: {
@@ -159,6 +186,17 @@ export function buildUniqueObjectNodeMap(
           y: obj.position.y,
           z: obj.position.z,
         },
+        originalRotation: {
+          x: obj.rotation?.x ?? 0,
+          y: obj.rotation?.y ?? 0,
+          z: obj.rotation?.z ?? 0,
+        },
+        originalScale: {
+          x: obj.scale?.x ?? 1,
+          y: obj.scale?.y ?? 1,
+          z: obj.scale?.z ?? 1,
+        },
+        originalVisible,
       });
     } else {
       // Duplicate objectId in GLB is ambiguous -> exclude completely
@@ -204,6 +242,204 @@ export function applyViewerExplodeToNodes(
   return true;
 }
 
+export interface RaycastHitObjectLike {
+  visible?: boolean;
+  userData?: Record<string, unknown>;
+  parent?: RaycastHitObjectLike | null;
+}
+
+export function isRaycastObjectVisible(obj: RaycastHitObjectLike | null | undefined): boolean {
+  let curr: RaycastHitObjectLike | null | undefined = obj;
+  while (curr) {
+    if (curr.visible === false) return false;
+    curr = curr.parent;
+  }
+  return true;
+}
+
+export function resolveUniqueObjectIdFromHitObject(
+  hitObject: RaycastHitObjectLike | null | undefined,
+  nodeMap: Map<string, MatchedViewerNodeEntry>,
+): string | null {
+  if (!hitObject || nodeMap.size === 0) return null;
+  let curr: RaycastHitObjectLike | null | undefined = hitObject;
+  while (curr) {
+    const rawId = curr.userData?.objectId;
+    if (typeof rawId === 'string') {
+      const trimmed = rawId.trim();
+      if (trimmed && nodeMap.has(trimmed)) {
+        return trimmed;
+      }
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
+
+export interface ViewerPointerPickTracker {
+  onPointerDown: (pointerId: number, x: number, y: number, pointerType: string) => void;
+  onPointerCancel: (pointerId: number) => void;
+  onPointerUp: (pointerId: number, x: number, y: number, pointerType: string) => boolean;
+  reset: () => void;
+}
+
+export function createViewerPointerPickTracker(): ViewerPointerPickTracker {
+  const activePointers = new Map<number, { x: number; y: number; pointerType: string }>();
+  let multiTouch = false;
+
+  return {
+    onPointerDown(pointerId, x, y, pointerType) {
+      if (activePointers.size > 0 && !activePointers.has(pointerId)) {
+        multiTouch = true;
+      }
+      activePointers.set(pointerId, { x, y, pointerType });
+    },
+    onPointerCancel(pointerId) {
+      activePointers.delete(pointerId);
+      if (activePointers.size === 0) {
+        multiTouch = false;
+      }
+    },
+    onPointerUp(pointerId, x, y, pointerType) {
+      const start = activePointers.get(pointerId);
+      activePointers.delete(pointerId);
+      const wasMultiTouch = multiTouch || activePointers.size > 0;
+      if (activePointers.size === 0) {
+        multiTouch = false;
+      }
+      if (wasMultiTouch || !start) return false;
+      const effectiveType = pointerType || start.pointerType;
+      const maxMovePx = effectiveType === 'touch' ? 8 : 5;
+      return Math.hypot(x - start.x, y - start.y) <= maxMovePx;
+    },
+    reset() {
+      activePointers.clear();
+      multiTouch = false;
+    },
+  };
+}
+
+export function pickViewerObjectIdAtClientPoint(params: {
+  clientX: number;
+  clientY: number;
+  rect: { left: number; top: number; width: number; height: number };
+  camera: THREE.Camera;
+  loadedRoot: THREE.Object3D | null;
+  nodeMap: Map<string, MatchedViewerNodeEntry>;
+  raycaster: {
+    setFromCamera: (coords: { x: number; y: number }, camera: THREE.Camera) => void;
+    intersectObjects: (
+      objects: THREE.Object3D[],
+      recursive?: boolean,
+    ) => Array<{ object: RaycastHitObjectLike }>;
+  };
+}): string | null {
+  const { clientX, clientY, rect, camera, loadedRoot, nodeMap, raycaster } = params;
+  if (!loadedRoot || nodeMap.size === 0 || rect.width <= 0 || rect.height <= 0) {
+    return null;
+  }
+  const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+  const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);
+  const hits = raycaster.intersectObjects([loadedRoot], true);
+  for (const hit of hits) {
+    if (!isRaycastObjectVisible(hit.object)) continue;
+    const matchedId = resolveUniqueObjectIdFromHitObject(hit.object, nodeMap);
+    if (matchedId) return matchedId;
+  }
+  return null;
+}
+
+export interface ViewerQuaternionMath {
+  Quaternion: new (x?: number, y?: number, z?: number, w?: number) => {
+    setFromEuler: (euler: unknown) => unknown;
+    slerpQuaternions: (qa: unknown, qb: unknown, t: number) => unknown;
+  };
+  Euler: new (x?: number, y?: number, z?: number) => unknown;
+}
+
+export function applyViewerAnimationPoseToNodes(
+  nodeMap: Map<string, MatchedViewerNodeEntry>,
+  fromStep: Model3DAnimationStep | null,
+  toStep: Model3DAnimationStep | null,
+  progress: number,
+  threeMath?: ViewerQuaternionMath | null,
+): boolean {
+  if (nodeMap.size === 0) return false;
+
+  if (!toStep) {
+    for (const entry of nodeMap.values()) {
+      entry.node.position.set(
+        entry.originalPosition.x,
+        entry.originalPosition.y,
+        entry.originalPosition.z,
+      );
+      entry.node.rotation?.set?.(
+        entry.originalRotation.x,
+        entry.originalRotation.y,
+        entry.originalRotation.z,
+      );
+      entry.node.scale?.set?.(
+        entry.originalScale.x,
+        entry.originalScale.y,
+        entry.originalScale.z,
+      );
+      if ('visible' in entry.node) {
+        entry.node.visible = entry.originalVisible;
+      }
+    }
+    return false;
+  }
+
+  const clamped = Math.min(1, Math.max(0, Number.isFinite(progress) ? progress : 1));
+  const eased = clamped >= 1 ? 1 : 1 - Math.pow(1 - clamped, 3);
+
+  for (const [objectId, entry] of nodeMap.entries()) {
+    const fromState = fromStep?.objectStates?.[objectId];
+    const toState = toStep.objectStates?.[objectId];
+
+    const startPos = fromState?.position ?? entry.originalPosition;
+    const endPos = toState?.position ?? entry.originalPosition;
+    entry.node.position.set(
+      startPos.x + (endPos.x - startPos.x) * eased,
+      startPos.y + (endPos.y - startPos.y) * eased,
+      startPos.z + (endPos.z - startPos.z) * eased,
+    );
+
+    const startRot = fromState?.rotation ?? entry.originalRotation;
+    const endRot = toState?.rotation ?? entry.originalRotation;
+    if (threeMath && entry.node.quaternion && typeof entry.node.quaternion.copy === 'function') {
+      const qStart = new threeMath.Quaternion();
+      qStart.setFromEuler(new threeMath.Euler(startRot.x, startRot.y, startRot.z));
+      const qEnd = new threeMath.Quaternion();
+      qEnd.setFromEuler(new threeMath.Euler(endRot.x, endRot.y, endRot.z));
+      const qInterp = new threeMath.Quaternion();
+      qInterp.slerpQuaternions(qStart, qEnd, eased);
+      entry.node.quaternion.copy(qInterp);
+    } else {
+      entry.node.rotation?.set?.(
+        startRot.x + (endRot.x - startRot.x) * eased,
+        startRot.y + (endRot.y - startRot.y) * eased,
+        startRot.z + (endRot.z - startRot.z) * eased,
+      );
+    }
+
+    const startScale = fromState?.scale ?? entry.originalScale;
+    const endScale = toState?.scale ?? entry.originalScale;
+    entry.node.scale?.set?.(
+      startScale.x + (endScale.x - startScale.x) * eased,
+      startScale.y + (endScale.y - startScale.y) * eased,
+      startScale.z + (endScale.z - startScale.z) * eased,
+    );
+
+    if ('visible' in entry.node) {
+      entry.node.visible = toState?.visible ?? entry.originalVisible;
+    }
+  }
+
+  return true;
+}
+
 export default function Model3DViewer({
   modelUrl,
   modelFormat = 'glb',
@@ -213,6 +449,7 @@ export default function Model3DViewer({
   cameraControls = true,
   autoRotate = false,
   sceneData,
+  onObjectPick,
 }: Model3DViewerProps) {
   const safeModelUrl = sanitizeModel3dUrl(modelUrl);
   const safePosterUrl = sanitizeExternalUrl(posterUrl, {
@@ -230,6 +467,12 @@ export default function Model3DViewer({
     );
     return sanitizeEducationalViews(sceneData?.educationalViews, validIds) ?? [];
   }, [sceneData]);
+  const savedAnimationSteps = useMemo(() => {
+    const validIds = new Set(
+      Array.isArray(sceneData?.objects) ? sceneData.objects.map((o) => o.id) : [],
+    );
+    return sanitizeAnimationSteps(sceneData?.animationSteps, validIds) ?? [];
+  }, [sceneData]);
 
   const [hasRequestedLoad, setHasRequestedLoad] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -242,19 +485,43 @@ export default function Model3DViewer({
   const [canApplyExplode, setCanApplyExplode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [posterLoadError, setPosterLoadError] = useState(false);
+  const [animState, setAnimState] = useState<{
+    started: boolean;
+    isPlaying: boolean;
+    stepIndex: number;
+    speed: 0.5 | 1 | 2;
+  }>({
+    started: false,
+    isPlaying: false,
+    stepIndex: 0,
+    speed: 1,
+  });
 
   const activeView = activeViewIndex !== null ? savedViews[activeViewIndex] ?? null : null;
+  const activeAnimStep = animState.started ? savedAnimationSteps[animState.stepIndex] ?? null : null;
   const effectiveClippingPlanes = useMemo(() => {
+    if (activeAnimStep) {
+      return (sanitizeClippingPlanes(activeAnimStep.clippingPlanes) ?? []).filter((p) => p.enabled);
+    }
     if (activeView) {
       return (sanitizeClippingPlanes(activeView.clippingPlanes) ?? []).filter((p) => p.enabled);
     }
     return savedClippingPlanes;
-  }, [activeView, savedClippingPlanes]);
+  }, [activeAnimStep, activeView, savedClippingPlanes]);
 
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const mountRef = useRef<HTMLDivElement | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
-  const animateCameraToPoseRef = useRef<((pose: Model3DCameraPose) => void) | null>(null);
+  const animateCameraToPoseRef = useRef<((pose: Model3DCameraPose, durationMs?: number) => void) | null>(null);
+  const animRafRef = useRef<number | null>(null);
+  const animProgressRef = useRef<number>(0);
+  const animPrevStepRef = useRef<Model3DAnimationStep | null>(null);
+  const animStateRef = useRef(animState);
+  animStateRef.current = animState;
+  const savedAnimationStepsRef = useRef(savedAnimationSteps);
+  savedAnimationStepsRef.current = savedAnimationSteps;
+  const onObjectPickRef = useRef(onObjectPick);
+  onObjectPickRef.current = onObjectPick;
   const threeRef = useRef<typeof THREE | null>(null);
   const loadedRootRef = useRef<THREE.Object3D | null>(null);
   const objectNodeMapRef = useRef<Map<string, MatchedViewerNodeEntry>>(new Map());
@@ -271,7 +538,141 @@ export default function Model3DViewer({
   useEffect(() => {
     setActiveViewIndex(null);
     setIsClippingActive(savedClippingPlanes.length > 0);
-  }, [savedClippingPlanes.length, savedViews.length]);
+    setAnimState((prev) => ({ ...prev, started: false, isPlaying: false, stepIndex: 0 }));
+    animProgressRef.current = 0;
+    animPrevStepRef.current = null;
+  }, [savedClippingPlanes.length, savedViews.length, savedAnimationSteps.length]);
+
+  const cancelStudentAnimRaf = useCallback(() => {
+    if (animRafRef.current !== null) {
+      cancelAnimationFrame(animRafRef.current);
+      animRafRef.current = null;
+    }
+  }, []);
+
+  const jumpToAnimationStep = useCallback(
+    (targetIdx: number, opts?: { play?: boolean; fromStep?: Model3DAnimationStep | null; startProgress?: number }) => {
+      const steps = savedAnimationStepsRef.current;
+      if (steps.length === 0) return;
+      cancelStudentAnimRaf();
+      const clampedIdx = Math.max(0, Math.min(steps.length - 1, targetIdx));
+      const targetStep = steps[clampedIdx];
+      const shouldPlay = Boolean(opts?.play);
+      const startProg = opts?.startProgress ?? (shouldPlay ? 0 : 1);
+      animProgressRef.current = startProg;
+
+      const fromStep =
+        opts?.fromStep !== undefined
+          ? opts.fromStep
+          : clampedIdx > 0
+            ? steps[clampedIdx - 1]
+            : null;
+      animPrevStepRef.current = fromStep;
+
+      setActiveViewIndex(null);
+      setIsClippingActive((targetStep.clippingPlanes ?? []).some((p) => p.enabled));
+      setAnimState((prev) => ({
+        ...prev,
+        started: true,
+        isPlaying: shouldPlay,
+        stepIndex: clampedIdx,
+      }));
+
+      applyViewerAnimationPoseToNodes(
+        objectNodeMapRef.current,
+        fromStep,
+        targetStep,
+        startProg,
+        threeRef.current,
+      );
+      requestRenderRef.current?.();
+
+      if (targetStep.camera) {
+        const offsetPose = applyCameraPoseOffset(targetStep.camera, modelOffsetRef.current);
+        const camDuration = shouldPlay
+          ? Math.max(100, Math.round(targetStep.durationMs / animStateRef.current.speed))
+          : 350;
+        animateCameraToPoseRef.current?.(offsetPose, camDuration);
+      }
+    },
+    [cancelStudentAnimRaf],
+  );
+
+  const handleAnimRestart = useCallback(() => {
+    cancelStudentAnimRaf();
+    animProgressRef.current = 0;
+    animPrevStepRef.current = null;
+    setAnimState((prev) => ({
+      ...prev,
+      started: false,
+      isPlaying: false,
+      stepIndex: 0,
+    }));
+    applyViewerAnimationPoseToNodes(objectNodeMapRef.current, null, null, 0, threeRef.current);
+    resetViewRef.current?.();
+    requestRenderRef.current?.();
+  }, [cancelStudentAnimRaf]);
+
+  useEffect(() => {
+    if (!animState.started || !animState.isPlaying || savedAnimationSteps.length === 0) {
+      cancelStudentAnimRaf();
+      return;
+    }
+
+    const currentStep = savedAnimationSteps[animState.stepIndex];
+    if (!currentStep) {
+      setAnimState((prev) => ({ ...prev, isPlaying: false }));
+      return;
+    }
+
+    const totalDuration = Math.max(100, Math.round(currentStep.durationMs / animState.speed));
+    const initialProgress = animProgressRef.current >= 1 ? 0 : animProgressRef.current;
+    const startTime = performance.now() - initialProgress * totalDuration;
+    const fromStep = animPrevStepRef.current;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - startTime) / totalDuration));
+      animProgressRef.current = progress;
+
+      applyViewerAnimationPoseToNodes(
+        objectNodeMapRef.current,
+        fromStep,
+        currentStep,
+        progress,
+        threeRef.current,
+      );
+      requestRenderRef.current?.();
+
+      if (progress < 1) {
+        animRafRef.current = requestAnimationFrame(tick);
+      } else {
+        animRafRef.current = null;
+        if (animStateRef.current.stepIndex + 1 < savedAnimationStepsRef.current.length) {
+          jumpToAnimationStep(animStateRef.current.stepIndex + 1, {
+            play: true,
+            fromStep: currentStep,
+            startProgress: 0,
+          });
+        } else {
+          setAnimState((prev) => ({ ...prev, isPlaying: false }));
+        }
+      }
+    };
+
+    animRafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      cancelStudentAnimRaf();
+    };
+  }, [
+    animState.started,
+    animState.isPlaying,
+    animState.stepIndex,
+    animState.speed,
+    savedAnimationSteps,
+    cancelStudentAnimRaf,
+    jumpToAnimationStep,
+  ]);
 
   const applyViewerExplode = useCallback(() => {
     const targetConfig = activeViewRef.current
@@ -435,6 +836,10 @@ export default function Model3DViewer({
     let canvasEl: HTMLCanvasElement | null = null;
     let scheduleRenderRefLocal: (() => void) | null = null;
     let cancelCameraAnimLocal: (() => void) | null = null;
+    let onPointerDownPick: ((e: PointerEvent) => void) | null = null;
+    let onPointerUpPick: ((e: PointerEvent) => void) | null = null;
+    let onPointerCancelPick: ((e: PointerEvent) => void) | null = null;
+    const pointerPickTracker = createViewerPointerPickTracker();
     let onVisibilityChange: (() => void) | null = null;
     const abortController = new AbortController();
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -579,7 +984,39 @@ export default function Model3DViewer({
         orbit.addEventListener('start', cancelCameraAnim);
         canvasEl.addEventListener('pointerdown', cancelCameraAnim);
 
-        animateCameraToPoseRef.current = (pose: Model3DCameraPose) => {
+        const raycaster = new THREEModule.Raycaster();
+        onPointerDownPick = (e: PointerEvent) => {
+          pointerPickTracker.onPointerDown(e.pointerId, e.clientX, e.clientY, e.pointerType);
+        };
+        onPointerCancelPick = (e: PointerEvent) => {
+          pointerPickTracker.onPointerCancel(e.pointerId);
+        };
+        onPointerUpPick = (e: PointerEvent) => {
+          const isTapOrClick = pointerPickTracker.onPointerUp(
+            e.pointerId,
+            e.clientX,
+            e.clientY,
+            e.pointerType,
+          );
+          if (!isTapOrClick || disposed || !canvasEl || !loadedRoot) return;
+          if (!onObjectPickRef.current || objectNodeMapRef.current.size === 0) return;
+          const rect = canvasEl.getBoundingClientRect();
+          const pickedId = pickViewerObjectIdAtClientPoint({
+            clientX: e.clientX,
+            clientY: e.clientY,
+            rect,
+            camera,
+            loadedRoot,
+            nodeMap: objectNodeMapRef.current,
+            raycaster,
+          });
+          onObjectPickRef.current(pickedId);
+        };
+        canvasEl.addEventListener('pointerdown', onPointerDownPick);
+        canvasEl.addEventListener('pointerup', onPointerUpPick);
+        canvasEl.addEventListener('pointercancel', onPointerCancelPick);
+
+        animateCameraToPoseRef.current = (pose: Model3DCameraPose, durationMs = 350) => {
           if (disposed) return;
           cancelCameraAnim();
           const startPos = camera.position.clone();
@@ -587,7 +1024,6 @@ export default function Model3DViewer({
           const endPos = new THREEModule.Vector3(pose.position.x, pose.position.y, pose.position.z);
           const endTarget = new THREEModule.Vector3(pose.target.x, pose.target.y, pose.target.z);
           const startTime = performance.now();
-          const durationMs = 350;
           const step = (now: number) => {
             if (disposed) {
               cameraAnimRafId = null;
@@ -698,6 +1134,11 @@ export default function Model3DViewer({
           loadedRoot,
           sceneDataRef.current?.objects ?? [],
         );
+        for (const entry of objectNodeMapRef.current.values()) {
+          if (!entry.originalVisible && 'visible' in entry.node) {
+            entry.node.visible = false;
+          }
+        }
         if (!disposed) {
           setCanApplyExplode(objectNodeMapRef.current.size > 0);
         }
@@ -744,6 +1185,7 @@ export default function Model3DViewer({
       const cancelCamCleanup = cancelCameraAnimLocal;
       cancelCameraAnimLocal = null;
       cancelCamCleanup?.();
+      cancelStudentAnimRaf();
       threeRef.current = null;
       loadedRootRef.current = null;
       objectNodeMapRef.current.clear();
@@ -772,7 +1214,17 @@ export default function Model3DViewer({
         if (cancelCamCleanup) {
           canvasEl.removeEventListener('pointerdown', cancelCamCleanup);
         }
+        if (onPointerDownPick) {
+          canvasEl.removeEventListener('pointerdown', onPointerDownPick);
+        }
+        if (onPointerUpPick) {
+          canvasEl.removeEventListener('pointerup', onPointerUpPick);
+        }
+        if (onPointerCancelPick) {
+          canvasEl.removeEventListener('pointercancel', onPointerCancelPick);
+        }
       }
+      pointerPickTracker.reset();
       if (controls) {
         if (scheduleRenderRefLocal) {
           controls.removeEventListener('change', scheduleRenderRefLocal);
@@ -798,7 +1250,7 @@ export default function Model3DViewer({
         renderer = null;
       }
     };
-  }, [hasRequestedLoad, loadAttempt, safeModelUrl, applyViewerClipping, applyViewerExplode]);
+  }, [hasRequestedLoad, loadAttempt, safeModelUrl, applyViewerClipping, applyViewerExplode, cancelStudentAnimRaf]);
 
   const handleTriggerLoad = () => {
     if (isLoading) return;
@@ -960,6 +1412,135 @@ export default function Model3DViewer({
           </>
         )}
       </div>
+
+      {hasRequestedLoad && !loadError && !isLoading && savedAnimationSteps.length > 0 && (
+        <div
+          role="region"
+          aria-label="Szakmai folyamat lejátszó"
+          className="px-3 py-2.5 bg-[#0b2a4a]/95 border-t border-[#14b8a6]/30 space-y-2"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#5eead4]">
+              <Film size={13} className="text-[#14b8a6] shrink-0" />
+              <span>Szakmai folyamat</span>
+              <span className="px-1.5 py-0.5 rounded bg-[#14b8a6]/20 text-[10px] font-mono text-[#ccfbf1]">
+                {animState.started
+                  ? `${animState.stepIndex + 1} / ${savedAnimationSteps.length}`
+                  : `0 / ${savedAnimationSteps.length}`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1" role="group" aria-label="Lejátszási sebesség">
+              {([0.5, 1, 2] as const).map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  aria-pressed={animState.speed === spd}
+                  onClick={() => setAnimState((prev) => ({ ...prev, speed: spd }))}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold border cursor-pointer transition-colors ${
+                    animState.speed === spd
+                      ? 'bg-[#8b5cf6] text-white border-[#a78bfa]'
+                      : 'bg-[#081e36] text-slate-200 border-white/15 hover:border-[#8b5cf6]/60'
+                  }`}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="w-full h-1.5 rounded-full bg-[#051424] overflow-hidden border border-white/10">
+            <div
+              className="h-full bg-[#14b8a6] transition-all duration-200"
+              style={{
+                width: `${
+                  animState.started
+                    ? Math.round(((animState.stepIndex + 1) / savedAnimationSteps.length) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Előző lépés"
+              disabled={!animState.started || animState.stepIndex <= 0}
+              onClick={() => {
+                const prevIdx = animState.started ? animState.stepIndex - 1 : 0;
+                jumpToAnimationStep(prevIdx, { play: false });
+              }}
+              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 disabled:opacity-40 cursor-pointer"
+            >
+              <SkipBack size={12} />
+              <span>Előző</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label={animState.isPlaying ? 'Szünet' : 'Lejátszás'}
+              onClick={() => {
+                if (animState.isPlaying) {
+                  setAnimState((prev) => ({ ...prev, isPlaying: false }));
+                } else if (!animState.started) {
+                  jumpToAnimationStep(0, { play: true, fromStep: null, startProgress: 0 });
+                } else if (
+                  animState.stepIndex >= savedAnimationSteps.length - 1 &&
+                  animProgressRef.current >= 1
+                ) {
+                  jumpToAnimationStep(0, { play: true, fromStep: null, startProgress: 0 });
+                } else {
+                  setAnimState((prev) => ({ ...prev, isPlaying: true }));
+                }
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-bold bg-[#14b8a6] text-[#051a2e] hover:bg-[#2dd4bf] cursor-pointer"
+            >
+              {animState.isPlaying ? <Pause size={12} /> : <Play size={12} />}
+              <span>{animState.isPlaying ? 'Szünet' : 'Lejátszás'}</span>
+            </button>
+
+            <button
+              type="button"
+              aria-label="Következő lépés"
+              disabled={
+                animState.started && animState.stepIndex >= savedAnimationSteps.length - 1
+              }
+              onClick={() => {
+                const nextIdx = animState.started ? animState.stepIndex + 1 : 0;
+                jumpToAnimationStep(nextIdx, { play: false });
+              }}
+              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 disabled:opacity-40 cursor-pointer"
+            >
+              <span>Következő</span>
+              <SkipForward size={12} />
+            </button>
+
+            <button
+              type="button"
+              aria-label="Újraindítás"
+              onClick={handleAnimRestart}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold bg-[#081e36] text-slate-200 border border-white/15 hover:border-[#2dd4bf]/60 cursor-pointer"
+            >
+              <RotateCcw size={12} />
+              <span>Újraindítás</span>
+            </button>
+          </div>
+
+          {activeAnimStep && (
+            <div className="rounded-lg bg-[#051424]/80 border border-white/10 px-3 py-2 space-y-0.5">
+              <p className="text-xs font-bold text-white">
+                {animState.stepIndex + 1}. {activeAnimStep.title}
+              </p>
+              {activeAnimStep.description && (
+                <p className="text-xs leading-relaxed text-[#cbd5e1]">
+                  {activeAnimStep.description}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {hasRequestedLoad && !loadError && !isLoading && savedViews.length > 0 && (
         <div

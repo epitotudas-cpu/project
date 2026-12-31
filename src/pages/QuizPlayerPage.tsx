@@ -44,6 +44,105 @@ interface QuizPlayerPageProps {
   onNavigate: (page: string, params?: { slug?: string; quizId?: string }) => void;
 }
 
+const TARGETED_QUIZ_STORAGE_KEY = 'epitotudas_targeted_quiz_v1';
+
+interface TargetedQuizConsumeResult {
+  questionIds: string[] | null;
+  courseSlug: string | null;
+  error: string | null;
+}
+
+function consumeTargetedQuizPayload(quiz: Quiz | null): TargetedQuizConsumeResult {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage || !quiz) {
+      return { questionIds: null, courseSlug: null, error: null };
+    }
+    const raw = window.sessionStorage.getItem(TARGETED_QUIZ_STORAGE_KEY);
+    if (!raw) {
+      return { questionIds: null, courseSlug: null, error: null };
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      window.sessionStorage.removeItem(TARGETED_QUIZ_STORAGE_KEY);
+      return { questionIds: null, courseSlug: null, error: null };
+    }
+
+    const payload = parsed as { quizId?: unknown; questionIds?: unknown; courseSlug?: unknown };
+    const matchesQuiz =
+      typeof payload.quizId === 'string' &&
+      (payload.quizId === quiz.id || payload.quizId === quiz.slug);
+    if (!matchesQuiz) {
+      return { questionIds: null, courseSlug: null, error: null };
+    }
+
+    // One-time consume once matched to this quiz
+    window.sessionStorage.removeItem(TARGETED_QUIZ_STORAGE_KEY);
+
+    if (quiz.assessment_mode === 'exam' || quiz.result_visibility === 'score_only') {
+      return {
+        questionIds: null,
+        courseSlug: null,
+        error: 'A célzott kérdésismétlés vizsgamódban nem engedélyezett.',
+      };
+    }
+
+    if (!Array.isArray(payload.questionIds) || payload.questionIds.length === 0) {
+      return {
+        questionIds: null,
+        courseSlug: null,
+        error: 'A célzott gyakorlás kérdéslistája üres vagy érvénytelen.',
+      };
+    }
+
+    const validQuizIds = new Set((quiz.questions || []).map((q) => q.id).filter(Boolean));
+    const seen = new Set<string>();
+    const cleanIds: string[] = [];
+
+    for (const item of payload.questionIds) {
+      if (typeof item !== 'string' || !item.trim()) {
+        return {
+          questionIds: null,
+          courseSlug: null,
+          error: 'Érvénytelen kérdésazonosító a célzott gyakorlásban.',
+        };
+      }
+      const trimmed = item.trim();
+      if (seen.has(trimmed)) {
+        return {
+          questionIds: null,
+          courseSlug: null,
+          error: 'Duplikált kérdésazonosító a célzott gyakorlásban.',
+        };
+      }
+      if (!validQuizIds.has(trimmed)) {
+        return {
+          questionIds: null,
+          courseSlug: null,
+          error: 'A célzott gyakorlásban szereplő kérdés nem tartozik ehhez a kvízhez.',
+        };
+      }
+      seen.add(trimmed);
+      cleanIds.push(trimmed);
+    }
+
+    return {
+      questionIds: cleanIds,
+      courseSlug: typeof payload.courseSlug === 'string' && payload.courseSlug.trim()
+        ? payload.courseSlug.trim()
+        : null,
+      error: null,
+    };
+  } catch {
+    try {
+      window.sessionStorage.removeItem(TARGETED_QUIZ_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    return { questionIds: null, courseSlug: null, error: null };
+  }
+}
+
 export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
@@ -66,6 +165,8 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
   const [isStartingExam, setIsStartingExam] = useState(false);
   const [detailedResults, setDetailedResults] = useState<QuizEvaluationQuestionResult[] | null>(null);
   const [diagnosticFilter, setDiagnosticFilter] = useState<'all' | 'incorrect'>('all');
+  const [targetedQuestionIds, setTargetedQuestionIds] = useState<string[] | null>(null);
+  const [targetedCourseSlug, setTargetedCourseSlug] = useState<string | null>(null);
   const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
   const turnstileWidgetIdRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
@@ -80,8 +181,18 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
       setExamExpired(false);
       setIsStartingExam(false);
       setDiagnosticFilter('all');
+      setTargetedQuestionIds(null);
+      setTargetedCourseSlug(null);
 
       const data = await getQuizBySlug(quizId);
+      const targeted = consumeTargetedQuizPayload(data);
+      if (targeted.error) {
+        setSaveError(targeted.error);
+      } else if (targeted.questionIds) {
+        setTargetedQuestionIds(targeted.questionIds);
+        setTargetedCourseSlug(targeted.courseSlug);
+      }
+
       if (data?.assessment_mode === 'exam') {
         setQuiz(data);
         if (!user?.id) setExamAuthRequired(true);
@@ -280,7 +391,12 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
           }
         }
 
-        const evalResult = await evaluateQuizAttempt(quiz.id, selectedAnswers, turnstileToken);
+        const evalResult = await evaluateQuizAttempt(
+          quiz.id,
+          selectedAnswers,
+          turnstileToken,
+          targetedQuestionIds || undefined
+        );
         setDetailedResults(evalResult.results || []);
 
         const feedbackMap = new Map(
@@ -316,8 +432,10 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
           user_answers: selectedAnswers,
           completed_at: new Date().toISOString(),
         };
-        setPendingAttempt(attempt);
-        await saveQuizAttempt(attempt);
+        if (!targetedQuestionIds || targetedQuestionIds.length === 0) {
+          setPendingAttempt(attempt);
+          await saveQuizAttempt(attempt);
+        }
 
         if (turnstileWidgetIdRef.current && window.turnstile) {
           window.turnstile.reset(turnstileWidgetIdRef.current);
@@ -350,7 +468,21 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
     setPendingAttempt(null);
   };
 
-  const questions = useMemo(() => quiz?.questions || [], [quiz?.questions]);
+  const isTargetedMode = Boolean(
+    quiz &&
+      quiz.assessment_mode !== 'exam' &&
+      targetedQuestionIds &&
+      targetedQuestionIds.length > 0
+  );
+
+  const questions = useMemo(() => {
+    const all = quiz?.questions || [];
+    if (!targetedQuestionIds || targetedQuestionIds.length === 0 || quiz?.assessment_mode === 'exam') {
+      return all;
+    }
+    const targetSet = new Set(targetedQuestionIds);
+    return all.filter((q) => targetSet.has(q.id));
+  }, [quiz?.questions, quiz?.assessment_mode, targetedQuestionIds]);
 
   const canShowDetailedDiagnostics = Boolean(
     quiz &&
@@ -644,6 +776,21 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
             )}
 
             {/* Question Text */}
+            {isTargetedMode && (
+              <div className="rounded-2xl bg-sky-50 border border-sky-200 px-4 py-2.5 text-xs font-extrabold text-primary flex flex-wrap items-center justify-between gap-2">
+                <span>Célzott ismétlő mód • {questions.length} kiválasztott hibás kérdés</span>
+                {targetedCourseSlug && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('course-detail', { slug: targetedCourseSlug })}
+                    className="text-teal-800 hover:underline font-bold cursor-pointer"
+                  >
+                    Vissza a tananyaghoz
+                  </button>
+                )}
+              </div>
+            )}
+
             {currentQuestion && (
               <div className="space-y-6">
                 <h2 className="text-xl sm:text-2xl font-black text-gray-900 leading-snug [overflow-wrap:anywhere]">
@@ -773,13 +920,24 @@ export default function QuizPlayerPage({ quizId, onNavigate }: QuizPlayerPagePro
                   </p>
                 </div>
 
-                <div className="pt-2 flex items-center justify-center gap-3">
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                   {quiz.assessment_mode !== 'exam' && (
                     <button
                       onClick={handleRetake}
                       className="px-5 py-2.5 bg-white text-gray-900 font-extrabold text-xs rounded-xl hover:bg-gray-100 shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                     >
-                      <RotateCw size={15} /> Teszt Újrakészítése
+                      <RotateCw size={15} />{' '}
+                      {isTargetedMode ? 'Ismétlés újrakezdése' : 'Teszt Újrakészítése'}
+                    </button>
+                  )}
+
+                  {isTargetedMode && targetedCourseSlug && (
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('course-detail', { slug: targetedCourseSlug })}
+                      className="px-5 py-2.5 bg-teal-600 text-white font-extrabold text-xs rounded-xl hover:bg-teal-700 shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <ArrowLeft size={15} /> Vissza a tananyaghoz
                     </button>
                   )}
 

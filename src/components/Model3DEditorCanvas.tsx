@@ -9,6 +9,8 @@ import {
   getDisplayPosition,
   getEffectiveObjectLocked,
   getEffectiveObjectVisibility,
+  resolveAnimationStepObjectTarget,
+  type Model3DAnimationStep,
   type Model3DCameraPose,
   type Model3DClippingPlaneConfig,
   type Model3DExplodeConfig,
@@ -20,7 +22,15 @@ import {
 
 export interface Model3DEditorCameraApi {
   getCameraPose: () => Model3DCameraPose | null;
-  setCameraPose: (pose: Model3DCameraPose, animate?: boolean) => void;
+  setCameraPose: (pose: Model3DCameraPose, animate?: boolean, durationMs?: number) => void;
+}
+
+export interface Model3DEditorAnimationPreview {
+  active: boolean;
+  targetStep: Model3DAnimationStep | null;
+  transitionDurationMs: number;
+  animateTransition: boolean;
+  transitionKey: number;
 }
 
 export interface Model3DEditorCanvasProps {
@@ -28,6 +38,7 @@ export interface Model3DEditorCanvasProps {
   layers?: Model3DLayer[];
   explodeConfig?: Model3DExplodeConfig;
   clippingPlanes?: Model3DClippingPlaneConfig[];
+  animationPreview?: Model3DEditorAnimationPreview;
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -117,6 +128,7 @@ export default function Model3DEditorCanvas({
   layers,
   explodeConfig,
   clippingPlanes,
+  animationPreview,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -152,7 +164,12 @@ export default function Model3DEditorCanvas({
   const explodeConfigRef = useRef<Model3DExplodeConfig | undefined>(explodeConfig);
   explodeConfigRef.current = explodeConfig;
   const clippingPlanesRef = useRef<Model3DClippingPlaneConfig[] | undefined>(clippingPlanes);
-  clippingPlanesRef.current = clippingPlanes;
+  clippingPlanesRef.current = animationPreview?.active
+    ? (animationPreview.targetStep?.clippingPlanes ?? [])
+    : clippingPlanes;
+  const isPreviewActiveRef = useRef(false);
+  isPreviewActiveRef.current = Boolean(animationPreview?.active);
+  const animPreviewRafRef = useRef<number | null>(null);
   const explodeActiveRef = useRef(false);
   explodeActiveRef.current = Boolean(explodeConfig?.enabled);
   const animatedFactorRef = useRef<number>(
@@ -184,6 +201,7 @@ export default function Model3DEditorCanvas({
 
     if (targetMesh && targetMesh.visible) {
       if (
+        isPreviewActiveRef.current ||
         explodeActiveRef.current ||
         (targetObj && getEffectiveObjectLocked(targetObj, layersRef.current))
       ) {
@@ -192,7 +210,7 @@ export default function Model3DEditorCanvas({
         transform.attach(targetMesh);
       }
       boxHelper.setFromObject(targetMesh);
-      boxHelper.visible = true;
+      boxHelper.visible = !isPreviewActiveRef.current;
     } else {
       transform.detach();
       boxHelper.visible = false;
@@ -478,7 +496,7 @@ export default function Model3DEditorCanvas({
           suppressNextClick = false;
           return;
         }
-        if (isGizmoDraggingRef.current || !canvasEl) return;
+        if (isGizmoDraggingRef.current || isPreviewActiveRef.current || !canvasEl) return;
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
         if (Math.hypot(dx, dy) > 5) return;
@@ -550,10 +568,10 @@ export default function Model3DEditorCanvas({
             target: { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
           };
         },
-        setCameraPose: (pose: Model3DCameraPose, animate = true) => {
+        setCameraPose: (pose: Model3DCameraPose, animate = true, durationMs = 320) => {
           if (disposed) return;
           cancelCameraAnim();
-          if (!animate) {
+          if (!animate || durationMs <= 0) {
             camera.position.set(pose.position.x, pose.position.y, pose.position.z);
             orbit.target.set(pose.target.x, pose.target.y, pose.target.z);
             orbit.update();
@@ -565,7 +583,6 @@ export default function Model3DEditorCanvas({
           const endPos = new THREEModule.Vector3(pose.position.x, pose.position.y, pose.position.z);
           const endTarget = new THREEModule.Vector3(pose.target.x, pose.target.y, pose.target.z);
           const startTime = performance.now();
-          const durationMs = 320;
           const step = (now: number) => {
             if (disposed) {
               cameraAnimRafRef.current = null;
@@ -646,6 +663,10 @@ export default function Model3DEditorCanvas({
       if (explodeRafRef.current !== null) {
         cancelAnimationFrame(explodeRafRef.current);
         explodeRafRef.current = null;
+      }
+      if (animPreviewRafRef.current !== null) {
+        cancelAnimationFrame(animPreviewRafRef.current);
+        animPreviewRafRef.current = null;
       }
       if (onVisibilityChange) {
         document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -781,7 +802,121 @@ export default function Model3DEditorCanvas({
 
   useEffect(() => {
     syncClippingPlanes();
-  }, [clippingPlanes]);
+  }, [clippingPlanes, animationPreview?.active, animationPreview?.targetStep]);
+
+  useEffect(() => {
+    const THREEModule = threeRef.current;
+    const group = contentGroupRef.current;
+    if (!THREEModule || !group) return;
+
+    if (animPreviewRafRef.current !== null) {
+      cancelAnimationFrame(animPreviewRafRef.current);
+      animPreviewRafRef.current = null;
+    }
+
+    if (!animationPreview?.active || !animationPreview.targetStep) {
+      const currentOffsets = computeExplodeOffsets({
+        objects,
+        layers,
+        explodeConfig: explodeConfigRef.current,
+      });
+      objects.forEach((item, idx) => {
+        const mesh = group.children[idx] as THREE.Mesh | undefined;
+        if (!mesh) return;
+        const disp = getDisplayPosition(
+          item,
+          currentOffsets[item.id],
+          animatedFactorRef.current,
+        );
+        mesh.position.set(disp.x, disp.y, disp.z);
+        mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
+        mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
+        mesh.visible = getEffectiveObjectVisibility(item, layers);
+      });
+      syncClippingPlanes();
+      syncSelectionAttachment();
+      scheduleRenderRef.current?.();
+      return;
+    }
+
+    syncSelectionAttachment();
+    syncClippingPlanes();
+
+    const stepTarget = animationPreview.targetStep;
+    const transitions = objects.map((item, idx) => {
+      const mesh = group.children[idx] as THREE.Mesh | undefined;
+      const target = resolveAnimationStepObjectTarget(item, layers, stepTarget);
+      if (mesh) {
+        mesh.visible = target.visible;
+      }
+      const startPos = mesh
+        ? mesh.position.clone()
+        : new THREEModule.Vector3(item.position.x, item.position.y, item.position.z);
+      const startQuat = mesh
+        ? mesh.quaternion.clone()
+        : new THREEModule.Quaternion().setFromEuler(
+            new THREEModule.Euler(item.rotation.x, item.rotation.y, item.rotation.z),
+          );
+      const startScale = mesh
+        ? mesh.scale.clone()
+        : new THREEModule.Vector3(item.scale.x, item.scale.y, item.scale.z);
+      const endPos = new THREEModule.Vector3(target.position.x, target.position.y, target.position.z);
+      const endQuat = new THREEModule.Quaternion().setFromEuler(
+        new THREEModule.Euler(target.rotation.x, target.rotation.y, target.rotation.z),
+      );
+      const endScale = new THREEModule.Vector3(target.scale.x, target.scale.y, target.scale.z);
+      return { mesh, startPos, startQuat, startScale, endPos, endQuat, endScale };
+    });
+
+    const durationMs = animationPreview.transitionDurationMs;
+    if (!animationPreview.animateTransition || durationMs <= 0) {
+      for (const tr of transitions) {
+        if (!tr.mesh) continue;
+        tr.mesh.position.copy(tr.endPos);
+        tr.mesh.quaternion.copy(tr.endQuat);
+        tr.mesh.scale.copy(tr.endScale);
+      }
+      scheduleRenderRef.current?.();
+      return;
+    }
+
+    const startTime = performance.now();
+    const interpQuat = new THREEModule.Quaternion();
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / durationMs);
+      const eased = 1 - Math.pow(1 - t, 3);
+      for (const tr of transitions) {
+        if (!tr.mesh) continue;
+        tr.mesh.position.lerpVectors(tr.startPos, tr.endPos, eased);
+        interpQuat.slerpQuaternions(tr.startQuat, tr.endQuat, eased);
+        tr.mesh.quaternion.copy(interpQuat);
+        tr.mesh.scale.lerpVectors(tr.startScale, tr.endScale, eased);
+      }
+      scheduleRenderRef.current?.();
+      if (t < 1) {
+        animPreviewRafRef.current = requestAnimationFrame(tick);
+      } else {
+        animPreviewRafRef.current = null;
+      }
+    };
+
+    animPreviewRafRef.current = requestAnimationFrame(tick);
+
+    return () => {
+      if (animPreviewRafRef.current !== null) {
+        cancelAnimationFrame(animPreviewRafRef.current);
+        animPreviewRafRef.current = null;
+      }
+    };
+  }, [
+    animationPreview?.active,
+    animationPreview?.transitionKey,
+    animationPreview?.targetStep,
+    animationPreview?.animateTransition,
+    animationPreview?.transitionDurationMs,
+    objects,
+    layers,
+  ]);
 
   useEffect(() => {
     const group = contentGroupRef.current;
@@ -846,6 +981,10 @@ export default function Model3DEditorCanvas({
       if (explodeRafRef.current !== null) {
         cancelAnimationFrame(explodeRafRef.current);
         explodeRafRef.current = null;
+      }
+      if (animPreviewRafRef.current !== null) {
+        cancelAnimationFrame(animPreviewRafRef.current);
+        animPreviewRafRef.current = null;
       }
     };
   }, [explodeConfig, objects, layers]);

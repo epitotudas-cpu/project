@@ -8,6 +8,7 @@ import {
   getEffectiveObjectVisibility,
   normalizeHexColor,
   serializeSceneProject,
+  type Model3DAnimationStep,
   type Model3DSceneObject,
   type Model3DSceneProject,
 } from './model3dScene';
@@ -43,6 +44,23 @@ export function formatBytesAsMb(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(2);
 }
 
+function isObjectVisibleInAnyAnimationStep(
+  objectId: string,
+  steps?: Model3DAnimationStep[],
+): boolean {
+  return Array.isArray(steps) && steps.some((step) => step.objectStates?.[objectId]?.visible === true);
+}
+
+function isObjectExportable(
+  obj: Model3DSceneObject,
+  project: Pick<Model3DSceneProject, 'layers' | 'animationSteps'>,
+): boolean {
+  return (
+    getEffectiveObjectVisibility(obj, project.layers) ||
+    isObjectVisibleInAnyAnimationStep(obj.id, project.animationSteps)
+  );
+}
+
 export function validateSceneForGlbExport(
   project: Model3DSceneProject,
 ): { ok: true; visibleObjects: Model3DSceneObject[] } | { ok: false; error: string } {
@@ -54,7 +72,7 @@ export function validateSceneForGlbExport(
   }
 
   const visibleObjects = project.objects.filter(
-    (o) => o && getEffectiveObjectVisibility(o, project.layers),
+    (o) => o && isObjectExportable(o, project),
   );
   if (visibleObjects.length === 0) {
     return {
@@ -165,6 +183,7 @@ function createExportGeometry(
 function createExportMesh(
   THREEModule: typeof THREE,
   item: Model3DSceneObject,
+  initialVisible: boolean,
 ): THREE.Mesh {
   const geometry = createExportGeometry(THREEModule, item);
   const opacity = item.material.opacity;
@@ -182,7 +201,10 @@ function createExportMesh(
 
   const mesh = new THREEModule.Mesh(geometry, material);
   mesh.name = item.name;
-  mesh.userData = { objectId: item.id };
+  mesh.visible = initialVisible;
+  mesh.userData = initialVisible
+    ? { objectId: item.id }
+    : { objectId: item.id, initialVisible: false };
   mesh.position.set(item.position.x, item.position.y, item.position.z);
   mesh.rotation.set(item.rotation.x, item.rotation.y, item.rotation.z);
   mesh.scale.set(item.scale.x, item.scale.y, item.scale.z);
@@ -217,7 +239,7 @@ export async function exportSceneToGlb(
   const maxBytes = options?.maxBytes ?? MAX_LEARNING_3D_MODEL_BYTES;
   const sceneSnapshot = serializeSceneProject(project);
   const visibleObjects = sceneSnapshot.objects.filter((o) =>
-    getEffectiveObjectVisibility(o, sceneSnapshot.layers),
+    isObjectExportable(o, sceneSnapshot),
   );
 
   const [THREEModule, { GLTFExporter }] = await Promise.all([
@@ -239,7 +261,8 @@ export async function exportSceneToGlb(
   }
 
   for (const obj of visibleObjects) {
-    const mesh = createExportMesh(THREEModule, obj);
+    const initialVisible = getEffectiveObjectVisibility(obj, sceneSnapshot.layers);
+    const mesh = createExportMesh(THREEModule, obj, initialVisible);
     const parentGroup = obj.groupId ? groupMap.get(obj.groupId) : undefined;
     if (parentGroup) {
       parentGroup.add(mesh);
@@ -252,7 +275,7 @@ export async function exportSceneToGlb(
     const exporter = new GLTFExporter();
     const result = await exporter.parseAsync(exportScene, {
       binary: true,
-      onlyVisible: true,
+      onlyVisible: false,
     });
 
     if (!(result instanceof ArrayBuffer)) {
