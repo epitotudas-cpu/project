@@ -34,6 +34,8 @@ export interface Model3DEditorAnimationPreview {
   transitionKey: number;
 }
 
+export const WHOLE_EXTERNAL_MODEL_ID = '__WHOLE_EXTERNAL_MODEL__';
+
 export interface Model3DExternalGlbSource {
   url?: string | null;
   buffer?: ArrayBuffer | null;
@@ -56,7 +58,7 @@ export interface Model3DEditorCanvasProps {
   externalGlbSource?: Model3DExternalGlbSource | null;
   selectedExternalObjectId?: string | null;
   externalNodeOverrides?: Record<string, Model3DExternalNodeTransform>;
-  onSelectExternalObject?: (objectId: string | null) => void;
+  onSelectExternalObject?: (objectId: string | null, opts?: { multi?: boolean }) => void;
   onExternalObjectTransform?: (
     nodeName: string,
     transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
@@ -182,6 +184,7 @@ export default function Model3DEditorCanvas({
   const threeRef = useRef<typeof THREE | null>(null);
   const contentGroupRef = useRef<THREE.Group | null>(null);
   const externalGroupRef = useRef<THREE.Group | null>(null);
+  const externalBaselinesRef = useRef<Record<string, Model3DExternalNodeTransform>>({});
   const controlsInternalRef = useRef<{
     target: THREE.Vector3;
     update: () => void;
@@ -568,6 +571,21 @@ export default function Model3DEditorCanvas({
           scheduleRenderLocal?.();
           return;
         }
+        if (attached === externalGroupRef.current && objectsRef.current.length === 0) {
+          attached.scale.set(
+            Math.max(attached.scale.x, MIN_GEOMETRY_SIZE_METERS),
+            Math.max(attached.scale.y, MIN_GEOMETRY_SIZE_METERS),
+            Math.max(attached.scale.z, MIN_GEOMETRY_SIZE_METERS),
+          );
+          boxHelper.update();
+          onExternalObjectTransformRef.current?.(WHOLE_EXTERNAL_MODEL_ID, {
+            position: { x: attached.position.x, y: attached.position.y, z: attached.position.z },
+            rotation: { x: attached.rotation.x, y: attached.rotation.y, z: attached.rotation.z },
+            scale: { x: attached.scale.x, y: attached.scale.y, z: attached.scale.z },
+          });
+          scheduleRenderLocal?.();
+          return;
+        }
         const extName = typeof attached.name === 'string' ? attached.name.trim() : '';
         if (!extName || objectsRef.current.length > 0) return;
         attached.scale.set(
@@ -640,7 +658,9 @@ export default function Model3DEditorCanvas({
             }
             if (pickedName) break;
           }
-          onSelectExternalObjectRef.current?.(pickedName);
+          onSelectExternalObjectRef.current?.(pickedName, {
+            multi: e.ctrlKey || e.metaKey || e.shiftKey,
+          });
         } else {
           onSelectObjectRef.current(null, { multi: e.ctrlKey || e.metaKey });
         }
@@ -1218,6 +1238,10 @@ export default function Model3DEditorCanvas({
             disposeMeshResources(extGroup);
             extGroup.clear();
           }
+          extGroup.position.set(0, 0, 0);
+          extGroup.rotation.set(0, 0, 0);
+          extGroup.scale.set(1, 1, 1);
+          extGroup.visible = true;
 
           const root = gltf.scene;
           const box = new THREEModule.Box3().setFromObject(root);
@@ -1237,7 +1261,14 @@ export default function Model3DEditorCanvas({
           }
 
           const names = extractUniqueGlbMeshNodeNames(root);
-          const baselines: Record<string, Model3DExternalNodeTransform> = {};
+          const baselines: Record<string, Model3DExternalNodeTransform> = {
+            [WHOLE_EXTERNAL_MODEL_ID]: {
+              position: { x: 0, y: 0, z: 0 },
+              rotation: { x: 0, y: 0, z: 0 },
+              scale: { x: 1, y: 1, z: 1 },
+              visible: true,
+            },
+          };
           const nameSet = new Set(names);
           root.traverse((obj) => {
             const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
@@ -1249,6 +1280,7 @@ export default function Model3DEditorCanvas({
               visible: obj.visible !== false,
             };
           });
+          externalBaselinesRef.current = baselines;
           onExternalNodeBaselinesRef.current?.(baselines);
           onExternalGlbLoadedRef.current?.(names);
           scheduleRenderRef.current?.();
@@ -1279,13 +1311,26 @@ export default function Model3DEditorCanvas({
   useEffect(() => {
     const extGroup = externalGroupRef.current;
     if (!extGroup || objects.length > 0 || isGizmoDraggingRef.current) return;
-    const overrides = externalNodeOverrides;
-    if (!overrides) return;
+    const overrides = externalNodeOverrides ?? {};
+    const baselines = externalBaselinesRef.current;
+
+    const wholeSpec = overrides[WHOLE_EXTERNAL_MODEL_ID] ?? baselines[WHOLE_EXTERNAL_MODEL_ID];
+    if (wholeSpec) {
+      extGroup.position.set(wholeSpec.position.x, wholeSpec.position.y, wholeSpec.position.z);
+      extGroup.rotation.set(wholeSpec.rotation.x, wholeSpec.rotation.y, wholeSpec.rotation.z);
+      extGroup.scale.set(
+        Math.max(wholeSpec.scale.x, MIN_GEOMETRY_SIZE_METERS),
+        Math.max(wholeSpec.scale.y, MIN_GEOMETRY_SIZE_METERS),
+        Math.max(wholeSpec.scale.z, MIN_GEOMETRY_SIZE_METERS),
+      );
+      extGroup.visible = wholeSpec.visible;
+    }
 
     extGroup.traverse((obj) => {
+      if (obj === extGroup) return;
       const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
       if (!nodeName) return;
-      const spec = overrides[nodeName];
+      const spec = overrides[nodeName] ?? baselines[nodeName];
       if (!spec) return;
       obj.position.set(spec.position.x, spec.position.y, spec.position.z);
       obj.rotation.set(spec.rotation.x, spec.rotation.y, spec.rotation.z);
@@ -1298,11 +1343,15 @@ export default function Model3DEditorCanvas({
     });
     if (boxHelperRef.current?.visible && selectedExternalObjectId) {
       let matched: THREE.Object3D | null = null;
-      extGroup.traverse((obj) => {
-        if (!matched && obj.name === selectedExternalObjectId) {
-          matched = obj;
-        }
-      });
+      if (selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID) {
+        matched = extGroup;
+      } else {
+        extGroup.traverse((obj) => {
+          if (!matched && obj.name === selectedExternalObjectId) {
+            matched = obj;
+          }
+        });
+      }
       if (matched && (matched as THREE.Object3D).visible) {
         boxHelperRef.current.setFromObject(matched);
       } else {
@@ -1328,11 +1377,15 @@ export default function Model3DEditorCanvas({
     }
 
     let matched: THREE.Object3D | null = null;
-    extGroup.traverse((obj) => {
-      if (!matched && obj.name === selectedExternalObjectId) {
-        matched = obj;
-      }
-    });
+    if (selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID) {
+      matched = extGroup.children.length > 0 ? extGroup : null;
+    } else {
+      extGroup.traverse((obj) => {
+        if (!matched && obj.name === selectedExternalObjectId) {
+          matched = obj;
+        }
+      });
+    }
     if (matched && (matched as THREE.Object3D).visible) {
       const targetNode = matched as THREE.Object3D;
       boxHelper.setFromObject(targetNode);
