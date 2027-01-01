@@ -1,13 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { getSessionMock } = vi.hoisted(() => ({
+const { getSessionMock, invokeMock } = vi.hoisted(() => ({
   getSessionMock: vi.fn(),
+  invokeMock: vi.fn(),
 }));
 
 vi.mock('../lib/supabase', () => ({
   supabase: {
     auth: {
       getSession: getSessionMock,
+    },
+    functions: {
+      invoke: invokeMock,
     },
   },
 }));
@@ -33,8 +37,8 @@ function makeGlbFile(bytes: Uint8Array, name = 'test.glb', type = 'model/gltf-bi
 
 describe('learning3dModelService', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co');
-    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
+    vi.stubEnv('VITE_SUPABASE_URL', '');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', '');
     getSessionMock.mockResolvedValue({
       data: { session: { access_token: 'valid-jwt' } },
       error: null,
@@ -87,35 +91,31 @@ describe('learning3dModelService', () => {
     dracoBytes.set(marker, 20);
     const file = makeGlbFile(dracoBytes, 'draco-model.glb');
 
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            success: true,
-            uploadUrl: 'https://acct.r2.cloudflarestorage.com/epitotudas-3d-models/models/admin/u1/uuid.glb?X-Amz-Signature=sig',
-            objectKey: 'models/admin/u1/uuid.glb',
-            publicUrl: 'https://models.epitotudas.hu/models/admin/u1/uuid.glb',
-            contentType: 'model/gltf-binary',
-            cacheControl: 'public, max-age=31536000, immutable',
-          }),
-          { status: 200 },
-        ),
-      )
-      .mockResolvedValueOnce(new Response(null, { status: 200 }))
-      .mockResolvedValueOnce(
-        new Response(
-          JSON.stringify({
-            success: true,
-            url: 'https://models.epitotudas.hu/models/admin/u1/uuid.glb',
-            key: 'models/admin/u1/uuid.glb',
-            mime: 'model/gltf-binary',
-            size: 128,
-            scope: 'admin',
-          }),
-          { status: 200 },
-        ),
-      );
+    invokeMock
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          uploadUrl: 'https://acct.r2.cloudflarestorage.com/epitotudas-3d-models/models/admin/u1/uuid.glb?X-Amz-Signature=sig',
+          objectKey: 'models/admin/u1/uuid.glb',
+          publicUrl: 'https://models.epitotudas.hu/models/admin/u1/uuid.glb',
+          contentType: 'model/gltf-binary',
+          cacheControl: 'public, max-age=31536000, immutable',
+        },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: {
+          success: true,
+          url: 'https://models.epitotudas.hu/models/admin/u1/uuid.glb',
+          key: 'models/admin/u1/uuid.glb',
+          mime: 'model/gltf-binary',
+          size: 128,
+          scope: 'admin',
+        },
+        error: null,
+      });
+
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await uploadLearning3dModel(file);
@@ -126,6 +126,13 @@ describe('learning3dModelService', () => {
       size: 128,
       scope: 'admin',
     });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'learning-3d-models', {
+      body: expect.objectContaining({ action: 'presign', fileName: 'draco-model.glb' }),
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'learning-3d-models', {
+      body: expect.objectContaining({ action: 'confirm', objectKey: 'models/admin/u1/uuid.glb' }),
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
