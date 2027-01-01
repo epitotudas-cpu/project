@@ -8,6 +8,10 @@ import {
   type ContentBlock,
   type ImageHotspot,
   clampHotspotCoord,
+  getHotspotKind,
+  getHotspotColor,
+  getHotspotStrokeWidth,
+  getHotspotDisplayNumber,
 } from './EditArticleModal';
 
 const Model3DViewer = lazy(() => import('./Model3DViewer'));
@@ -49,8 +53,15 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
 
   if (!safeImageUrl) return null;
 
+  const interactiveHotspots = hotspots.filter(
+    (h) =>
+      getHotspotKind(h) === 'point' ||
+      getHotspotKind(h) === 'numbered' ||
+      Boolean(h.title?.trim()) ||
+      Boolean(h.description?.trim())
+  );
   const activeHotspot =
-    hotspots.find((h) => h.id === activeHotspotId) || hotspots[0] || null;
+    interactiveHotspots.find((h) => h.id === activeHotspotId) || interactiveHotspots[0] || null;
 
   return (
     <figure className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] text-[#f8fafc] overflow-hidden shadow-lg">
@@ -63,46 +74,150 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
         </div>
         {hotspots.length > 0 && (
           <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-[#8b5cf6]/20 text-[#ddd6fe] border border-[#8b5cf6]/35 shrink-0">
-            {hotspots.length} pont
+            {hotspots.length} jelölés
           </span>
         )}
       </div>
 
-      <div className="relative w-full bg-[#051424]">
-        <img
-          src={safeImageUrl}
-          alt={block.imageAlt || block.imageCaption || 'Interaktív szakmai ábra'}
-          className="block w-full h-auto max-h-[520px] object-contain mx-auto"
-        />
-        {hotspots.map((hotspot, index) => {
-          const isActive = activeHotspot?.id === hotspot.id;
-          const x = clampHotspotCoord(hotspot.x);
-          const y = clampHotspotCoord(hotspot.y);
-          return (
-            <button
-              key={hotspot.id}
-              type="button"
-              onClick={() => setActiveHotspotId(hotspot.id)}
-              aria-label={`Magyarázó pont ${index + 1}: ${hotspot.title || 'Részlet'}`}
-              aria-pressed={isActive}
-              style={{ left: `${x}%`, top: `${y}%` }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 sm:w-8 sm:h-8 rounded-full text-xs font-extrabold flex items-center justify-center border-2 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2dd4bf] focus:ring-offset-2 focus:ring-offset-[#081e36] ${
-                isActive
-                  ? 'bg-[#14b8a6] text-[#051a2e] border-[#f8fafc] scale-115 shadow-lg z-20'
-                  : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:bg-[#14b8a6]/90 hover:text-[#051a2e] hover:scale-105 shadow-md z-10'
-              }`}
-            >
-              {index + 1}
-            </button>
-          );
-        })}
+      <div className="flex justify-center w-full bg-[#051424]">
+        <div className="relative inline-block max-w-full">
+          <img
+            src={safeImageUrl}
+            alt={block.imageAlt || block.imageCaption || 'Interaktív szakmai ábra'}
+            className="block max-w-full h-auto max-h-[520px]"
+          />
+
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none z-10"
+          >
+            <defs>
+              {hotspots
+                .filter((h) => getHotspotKind(h) === 'arrow')
+                .map((h) => (
+                  <marker
+                    key={`viewer-arrow-marker-${h.id}`}
+                    id={`viewer-arrow-${h.id}`}
+                    markerWidth="6"
+                    markerHeight="6"
+                    refX="5"
+                    refY="3"
+                    orient="auto"
+                    markerUnits="strokeWidth"
+                  >
+                    <path d="M0,0.5 L6,3 L0,5.5 Z" fill={getHotspotColor(h)} />
+                  </marker>
+                ))}
+            </defs>
+            {hotspots.map((hotspot) => {
+              const kind = getHotspotKind(hotspot);
+              if (kind !== 'arrow' && kind !== 'line') return null;
+              const x1 = clampHotspotCoord(hotspot.x);
+              const y1 = clampHotspotCoord(hotspot.y);
+              const x2 = clampHotspotCoord(hotspot.x2 ?? x1 + 14);
+              const y2 = clampHotspotCoord(hotspot.y2 ?? y1 + 10);
+              const color = getHotspotColor(hotspot);
+              const sw = getHotspotStrokeWidth(hotspot);
+              const hasDetails = Boolean(hotspot.title?.trim() || hotspot.description?.trim());
+              const isActive = activeHotspot?.id === hotspot.id;
+              return (
+                <g
+                  key={`viewer-vec-${hotspot.id}`}
+                  className={hasDetails ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'}
+                  onClick={() => {
+                    if (hasDetails) setActiveHotspotId(hotspot.id);
+                  }}
+                >
+                  {hasDetails && (
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="transparent"
+                      strokeWidth={Math.max(12, sw + 8)}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  {isActive && hasDetails && (
+                    <line
+                      x1={x1}
+                      y1={y1}
+                      x2={x2}
+                      y2={y2}
+                      stroke="#ffffff"
+                      strokeWidth={sw + 3}
+                      strokeOpacity={0.5}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                  <line
+                    x1={x1}
+                    y1={y1}
+                    x2={x2}
+                    y2={y2}
+                    stroke={color}
+                    strokeWidth={sw}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                    markerEnd={kind === 'arrow' ? `url(#viewer-arrow-${hotspot.id})` : undefined}
+                  />
+                </g>
+              );
+            })}
+          </svg>
+
+          {hotspots.map((hotspot) => {
+            const kind = getHotspotKind(hotspot);
+            if (kind === 'arrow' || kind === 'line') return null;
+            const isActive = activeHotspot?.id === hotspot.id;
+            const x = clampHotspotCoord(hotspot.x);
+            const y = clampHotspotCoord(hotspot.y);
+            const num = getHotspotDisplayNumber(hotspots, hotspot.id) ?? 1;
+            const isNumbered = kind === 'numbered';
+            return (
+              <button
+                key={hotspot.id}
+                type="button"
+                onClick={() => setActiveHotspotId(hotspot.id)}
+                aria-label={`${isNumbered ? 'Számozott jelölő' : 'Magyarázó pont'} ${num}: ${hotspot.title || 'Részlet'}`}
+                aria-pressed={isActive}
+                style={{ left: `${x}%`, top: `${y}%` }}
+                className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 sm:w-8 sm:h-8 ${
+                  isNumbered ? 'rounded-lg' : 'rounded-full'
+                } text-xs font-extrabold flex items-center justify-center border-2 transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2dd4bf] focus:ring-offset-2 focus:ring-offset-[#081e36] ${
+                  isActive
+                    ? isNumbered
+                      ? 'bg-[#397FE0] text-white border-[#f8fafc] scale-115 shadow-lg z-20'
+                      : 'bg-[#14b8a6] text-[#051a2e] border-[#f8fafc] scale-115 shadow-lg z-20'
+                    : isNumbered
+                    ? 'bg-[#1e3a5f]/95 text-white border-[#60a5fa] hover:bg-[#397FE0] hover:scale-105 shadow-md z-10'
+                    : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:bg-[#14b8a6]/90 hover:text-[#051a2e] hover:scale-105 shadow-md z-10'
+                }`}
+              >
+                {num}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {hotspots.length > 0 && (
+      {interactiveHotspots.length > 0 && (
         <div className="p-4 space-y-3 bg-[#0b2a4a]/70 border-t border-[#14b8a6]/20">
           <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Magyarázó pontok">
-            {hotspots.map((hotspot, index) => {
+            {interactiveHotspots.map((hotspot) => {
               const isActive = activeHotspot?.id === hotspot.id;
+              const kind = getHotspotKind(hotspot);
+              const num = getHotspotDisplayNumber(hotspots, hotspot.id);
+              const badge =
+                kind === 'arrow'
+                  ? 'Nyíl'
+                  : kind === 'line'
+                  ? 'Vonal'
+                  : kind === 'numbered'
+                  ? `Sz.${num}`
+                  : `#${num}`;
               return (
                 <button
                   key={hotspot.id}
@@ -116,7 +231,7 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
                       : 'bg-[#081e36] text-[#cbd5e1] border-white/15 hover:border-[#2dd4bf]/60 hover:text-white'
                   }`}
                 >
-                  <span>#{index + 1}</span>
+                  <span>{badge}</span>
                   <span className="max-w-[160px] truncate">{hotspot.title || 'Részlet'}</span>
                 </button>
               );
@@ -126,8 +241,9 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
           {activeHotspot && (
             <div className="rounded-xl border border-[#8b5cf6]/30 bg-[#081e36]/90 p-3.5 space-y-1">
               <div className="flex items-center gap-2">
-                <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#14b8a6] text-[#051a2e] text-[11px] font-extrabold shrink-0">
-                  {hotspots.findIndex((h) => h.id === activeHotspot.id) + 1}
+                <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-[#14b8a6] text-[#051a2e] text-[11px] font-extrabold shrink-0">
+                  {getHotspotDisplayNumber(hotspots, activeHotspot.id) ??
+                    (getHotspotKind(activeHotspot) === 'arrow' ? '→' : '—')}
                 </span>
                 <h4 className="text-sm font-bold text-[#f8fafc]">
                   {activeHotspot.title || 'Magyarázó pont'}

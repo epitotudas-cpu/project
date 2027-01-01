@@ -12,7 +12,7 @@ import {
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
   List, Video, Lock, ArrowLeft, Bold, Italic, Underline, Strikethrough, Link2, Quote,
   Heading2, Heading3, Indent, Outdent, RemoveFormatting, Undo2, Redo2,
-  AlignLeft, AlignCenter, AlignRight, AlignJustify, MapPin, Upload, FolderOpen
+  AlignLeft, AlignCenter, AlignRight, AlignJustify, MapPin, Upload, FolderOpen, MoveRight, Hash
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
@@ -67,12 +67,56 @@ export type BlockType =
   | 'calculation'
   | 'divider';
 
+export type ImageHotspotKind = 'point' | 'numbered' | 'arrow' | 'line';
+
 export interface ImageHotspot {
   id: string;
   x: number;
   y: number;
   title: string;
   description: string;
+  kind?: ImageHotspotKind;
+  x2?: number;
+  y2?: number;
+  color?: string;
+  strokeWidth?: number;
+}
+
+const HOTSPOT_COLOR_PRESETS = ['#2dd4bf', '#397FE0', '#FFC400', '#EF4444', '#FFFFFF'] as const;
+
+export function getHotspotKind(hs: Pick<ImageHotspot, 'kind'>): ImageHotspotKind {
+  if (hs.kind === 'numbered' || hs.kind === 'arrow' || hs.kind === 'line') {
+    return hs.kind;
+  }
+  return 'point';
+}
+
+export function getHotspotColor(hs: Pick<ImageHotspot, 'color'>): string {
+  if (typeof hs.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(hs.color.trim())) {
+    return hs.color.trim();
+  }
+  return '#2dd4bf';
+}
+
+export function getHotspotStrokeWidth(hs: Pick<ImageHotspot, 'strokeWidth'>): number {
+  const num = typeof hs.strokeWidth === 'number' ? hs.strokeWidth : Number(hs.strokeWidth);
+  if (!Number.isFinite(num)) return 3;
+  return Math.round(Math.max(1, Math.min(12, num)));
+}
+
+export function getHotspotDisplayNumber(hotspots: ImageHotspot[], hotspotId: string): number | null {
+  const target = hotspots.find((h) => h.id === hotspotId);
+  if (!target) return null;
+  const kind = getHotspotKind(target);
+  if (kind === 'arrow' || kind === 'line') return null;
+  let count = 0;
+  for (const hs of hotspots) {
+    if (getHotspotKind(hs) === kind) {
+      count += 1;
+      if (hs.id === hotspotId) return count;
+    }
+  }
+  return null;
 }
 
 export function clampHotspotCoord(value: unknown): number {
@@ -85,13 +129,38 @@ export function normalizeHotspots(raw: unknown): ImageHotspot[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
-    .map((item, idx) => ({
-      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `hs-${idx + 1}`,
-      x: clampHotspotCoord(item.x),
-      y: clampHotspotCoord(item.y),
-      title: typeof item.title === 'string' ? item.title : '',
-      description: typeof item.description === 'string' ? item.description : '',
-    }));
+    .map((item, idx) => {
+      const x = clampHotspotCoord(item.x);
+      const y = clampHotspotCoord(item.y);
+      const kind =
+        item.kind === 'numbered' || item.kind === 'arrow' || item.kind === 'line'
+          ? item.kind
+          : item.kind === 'point'
+          ? 'point'
+          : undefined;
+      const base: ImageHotspot = {
+        id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `hs-${idx + 1}`,
+        x,
+        y,
+        title: typeof item.title === 'string' ? item.title : '',
+        description: typeof item.description === 'string' ? item.description : '',
+      };
+      if (kind && kind !== 'point') {
+        base.kind = kind;
+      }
+      if (kind === 'arrow' || kind === 'line') {
+        base.x2 = item.x2 !== undefined ? clampHotspotCoord(item.x2) : clampHotspotCoord(x + 14);
+        base.y2 = item.y2 !== undefined ? clampHotspotCoord(item.y2) : clampHotspotCoord(y + 10);
+      }
+      if (typeof item.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.color.trim())) {
+        base.color = item.color.trim();
+      }
+      if (item.strokeWidth !== undefined) {
+        const sw = getHotspotStrokeWidth({ strokeWidth: Number(item.strokeWidth) });
+        if (sw !== 3) base.strokeWidth = sw;
+      }
+      return base;
+    });
 }
 
 export interface ImageHotspotEditorProps {
@@ -109,6 +178,13 @@ export interface ImageHotspotEditorProps {
   reusableImagesCount?: number;
 }
 
+type HotspotDragMode =
+  | { type: 'create-vector'; id: string; startX: number; startY: number }
+  | { type: 'move-point'; id: string }
+  | { type: 'move-start'; id: string }
+  | { type: 'move-end'; id: string }
+  | { type: 'move-vector'; id: string; origX: number; origY: number; origX2: number; origY2: number; downX: number; downY: number };
+
 export function ImageHotspotEditor({
   imageUrl,
   imageAlt,
@@ -124,6 +200,9 @@ export function ImageHotspotEditor({
   const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(
     () => hotspots[0]?.id ?? null
   );
+  const [activeTool, setActiveTool] = useState<ImageHotspotKind>('point');
+  const [dragState, setDragState] = useState<HotspotDragMode | null>(null);
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
 
   const safeImageUrl = sanitizeExternalUrl(imageUrl, {
     allowAutoHttps: true,
@@ -133,22 +212,97 @@ export function ImageHotspotEditor({
   const selectedHotspot =
     hotspots.find((h) => h.id === selectedHotspotId) || hotspots[0] || null;
 
-  const handleImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!safeImageUrl) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const x = clampHotspotCoord(((e.clientX - rect.left) / rect.width) * 100);
-    const y = clampHotspotCoord(((e.clientY - rect.top) / rect.height) * 100);
+  const getPercentCoords = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const el = surfaceRef.current;
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: clampHotspotCoord(((clientX - rect.left) / rect.width) * 100),
+      y: clampHotspotCoord(((clientY - rect.top) / rect.height) * 100),
+    };
+  };
+
+  const handleSurfacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!safeImageUrl || e.button !== 0) return;
+    const coords = getPercentCoords(e.clientX, e.clientY);
+    if (!coords) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+
     const nextId = `hs-${Date.now()}-${hotspots.length + 1}`;
+    if (activeTool === 'arrow' || activeTool === 'line') {
+      const label = activeTool === 'arrow' ? 'Nyíl' : 'Vonal';
+      const newVector: ImageHotspot = {
+        id: nextId,
+        kind: activeTool,
+        x: coords.x,
+        y: coords.y,
+        x2: clampHotspotCoord(coords.x + 14),
+        y2: clampHotspotCoord(coords.y + 10),
+        color: '#2dd4bf',
+        strokeWidth: 3,
+        title: `${label} ${hotspots.filter((h) => getHotspotKind(h) === activeTool).length + 1}`,
+        description: '',
+      };
+      onChange({ hotspots: [...hotspots, newVector] });
+      setSelectedHotspotId(nextId);
+      setDragState({ type: 'create-vector', id: nextId, startX: coords.x, startY: coords.y });
+      return;
+    }
+
+    const sameKindCount = hotspots.filter((h) => getHotspotKind(h) === activeTool).length;
     const newHotspot: ImageHotspot = {
       id: nextId,
-      x,
-      y,
-      title: `Pont ${hotspots.length + 1}`,
+      ...(activeTool === 'numbered' ? { kind: 'numbered' as const } : {}),
+      x: coords.x,
+      y: coords.y,
+      title:
+        activeTool === 'numbered'
+          ? `Jelölő ${sameKindCount + 1}`
+          : `Pont ${sameKindCount + 1}`,
       description: '',
     };
     onChange({ hotspots: [...hotspots, newHotspot] });
     setSelectedHotspotId(nextId);
+    setDragState({ type: 'move-point', id: nextId });
+  };
+
+  const handleSurfacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragState) return;
+    const coords = getPercentCoords(e.clientX, e.clientY);
+    if (!coords) return;
+
+    onChange({
+      hotspots: hotspots.map((h) => {
+        if (h.id !== dragState.id) return h;
+        if (dragState.type === 'move-point' || dragState.type === 'move-start') {
+          return { ...h, x: coords.x, y: coords.y };
+        }
+        if (dragState.type === 'move-end' || dragState.type === 'create-vector') {
+          return { ...h, x2: coords.x, y2: coords.y };
+        }
+        if (dragState.type === 'move-vector') {
+          const dx = coords.x - dragState.downX;
+          const dy = coords.y - dragState.downY;
+          return {
+            ...h,
+            x: clampHotspotCoord(dragState.origX + dx),
+            y: clampHotspotCoord(dragState.origY + dy),
+            x2: clampHotspotCoord(dragState.origX2 + dx),
+            y2: clampHotspotCoord(dragState.origY2 + dy),
+          };
+        }
+        return h;
+      }),
+    });
+  };
+
+  const handleSurfacePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragState) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    setDragState(null);
   };
 
   const handleUpdateSelected = (updates: Partial<ImageHotspot>) => {
@@ -197,7 +351,7 @@ export function ImageHotspotEditor({
           </button>
         )}
         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          {hotspots.length} magyarázó pont
+          {hotspots.length} jelölés
         </span>
       </div>
 
@@ -232,57 +386,244 @@ export function ImageHotspotEditor({
 
       {safeImageUrl ? (
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1">
-              <MapPin size={12} className="text-teal-500" />
-              Kattints a képre új magyarázó pont elhelyezéséhez!
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Rajzeszközök">
+              {(
+                [
+                  { id: 'point', label: 'Pont', Icon: MapPin },
+                  { id: 'numbered', label: 'Számozott', Icon: Hash },
+                  { id: 'arrow', label: 'Nyíl', Icon: MoveRight },
+                  { id: 'line', label: 'Vonal', Icon: Minus },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = activeTool === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTool(id)}
+                    aria-pressed={active}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#397FE0] text-white border-[#397FE0] shadow-sm'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-[#397FE0]/60'
+                    }`}
+                  >
+                    <Icon size={12} />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              {activeTool === 'arrow' || activeTool === 'line'
+                ? 'Húzz a képen nyíl/vonal rajzolásához, vagy húzd a végpontokat!'
+                : 'Kattints a képre új jelöléshez, vagy húzd a meglévőt!'}
             </span>
           </div>
-          <div
-            onClick={handleImageClick}
-            className="relative w-full overflow-hidden rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-950/30 cursor-crosshair select-none"
-          >
-            <img
-              src={safeImageUrl}
-              alt={imageAlt || imageCaption || 'Interaktív képmagyarázó'}
-              className="block w-full h-auto max-h-[380px] object-contain mx-auto pointer-events-none"
-            />
-            {hotspots.map((hotspot, index) => {
-              const isSelected = selectedHotspot?.id === hotspot.id;
-              return (
-                <button
-                  key={hotspot.id}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedHotspotId(hotspot.id);
-                  }}
-                  aria-label={`Magyarázó pont ${index + 1}: ${hotspot.title || 'Névtelen pont'}`}
-                  aria-pressed={isSelected}
-                  style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full text-xs font-extrabold flex items-center justify-center border-2 transition-transform cursor-pointer focus:outline-none focus:ring-2 focus:ring-teal-300 ${
-                    isSelected
-                      ? 'bg-[#14b8a6] text-[#051a2e] border-white scale-110 shadow-lg z-20'
-                      : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:scale-105 shadow-md z-10'
-                  }`}
-                >
-                  {index + 1}
-                </button>
-              );
-            })}
+
+          <div className="flex justify-center w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-950/30 overflow-hidden p-1">
+            <div
+              ref={surfaceRef}
+              onPointerDown={handleSurfacePointerDown}
+              onPointerMove={handleSurfacePointerMove}
+              onPointerUp={handleSurfacePointerUp}
+              onPointerCancel={handleSurfacePointerUp}
+              style={{ touchAction: 'none' }}
+              className="relative inline-block max-w-full cursor-crosshair select-none"
+            >
+              <img
+                src={safeImageUrl}
+                alt={imageAlt || imageCaption || 'Interaktív képmagyarázó'}
+                className="block max-w-full h-auto max-h-[380px] pointer-events-none"
+              />
+
+              {/* SVG layer for arrows and lines */}
+              <svg
+                viewBox="0 0 100 100"
+                preserveAspectRatio="none"
+                className="absolute inset-0 w-full h-full pointer-events-none z-10"
+              >
+                <defs>
+                  {hotspots
+                    .filter((h) => getHotspotKind(h) === 'arrow')
+                    .map((h) => {
+                      const col = getHotspotColor(h);
+                      return (
+                        <marker
+                          key={`arrow-marker-${h.id}`}
+                          id={`editor-arrow-${h.id}`}
+                          markerWidth="6"
+                          markerHeight="6"
+                          refX="5"
+                          refY="3"
+                          orient="auto"
+                          markerUnits="strokeWidth"
+                        >
+                          <path d="M0,0.5 L6,3 L0,5.5 Z" fill={col} />
+                        </marker>
+                      );
+                    })}
+                </defs>
+                {hotspots.map((hotspot) => {
+                  const kind = getHotspotKind(hotspot);
+                  if (kind !== 'arrow' && kind !== 'line') return null;
+                  const x2 = clampHotspotCoord(hotspot.x2 ?? hotspot.x + 14);
+                  const y2 = clampHotspotCoord(hotspot.y2 ?? hotspot.y + 10);
+                  const color = getHotspotColor(hotspot);
+                  const sw = getHotspotStrokeWidth(hotspot);
+                  const isSelected = selectedHotspot?.id === hotspot.id;
+                  return (
+                    <g key={`vec-${hotspot.id}`} className="pointer-events-auto cursor-move">
+                      <line
+                        x1={hotspot.x}
+                        y1={hotspot.y}
+                        x2={x2}
+                        y2={y2}
+                        stroke="transparent"
+                        strokeWidth={Math.max(14, sw + 10)}
+                        vectorEffect="non-scaling-stroke"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          const coords = getPercentCoords(e.clientX, e.clientY);
+                          setSelectedHotspotId(hotspot.id);
+                          if (coords && surfaceRef.current) {
+                            surfaceRef.current.setPointerCapture(e.pointerId);
+                            setDragState({
+                              type: 'move-vector',
+                              id: hotspot.id,
+                              origX: hotspot.x,
+                              origY: hotspot.y,
+                              origX2: x2,
+                              origY2: y2,
+                              downX: coords.x,
+                              downY: coords.y,
+                            });
+                          }
+                        }}
+                      />
+                      {isSelected && (
+                        <line
+                          x1={hotspot.x}
+                          y1={hotspot.y}
+                          x2={x2}
+                          y2={y2}
+                          stroke="#ffffff"
+                          strokeWidth={sw + 3}
+                          strokeOpacity={0.55}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      )}
+                      <line
+                        x1={hotspot.x}
+                        y1={hotspot.y}
+                        x2={x2}
+                        y2={y2}
+                        stroke={color}
+                        strokeWidth={sw}
+                        strokeLinecap="round"
+                        vectorEffect="non-scaling-stroke"
+                        markerEnd={kind === 'arrow' ? `url(#editor-arrow-${hotspot.id})` : undefined}
+                      />
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {/* Draggable endpoint handles for selected arrow/line */}
+              {selectedHotspot &&
+                (getHotspotKind(selectedHotspot) === 'arrow' ||
+                  getHotspotKind(selectedHotspot) === 'line') && (() => {
+                  const x2 = clampHotspotCoord(selectedHotspot.x2 ?? selectedHotspot.x + 14);
+                  const y2 = clampHotspotCoord(selectedHotspot.y2 ?? selectedHotspot.y + 10);
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        aria-label="Kezdőpont mozgatása"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          surfaceRef.current?.setPointerCapture(e.pointerId);
+                          setDragState({ type: 'move-start', id: selectedHotspot.id });
+                        }}
+                        style={{ left: `${selectedHotspot.x}%`, top: `${selectedHotspot.y}%` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white border-2 border-[#397FE0] shadow-md z-30 cursor-grab active:cursor-grabbing"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Végpont mozgatása"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          surfaceRef.current?.setPointerCapture(e.pointerId);
+                          setDragState({ type: 'move-end', id: selectedHotspot.id });
+                        }}
+                        style={{ left: `${x2}%`, top: `${y2}%` }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-[#35C6A0] border-2 border-white shadow-md z-30 cursor-grab active:cursor-grabbing"
+                      />
+                    </>
+                  );
+                })()}
+
+              {/* Point & numbered markers */}
+              {hotspots.map((hotspot) => {
+                const kind = getHotspotKind(hotspot);
+                if (kind === 'arrow' || kind === 'line') return null;
+                const isSelected = selectedHotspot?.id === hotspot.id;
+                const displayNum = getHotspotDisplayNumber(hotspots, hotspot.id) ?? 1;
+                const isNumbered = kind === 'numbered';
+                return (
+                  <button
+                    key={hotspot.id}
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      setSelectedHotspotId(hotspot.id);
+                      surfaceRef.current?.setPointerCapture(e.pointerId);
+                      setDragState({ type: 'move-point', id: hotspot.id });
+                    }}
+                    aria-label={`${isNumbered ? 'Számozott jelölő' : 'Magyarázó pont'} ${displayNum}: ${hotspot.title || 'Névtelen'}`}
+                    aria-pressed={isSelected}
+                    style={{ left: `${hotspot.x}%`, top: `${hotspot.y}%` }}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 ${
+                      isNumbered ? 'rounded-lg' : 'rounded-full'
+                    } text-xs font-extrabold flex items-center justify-center border-2 transition-transform cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-teal-300 ${
+                      isSelected
+                        ? isNumbered
+                          ? 'bg-[#397FE0] text-white border-white scale-110 shadow-lg z-20'
+                          : 'bg-[#14b8a6] text-[#051a2e] border-white scale-110 shadow-lg z-20'
+                        : isNumbered
+                        ? 'bg-[#1e3a5f]/95 text-white border-[#60a5fa] hover:scale-105 shadow-md z-10'
+                        : 'bg-[#0b2a4a]/95 text-[#f8fafc] border-[#2dd4bf] hover:scale-105 shadow-md z-10'
+                    }`}
+                  >
+                    {displayNum}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 p-5 text-center text-xs text-slate-500 dark:text-slate-400">
-          Tölts fel egy képet vagy adj meg egy érvényes kép URL-t a magyarázó pontok elhelyezéséhez.
+          Tölts fel egy képet vagy adj meg egy érvényes kép URL-t a jelölések elhelyezéséhez.
         </div>
       )}
 
       {hotspots.length > 0 && (
         <div className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/60 p-3">
           <div className="flex flex-wrap items-center gap-1.5">
-            {hotspots.map((hotspot, index) => {
+            {hotspots.map((hotspot) => {
               const isSelected = selectedHotspot?.id === hotspot.id;
+              const kind = getHotspotKind(hotspot);
+              const num = getHotspotDisplayNumber(hotspots, hotspot.id);
+              const badge =
+                kind === 'arrow'
+                  ? 'Nyíl'
+                  : kind === 'line'
+                  ? 'Vonal'
+                  : kind === 'numbered'
+                  ? `Sz.${num}`
+                  : `#${num}`;
               return (
                 <button
                   key={hotspot.id}
@@ -294,8 +635,8 @@ export function ImageHotspotEditor({
                       : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:border-[#14b8a6]/60'
                   }`}
                 >
-                  <span>#{index + 1}</span>
-                  <span className="max-w-[140px] truncate">{hotspot.title || 'Névtelen pont'}</span>
+                  <span>{badge}</span>
+                  <span className="max-w-[140px] truncate">{hotspot.title || 'Névtelen'}</span>
                 </button>
               );
             })}
@@ -303,9 +644,12 @@ export function ImageHotspotEditor({
 
           {selectedHotspot && (
             <div className="space-y-2 pt-1">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Pozíció: X {selectedHotspot.x}% · Y {selectedHotspot.y}%
+                  {getHotspotKind(selectedHotspot) === 'arrow' ||
+                  getHotspotKind(selectedHotspot) === 'line'
+                    ? `Kezdő: X ${selectedHotspot.x}% · Y ${selectedHotspot.y}% → Vég: X ${clampHotspotCoord(selectedHotspot.x2 ?? selectedHotspot.x + 14)}% · Y ${clampHotspotCoord(selectedHotspot.y2 ?? selectedHotspot.y + 10)}%`
+                    : `Pozíció: X ${selectedHotspot.x}% · Y ${selectedHotspot.y}%`}
                 </span>
                 <button
                   type="button"
@@ -313,14 +657,59 @@ export function ImageHotspotEditor({
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
                 >
                   <Trash2 size={12} />
-                  <span>Pont törlése</span>
+                  <span>Elem törlése</span>
                 </button>
               </div>
+
+              {(getHotspotKind(selectedHotspot) === 'arrow' ||
+                getHotspotKind(selectedHotspot) === 'line') && (
+                <div className="flex flex-wrap items-center gap-3 p-2 rounded-lg bg-white/70 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Szín:</span>
+                    {HOTSPOT_COLOR_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        aria-label={`Szín ${preset}`}
+                        onClick={() => handleUpdateSelected({ color: preset })}
+                        style={{ backgroundColor: preset }}
+                        className={`w-5 h-5 rounded-full border-2 cursor-pointer ${
+                          getHotspotColor(selectedHotspot).toLowerCase() === preset.toLowerCase()
+                            ? 'border-[#397FE0] scale-110'
+                            : 'border-slate-400/60'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      aria-label="Egyedi szín"
+                      value={getHotspotColor(selectedHotspot)}
+                      onChange={(e) => handleUpdateSelected({ color: e.target.value })}
+                      className="w-6 h-6 p-0 border-0 rounded cursor-pointer bg-transparent"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                      Vastagság ({getHotspotStrokeWidth(selectedHotspot)}px):
+                    </span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      value={getHotspotStrokeWidth(selectedHotspot)}
+                      onChange={(e) => handleUpdateSelected({ strokeWidth: Number(e.target.value) })}
+                      className="w-24 accent-[#397FE0] cursor-pointer"
+                    />
+                  </div>
+                </div>
+              )}
+
               <input
                 type="text"
                 value={selectedHotspot.title}
                 onChange={(e) => handleUpdateSelected({ title: e.target.value })}
-                placeholder="Pont címe (pl. Páraáteresztő fólia)"
+                placeholder="Cím / felirat (opcionális)"
                 className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500"
               />
               <textarea
