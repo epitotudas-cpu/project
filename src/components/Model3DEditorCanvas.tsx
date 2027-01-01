@@ -57,6 +57,7 @@ export interface Model3DEditorCanvasProps {
   disableTransformGizmo?: boolean;
   externalGlbSource?: Model3DExternalGlbSource | null;
   selectedExternalObjectId?: string | null;
+  selectedExternalObjectIds?: string[];
   externalNodeOverrides?: Record<string, Model3DExternalNodeTransform>;
   onSelectExternalObject?: (objectId: string | null, opts?: { multi?: boolean }) => void;
   onExternalObjectTransform?: (
@@ -159,6 +160,7 @@ export default function Model3DEditorCanvas({
   disableTransformGizmo = false,
   externalGlbSource = null,
   selectedExternalObjectId = null,
+  selectedExternalObjectIds,
   externalNodeOverrides,
   onSelectExternalObject,
   onExternalObjectTransform,
@@ -184,6 +186,7 @@ export default function Model3DEditorCanvas({
   const threeRef = useRef<typeof THREE | null>(null);
   const contentGroupRef = useRef<THREE.Group | null>(null);
   const externalGroupRef = useRef<THREE.Group | null>(null);
+  const multiBoxHelperGroupRef = useRef<THREE.Group | null>(null);
   const externalBaselinesRef = useRef<Record<string, Model3DExternalNodeTransform>>({});
   const controlsInternalRef = useRef<{
     target: THREE.Vector3;
@@ -519,6 +522,12 @@ export default function Model3DEditorCanvas({
       scene.add(boxHelper);
       boxHelperRef.current = boxHelper;
 
+      const multiBoxHelperGroup = new THREEModule.Group();
+      multiBoxHelperGroup.name = 'EditorMultiBoxHelpers';
+      multiBoxHelperGroup.userData.isEditorHelper = true;
+      scene.add(multiBoxHelperGroup);
+      multiBoxHelperGroupRef.current = multiBoxHelperGroup;
+
       const clippingHelperGroup = new THREEModule.Group();
       clippingHelperGroup.name = 'EditorClippingHelpers';
       clippingHelperGroup.userData.isEditorHelper = true;
@@ -630,7 +639,8 @@ export default function Model3DEditorCanvas({
         if (isGizmoDraggingRef.current || isPreviewActiveRef.current || !canvasEl) return;
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
-        if (Math.hypot(dx, dy) > 5) return;
+        const clickTolerance = e.ctrlKey || e.metaKey || e.shiftKey ? 8 : 5;
+        if (Math.hypot(dx, dy) > clickTolerance) return;
 
         const rect = canvasEl.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
@@ -852,6 +862,13 @@ export default function Model3DEditorCanvas({
       if (boxHelperRef.current) {
         boxHelperRef.current.dispose();
         boxHelperRef.current = null;
+      }
+      if (multiBoxHelperGroupRef.current) {
+        multiBoxHelperGroupRef.current.children.forEach((child) => {
+          (child as THREE.BoxHelper).dispose?.();
+        });
+        multiBoxHelperGroupRef.current.clear();
+        multiBoxHelperGroupRef.current = null;
       }
       if (controls) {
         if (scheduleRenderLocal) {
@@ -1361,16 +1378,37 @@ export default function Model3DEditorCanvas({
         boxHelperRef.current.visible = false;
       }
     }
+    if (multiBoxHelperGroupRef.current) {
+      multiBoxHelperGroupRef.current.children.forEach((child) => {
+        (child as THREE.BoxHelper).update?.();
+      });
+    }
     scheduleRenderRef.current?.();
   }, [externalNodeOverrides, objects.length, externalLoading, selectedExternalObjectId]);
 
   useEffect(() => {
+    const THREEModule = threeRef.current;
     const extGroup = externalGroupRef.current;
     const boxHelper = boxHelperRef.current;
+    const multiGroup = multiBoxHelperGroupRef.current;
     const transform = transformRef.current;
-    if (!extGroup || !boxHelper || objects.length > 0) return;
+    if (!THREEModule || !extGroup || !boxHelper || objects.length > 0) return;
 
-    if (!selectedExternalObjectId) {
+    if (multiGroup) {
+      multiGroup.children.forEach((child) => {
+        (child as THREE.BoxHelper).dispose?.();
+      });
+      multiGroup.clear();
+    }
+
+    const activeIds =
+      selectedExternalObjectIds && selectedExternalObjectIds.length > 0
+        ? selectedExternalObjectIds
+        : selectedExternalObjectId
+        ? [selectedExternalObjectId]
+        : [];
+
+    if (activeIds.length === 0) {
       boxHelper.visible = false;
       if (transform && transform.object && !transform.object.userData?.objectId) {
         transform.detach();
@@ -1379,25 +1417,40 @@ export default function Model3DEditorCanvas({
       return;
     }
 
-    let matched: THREE.Object3D | null = null;
-    if (selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID) {
-      matched = extGroup.children.length > 0 ? extGroup : null;
-    } else {
-      extGroup.traverse((obj) => {
-        if (!matched && obj.name === selectedExternalObjectId) {
-          matched = obj;
-        }
-      });
-    }
-    if (matched && (matched as THREE.Object3D).visible) {
-      const targetNode = matched as THREE.Object3D;
-      boxHelper.setFromObject(targetNode);
-      boxHelper.visible = !isPreviewActiveRef.current && !disableTransformGizmoRef.current;
+    const showHelpers = !isPreviewActiveRef.current && !disableTransformGizmoRef.current;
+    const primaryId = activeIds[0];
+    let primaryNode: THREE.Object3D | null = null;
+
+    activeIds.forEach((id, idx) => {
+      let matched: THREE.Object3D | null = null;
+      if (id === WHOLE_EXTERNAL_MODEL_ID) {
+        matched = extGroup.children.length > 0 ? extGroup : null;
+      } else {
+        extGroup.traverse((obj) => {
+          if (!matched && obj.name === id) {
+            matched = obj;
+          }
+        });
+      }
+      if (!matched || !(matched as THREE.Object3D).visible) return;
+      const node = matched as THREE.Object3D;
+      if (idx === 0 && id === primaryId) {
+        primaryNode = node;
+      } else if (multiGroup && showHelpers) {
+        const helper = new THREEModule.BoxHelper(node, 0x38bdf8);
+        helper.userData.isEditorHelper = true;
+        multiGroup.add(helper);
+      }
+    });
+
+    if (primaryNode) {
+      boxHelper.setFromObject(primaryNode);
+      boxHelper.visible = showHelpers;
       if (transform) {
         if (isPreviewActiveRef.current || disableTransformGizmoRef.current) {
           transform.detach();
-        } else if (transform.object !== targetNode) {
-          transform.attach(targetNode);
+        } else if (transform.object !== primaryNode) {
+          transform.attach(primaryNode);
         }
       }
     } else {
@@ -1405,7 +1458,15 @@ export default function Model3DEditorCanvas({
       transform?.detach();
     }
     scheduleRenderRef.current?.();
-  }, [selectedExternalObjectId, externalNodeOverrides, objects.length, externalLoading, disableTransformGizmo, animationPreview?.active]);
+  }, [
+    selectedExternalObjectId,
+    selectedExternalObjectIds,
+    externalNodeOverrides,
+    objects.length,
+    externalLoading,
+    disableTransformGizmo,
+    animationPreview?.active,
+  ]);
 
   return (
     <div
