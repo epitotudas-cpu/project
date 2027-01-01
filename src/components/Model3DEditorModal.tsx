@@ -2058,6 +2058,7 @@ export default function Model3DEditorModal({
             disableTransformGizmo={isTaskPreviewActive}
             externalGlbSource={externalGlbSource}
             selectedExternalObjectId={selectedExternalObjectId}
+            selectedExternalObjectIds={selectedExternalObjectIds}
             externalNodeOverrides={externalNodeOverrides}
             onSelectExternalObject={handleSelectExternalObject}
             onExternalNodeBaselines={(baselines) => {
@@ -2066,20 +2067,59 @@ export default function Model3DEditorModal({
             }}
             onExternalObjectTransform={(nodeName, nextTransform) => {
               setExternalNodeOverrides((prev) => {
-                const current = prev[nodeName] ??
-                  externalNodeBaselines[nodeName] ?? {
-                    position: { x: 0, y: 0, z: 0 },
-                    rotation: { x: 0, y: 0, z: 0 },
-                    scale: { x: 1, y: 1, z: 1 },
-                    visible: true,
-                  };
-                return {
-                  ...prev,
-                  [nodeName]: {
-                    ...current,
-                    ...nextTransform,
-                  },
+                const defaultSpec: Model3DExternalNodeTransform = {
+                  position: { x: 0, y: 0, z: 0 },
+                  rotation: { x: 0, y: 0, z: 0 },
+                  scale: { x: 1, y: 1, z: 1 },
+                  visible: true,
                 };
+                const current = prev[nodeName] ?? externalNodeBaselines[nodeName] ?? defaultSpec;
+                if (
+                  nodeName === WHOLE_EXTERNAL_MODEL_ID ||
+                  selectedExternalObjectIds.length <= 1 ||
+                  !selectedExternalObjectIds.includes(nodeName)
+                ) {
+                  return {
+                    ...prev,
+                    [nodeName]: {
+                      ...current,
+                      ...nextTransform,
+                    },
+                  };
+                }
+                const dx = nextTransform.position.x - current.position.x;
+                const dy = nextTransform.position.y - current.position.y;
+                const dz = nextTransform.position.z - current.position.z;
+                const drx = nextTransform.rotation.x - current.rotation.x;
+                const dry = nextTransform.rotation.y - current.rotation.y;
+                const drz = nextTransform.rotation.z - current.rotation.z;
+                const sxRatio = current.scale.x !== 0 ? nextTransform.scale.x / current.scale.x : 1;
+                const syRatio = current.scale.y !== 0 ? nextTransform.scale.y / current.scale.y : 1;
+                const szRatio = current.scale.z !== 0 ? nextTransform.scale.z / current.scale.z : 1;
+                const next = { ...prev, [nodeName]: { ...current, ...nextTransform } };
+                selectedExternalObjectIds.forEach((id) => {
+                  if (id === nodeName || id === WHOLE_EXTERNAL_MODEL_ID) return;
+                  const cur = prev[id] ?? externalNodeBaselines[id] ?? defaultSpec;
+                  next[id] = {
+                    ...cur,
+                    position: {
+                      x: cur.position.x + dx,
+                      y: cur.position.y + dy,
+                      z: cur.position.z + dz,
+                    },
+                    rotation: {
+                      x: cur.rotation.x + drx,
+                      y: cur.rotation.y + dry,
+                      z: cur.rotation.z + drz,
+                    },
+                    scale: {
+                      x: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.x * sxRatio),
+                      y: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.y * syRatio),
+                      z: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.z * szRatio),
+                    },
+                  };
+                });
+                return next;
               });
             }}
             onExternalGlbLoaded={(names) => {
@@ -5424,17 +5464,66 @@ export default function Model3DEditorModal({
               updater: (cur: Model3DExternalNodeTransform) => Model3DExternalNodeTransform,
             ) => {
               setExternalNodeOverrides((prev) => {
-                const cur = prev[selectedExternalObjectId] ??
-                  externalNodeBaselines[selectedExternalObjectId] ?? {
-                    position: { x: 0, y: 0, z: 0 },
-                    rotation: { x: 0, y: 0, z: 0 },
-                    scale: { x: 1, y: 1, z: 1 },
-                    visible: true,
-                  };
-                return {
-                  ...prev,
-                  [selectedExternalObjectId]: updater(cur),
+                const defaultSpec: Model3DExternalNodeTransform = {
+                  position: { x: 0, y: 0, z: 0 },
+                  rotation: { x: 0, y: 0, z: 0 },
+                  scale: { x: 1, y: 1, z: 1 },
+                  visible: true,
                 };
+                const primaryCur =
+                  prev[selectedExternalObjectId] ??
+                  externalNodeBaselines[selectedExternalObjectId] ??
+                  defaultSpec;
+                const primaryNext = updater(primaryCur);
+
+                if (
+                  selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID ||
+                  selectedExternalObjectIds.length <= 1
+                ) {
+                  return {
+                    ...prev,
+                    [selectedExternalObjectId]: primaryNext,
+                  };
+                }
+
+                const dx = primaryNext.position.x - primaryCur.position.x;
+                const dy = primaryNext.position.y - primaryCur.position.y;
+                const dz = primaryNext.position.z - primaryCur.position.z;
+                const drx = primaryNext.rotation.x - primaryCur.rotation.x;
+                const dry = primaryNext.rotation.y - primaryCur.rotation.y;
+                const drz = primaryNext.rotation.z - primaryCur.rotation.z;
+                const sxRatio =
+                  primaryCur.scale.x !== 0 ? primaryNext.scale.x / primaryCur.scale.x : 1;
+                const syRatio =
+                  primaryCur.scale.y !== 0 ? primaryNext.scale.y / primaryCur.scale.y : 1;
+                const szRatio =
+                  primaryCur.scale.z !== 0 ? primaryNext.scale.z / primaryCur.scale.z : 1;
+                const visChanged = primaryNext.visible !== primaryCur.visible;
+
+                const next = { ...prev, [selectedExternalObjectId]: primaryNext };
+                selectedExternalObjectIds.forEach((id) => {
+                  if (id === selectedExternalObjectId || id === WHOLE_EXTERNAL_MODEL_ID) return;
+                  const cur = prev[id] ?? externalNodeBaselines[id] ?? defaultSpec;
+                  next[id] = {
+                    position: {
+                      x: cur.position.x + dx,
+                      y: cur.position.y + dy,
+                      z: cur.position.z + dz,
+                    },
+                    rotation: {
+                      x: cur.rotation.x + drx,
+                      y: cur.rotation.y + dry,
+                      z: cur.rotation.z + drz,
+                    },
+                    scale: {
+                      x: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.x * sxRatio),
+                      y: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.y * syRatio),
+                      z: Math.max(MIN_GEOMETRY_SIZE_METERS, cur.scale.z * szRatio),
+                    },
+                    visible: visChanged ? primaryNext.visible : cur.visible,
+                  };
+                });
+                return next;
               });
             };
             const isWholeModel = selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID;
