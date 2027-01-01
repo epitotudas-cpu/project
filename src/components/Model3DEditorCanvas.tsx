@@ -606,6 +606,9 @@ export default function Model3DEditorCanvas({
       const raycaster = new THREEModule.Raycaster();
       const pointerDownPos = { x: 0, y: 0 };
       onPointerDown = (e: PointerEvent) => {
+        if (e.button === 2) {
+          e.preventDefault();
+        }
         pointerDownPos.x = e.clientX;
         pointerDownPos.y = e.clientY;
         scheduleRenderLocal?.();
@@ -1405,7 +1408,13 @@ export default function Model3DEditorCanvas({
   }, [selectedExternalObjectId, externalNodeOverrides, objects.length, externalLoading, disableTransformGizmo, animationPreview?.active]);
 
   return (
-    <div className="relative w-full h-full min-h-[300px] bg-[#0f172a] overflow-hidden">
+    <div
+      className="relative w-full h-full min-h-[300px] bg-[#0f172a] overflow-hidden select-none"
+      onContextMenu={(e) => e.preventDefault()}
+      onMouseDown={(e) => {
+        if (e.button === 2) e.preventDefault();
+      }}
+    >
       <div ref={mountRef} className="w-full h-full touch-none" />
       {externalLoading && (
         <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#303238]/90 border border-[#55575E] text-[11px] font-semibold text-[#E2E4E8] pointer-events-none">

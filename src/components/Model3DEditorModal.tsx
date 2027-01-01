@@ -628,6 +628,18 @@ export default function Model3DEditorModal({
   );
   const isTaskPreviewActive = rightPanelTab === 'tasks' && taskPreviewId !== null;
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
+  const hasUnsavedEditorWork =
+    isDirty || Object.keys(externalNodeOverrides).length > 0 || Boolean(localGlbFile);
+
+  useEffect(() => {
+    if (!isOpen || !hasUnsavedEditorWork) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [isOpen, hasUnsavedEditorWork]);
 
   const stopProcessPreview = useCallback(() => {
     if (previewTimerRef.current !== null) {
@@ -1096,6 +1108,17 @@ export default function Model3DEditorModal({
       role="dialog"
       aria-modal="true"
       aria-label="3D Szerkesztő Stúdió"
+      onContextMenu={(e) => {
+        const el = e.target as HTMLElement | null;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+        e.preventDefault();
+      }}
+      onMouseDown={(e) => {
+        if (e.button !== 2) return;
+        const el = e.target as HTMLElement | null;
+        if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) return;
+        e.preventDefault();
+      }}
     >
       {/* Top Toolbar */}
       <header className="shrink-0 min-h-14 border-b border-[#55575E]/70 bg-[#303238] px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
