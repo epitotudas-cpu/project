@@ -115,6 +115,12 @@ interface ReusableVideoItem {
   sources: string[];
 }
 
+interface ReusableModelItem {
+  url: string;
+  title: string;
+  sources: string[];
+}
+
 const MAX_STUDIO_HISTORY = 40;
 const TYPING_DEBOUNCE_MS = 450;
 
@@ -381,9 +387,11 @@ export default function EditCourseModal({
   const [blockUploadingId, setBlockUploadingId] = useState<string | null>(null);
   const [blockUploadErrors, setBlockUploadErrors] = useState<Record<string, string>>({});
   const [sessionUploadedImages, setSessionUploadedImages] = useState<string[]>([]);
+  const [sessionUploadedModels, setSessionUploadedModels] = useState<Array<{ url: string; title: string }>>([]);
   const [imageDimensions, setImageDimensions] = useState<Record<string, { width: number; height: number }>>({});
   const [mediaPickerTarget, setMediaPickerTarget] = useState<MediaPickerTarget>(null);
   const [videoPickerTarget, setVideoPickerTarget] = useState<VideoPickerTarget>(null);
+  const [modelPickerTarget, setModelPickerTarget] = useState<{ chapterId: string; blockId: string } | null>(null);
   const featuredImageInputRef = useRef<HTMLInputElement | null>(null);
   const chapterImageInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -418,8 +426,10 @@ export default function EditCourseModal({
     setBlockUploadingId(null);
     setBlockUploadErrors({});
     setSessionUploadedImages([]);
+    setSessionUploadedModels([]);
     setMediaPickerTarget(null);
     setVideoPickerTarget(null);
+    setModelPickerTarget(null);
     if (course) {
       const initTitle = course.title || '';
       const initExcerpt = course.excerpt || '';
@@ -976,6 +986,45 @@ export default function EditCourseModal({
     return Array.from(map.values());
   })();
 
+  const reusableModels: ReusableModelItem[] = (() => {
+    const map = new Map<string, ReusableModelItem>();
+    const addModel = (rawUrl: string | undefined, rawTitle: string | undefined, sourceLabel: string) => {
+      const trimmed = (rawUrl || '').trim();
+      if (!trimmed) return;
+      const safe = sanitizeExternalUrl(trimmed, { allowAutoHttps: true, allowRelative: true });
+      if (!safe) return;
+      const existing = map.get(safe);
+      if (existing) {
+        if (!existing.sources.includes(sourceLabel)) {
+          existing.sources.push(sourceLabel);
+        }
+        if (!existing.title && rawTitle?.trim()) {
+          existing.title = rawTitle.trim();
+        }
+      } else {
+        map.set(safe, {
+          url: safe,
+          title: rawTitle?.trim() || '',
+          sources: [sourceLabel],
+        });
+      }
+    };
+
+    chapters.forEach((chap, idx) => {
+      if (chap.content) {
+        const blocks = parseBlocksFromContent(chap.content).blocks;
+        blocks.forEach((blk) => {
+          if (blk.type === 'model_3d') {
+            addModel(blk.modelUrl, blk.title, `${idx + 1}. fejezet • 3D modell`);
+          }
+        });
+      }
+    });
+    sessionUploadedModels.forEach((m) => addModel(m.url, m.title, 'Munkamenetben feltöltve'));
+
+    return Array.from(map.values());
+  })();
+
   const handleAddChapter = () => {
     flushPendingHistory();
     immediateHistoryRef.current = true;
@@ -1244,6 +1293,11 @@ export default function EditCourseModal({
     try {
       const uploaded = await uploadLearning3dModel(file, { partnerId });
       immediateHistoryRef.current = true;
+      setSessionUploadedModels((prev) =>
+        prev.some((m) => m.url === uploaded.url)
+          ? prev
+          : [...prev, { url: uploaded.url, title: file.name }],
+      );
       setChapters((prev) =>
         prev.map((c) => {
           if (c.id !== targetChapterId) return c;
@@ -1364,6 +1418,31 @@ export default function EditCourseModal({
       );
     }
     setVideoPickerTarget(null);
+  };
+
+  const handleSelectReusableModel = (item: ReusableModelItem) => {
+    if (!modelPickerTarget) return;
+    flushPendingHistory();
+    immediateHistoryRef.current = true;
+    const { chapterId, blockId } = modelPickerTarget;
+    setChapters((prev) =>
+      prev.map((c) => {
+        if (c.id !== chapterId) return c;
+        const blocks = parseBlocksFromContent(c.content || '').blocks;
+        const nextBlocks = blocks.map((b) =>
+          b.id === blockId
+            ? {
+                ...b,
+                modelUrl: item.url,
+                modelFormat: 'glb' as const,
+                ...( !b.title?.trim() && item.title ? { title: item.title } : {} ),
+              }
+            : b
+        );
+        return { ...c, content: serializeCourseBlocks(nextBlocks) };
+      })
+    );
+    setModelPickerTarget(null);
   };
 
   const handleAddKeyTerm = () => {
@@ -3060,7 +3139,26 @@ export default function EditCourseModal({
                                     <label className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
                                       Modell URL (.glb)
                                     </label>
-                                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30 hover:bg-[#14b8a6]/25 transition-colors cursor-pointer">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setModelPickerTarget({
+                                            chapterId: activeChapter.id,
+                                            blockId: block.id,
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer"
+                                        style={{
+                                          backgroundColor: innerCardBg,
+                                          borderColor: cardBorder,
+                                          color: textColor,
+                                        }}
+                                      >
+                                        <FolderOpen size={11} />
+                                        <span>Korábbi 3D modell ({reusableModels.length})</span>
+                                      </button>
+                                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#14b8a6]/15 text-[#2dd4bf] border border-[#14b8a6]/30 hover:bg-[#14b8a6]/25 transition-colors cursor-pointer">
                                       <Upload size={11} />
                                       <span>
                                         {isBlockUploading
@@ -3076,7 +3174,8 @@ export default function EditCourseModal({
                                         onChange={(e) => handleBlock3dModelUpload(block.id, e)}
                                         className="hidden"
                                       />
-                                    </label>
+                                      </label>
+                                    </div>
                                   </div>
                                   {blockUploadErr && (
                                     <p className="text-[11px] text-red-400 font-medium mb-1.5">
@@ -3973,6 +4072,86 @@ export default function EditCourseModal({
                       </div>
                       <div className="text-xs truncate" style={{ color: mutedTextColor }}>
                         {item.rawUrl}
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-xs font-bold" style={{ color: badgeTextColor }}>
+                      Kiválasztás
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {modelPickerTarget && (
+        <div
+          className="fixed inset-0 z-[10002] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+          onClick={() => setModelPickerTarget(null)}
+        >
+          <div
+            className="w-full max-w-xl max-h-[80vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden"
+            style={{ backgroundColor: surfaceBg, borderColor: cardBorder }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="px-5 py-3.5 border-b flex items-center justify-between gap-3"
+              style={{ borderColor: cardBorder }}
+            >
+              <div>
+                <h3 className="text-sm font-bold" style={{ color: textColor }}>
+                  Korábbi 3D modellek kiválasztása
+                </h3>
+                <p className="text-[11px]" style={{ color: mutedTextColor }}>
+                  Válassz a tananyag fejezeteiben vagy a munkamenetben már hivatkozott GLB modellek közül.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModelPickerTarget(null)}
+                className="p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
+                style={{ color: mutedTextColor }}
+                aria-label="Bezárás"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1 space-y-2.5">
+              {reusableModels.length === 0 ? (
+                <div className="py-8 text-center text-xs" style={{ color: mutedTextColor }}>
+                  Még nincs korábban hivatkozott 3D GLB modell ebben a tananyagban.
+                </div>
+              ) : (
+                reusableModels.map((item) => (
+                  <button
+                    key={item.url}
+                    type="button"
+                    onClick={() => handleSelectReusableModel(item)}
+                    className="w-full text-left rounded-xl border p-3 transition-all hover:ring-2 cursor-pointer flex items-center justify-between gap-3"
+                    style={{ backgroundColor: innerCardBg, borderColor: cardBorder }}
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded"
+                          style={{ backgroundColor: `${cardHighlight}20`, color: badgeTextColor }}
+                        >
+                          GLB
+                        </span>
+                        {item.title && (
+                          <span className="text-xs font-bold truncate" style={{ color: textColor }}>
+                            {item.title}
+                          </span>
+                        )}
+                        {item.sources.map((src) => (
+                          <span key={src} className="text-[11px] font-semibold" style={{ color: mutedTextColor }}>
+                            {src}
+                          </span>
+                        ))}
+                      </div>
+                      <div className="text-xs truncate" style={{ color: mutedTextColor }}>
+                        {item.url}
                       </div>
                     </div>
                     <span className="shrink-0 text-xs font-bold" style={{ color: badgeTextColor }}>

@@ -52,7 +52,11 @@ import Model3DEditorCanvas, {
   type Model3DEditorCameraApi,
 } from './Model3DEditorCanvas';
 import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
-import { uploadLearning3dModel } from '../services/learning3dModelService';
+import {
+  MAX_LEARNING_3D_MODEL_BYTES,
+  uploadLearning3dModel,
+  validateGlbHeaderClient,
+} from '../services/learning3dModelService';
 import {
   MAX_SCENE_OBJECTS,
   MIN_GEOMETRY_SIZE_METERS,
@@ -92,7 +96,6 @@ import {
   evaluateErrorIdentificationObjectSelection,
   evaluateErrorIdentificationTask,
   evaluateProcessDecisionTask,
-  extractUniqueGlbMeshNodeNames,
   MAX_DECISION_OPTIONS,
   MIN_DECISION_OPTIONS,
   MAX_ERROR_DIAGNOSIS_OPTIONS,
@@ -424,10 +427,10 @@ export default function Model3DEditorModal({
   const [newTaskAnimationStepId, setNewTaskAnimationStepId] = useState('');
   const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
   const [externalGlbNodeNames, setExternalGlbNodeNames] = useState<string[]>([]);
-  const [externalGlbLoading, setExternalGlbLoading] = useState(false);
   const [externalGlbError, setExternalGlbError] = useState<string | null>(null);
   const [externalGlbSearch, setExternalGlbSearch] = useState('');
   const [selectedExternalObjectId, setSelectedExternalObjectId] = useState<string | null>(null);
+  const [localGlbFile, setLocalGlbFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
@@ -513,92 +516,63 @@ export default function Model3DEditorModal({
     setExternalGlbError(null);
     setExternalGlbSearch('');
     setSelectedExternalObjectId(null);
+    setLocalGlbFile(null);
+    setExternalGlbError(null);
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
 
-  useEffect(() => {
-    if (!isOpen || !externalModelUrl || project.objects.length > 0) return;
-    const trimmedUrl = externalModelUrl.trim();
-    if (!trimmedUrl) return;
+  const externalGlbSource = useMemo(() => {
+    if (!isOpen || project.objects.length > 0) return null;
+    if (localGlbFile) {
+      return { buffer: localGlbFile.buffer };
+    }
+    const trimmedUrl = externalModelUrl?.trim();
+    if (trimmedUrl) {
+      return { url: trimmedUrl };
+    }
+    return null;
+  }, [isOpen, project.objects.length, localGlbFile, externalModelUrl]);
 
-    let cancelled = false;
-    const abortController = new AbortController();
-    setExternalGlbLoading(true);
+  const handleLocalGlbFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setSaveError(null);
+    setSaveNotice(null);
     setExternalGlbError(null);
 
-    (async () => {
-      try {
-        const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
-          import('three/examples/jsm/loaders/GLTFLoader.js'),
-          import('three/examples/jsm/loaders/DRACOLoader.js'),
-        ]);
-        const response = await fetch(trimmedUrl, { signal: abortController.signal });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-        const buffer = await response.arrayBuffer();
-        if (cancelled) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      setExternalGlbError('Csak .glb kiterjesztésű bináris 3D modell tölthető be.');
+      return;
+    }
+    if (file.size <= 0 || file.size > MAX_LEARNING_3D_MODEL_BYTES) {
+      setExternalGlbError('A GLB fájl mérete 1 bájt és 20 MB között lehet.');
+      return;
+    }
+    if (project.objects.length > 0) {
+      setExternalGlbError(
+        'Helyi GLB megnyitásához előbb töröld a saját primitív objektumokat (vagy nyiss egy üres 3D blokkot).',
+      );
+      return;
+    }
 
-        const dracoLoader = new DRACOLoader();
-        dracoLoader.setDecoderPath('/draco/gltf/');
-        const gltfLoader = new GLTFLoader();
-        gltfLoader.setDRACOLoader(dracoLoader);
-
-        try {
-          const gltf = await new Promise<{
-            scene: {
-              traverse: (
-                cb: (obj: {
-                  name?: string;
-                  isMesh?: boolean;
-                  geometry?: { dispose?: () => void };
-                  material?: unknown;
-                }) => void,
-              ) => void;
-            };
-          }>((resolve, reject) => {
-            gltfLoader.parse(buffer, '', resolve, reject);
-          });
-
-          if (!cancelled) {
-            const names = extractUniqueGlbMeshNodeNames(gltf.scene);
-            setExternalGlbNodeNames(names);
-            setProject((prev) =>
-              prev.objects.length === 0 ? { ...prev, externalObjectIds: names } : prev,
-            );
-          }
-
-          gltf.scene.traverse((obj) => {
-            obj.geometry?.dispose?.();
-            if (Array.isArray(obj.material)) {
-              obj.material.forEach((m) => (m as { dispose?: () => void })?.dispose?.());
-            } else if (obj.material) {
-              (obj.material as { dispose?: () => void }).dispose?.();
-            }
-          });
-        } finally {
-          dracoLoader.dispose();
-        }
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof Error && err.name === 'AbortError') return;
-        setExternalGlbError(
-          err instanceof Error && err.message
-            ? `Külső GLB objektumok beolvasása sikertelen (${err.message}).`
-            : 'Külső GLB objektumok beolvasása sikertelen.',
-        );
-      } finally {
-        if (!cancelled) {
-          setExternalGlbLoading(false);
-        }
+    try {
+      const buffer = await file.arrayBuffer();
+      const headerSlice = new Uint8Array(buffer, 0, Math.min(12, buffer.byteLength));
+      const headerErr = validateGlbHeaderClient(headerSlice, file.size);
+      if (headerErr) {
+        setExternalGlbError(headerErr);
+        return;
       }
-    })();
-
-    return () => {
-      cancelled = true;
-      abortController.abort();
-    };
-  }, [isOpen, externalModelUrl, project.objects.length]);
+      setSelectedExternalObjectId(null);
+      setExternalGlbNodeNames([]);
+      setLocalGlbFile({ name: file.name, buffer });
+      setSaveNotice(`Helyi GLB betöltve előnézetre: ${file.name} (R2-feltöltés nélkül).`);
+    } catch {
+      setExternalGlbError('A helyi GLB fájl beolvasása sikertelen.');
+    }
+  };
 
   const currentProjectJson = useMemo(() => serializeSceneProjectToJson(project), [project]);
   const sortedLayers = useMemo(
@@ -1199,6 +1173,21 @@ export default function Model3DEditorModal({
             <RotateCcw size={13} />
             <span>Alapnézet</span>
           </button>
+
+          <label
+            title="Helyi .glb fájl megnyitása előnézetre és feladatokhoz (R2 feltöltés nélkül)"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-[#55575E] bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0] hover:text-white cursor-pointer transition-colors"
+          >
+            <Upload size={13} className="text-[#35C6A0]" />
+            <span>Helyi GLB megnyitása</span>
+            <input
+              type="file"
+              accept=".glb,model/gltf-binary"
+              disabled={isSaving || isExporting || isUploadingGlb}
+              onChange={(e) => void handleLocalGlbFileChange(e)}
+              className="hidden"
+            />
+          </label>
 
           <button
             type="button"
@@ -1948,6 +1937,16 @@ export default function Model3DEditorModal({
             clippingPlanes={project.clippingPlanes}
             animationPreview={canvasAnimationPreview}
             disableTransformGizmo={isTaskPreviewActive}
+            externalGlbSource={externalGlbSource}
+            selectedExternalObjectId={selectedExternalObjectId}
+            onSelectExternalObject={(objId) => setSelectedExternalObjectId(objId)}
+            onExternalGlbLoaded={(names) => {
+              setExternalGlbNodeNames(names);
+              setProject((prev) =>
+                prev.objects.length === 0 ? { ...prev, externalObjectIds: names } : prev,
+              );
+            }}
+            onExternalGlbError={(msg) => setExternalGlbError(msg)}
             selectedObjectId={selectedObject?.id ?? null}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
@@ -2758,7 +2757,7 @@ export default function Model3DEditorModal({
               </div>
 
               {project.objects.length === 0 &&
-                (externalModelUrl || externalGlbNodeNames.length > 0) && (() => {
+                (externalModelUrl || localGlbFile || externalGlbNodeNames.length > 0 || externalGlbError) && (() => {
                   const query = externalGlbSearch.trim().toLowerCase();
                   const filteredNodes = query
                     ? externalGlbNodeNames.filter((n) => n.toLowerCase().includes(query))
@@ -2773,8 +2772,10 @@ export default function Model3DEditorModal({
                         <span className="text-[11px] font-bold text-[#E2E4E8]">
                           Külső GLB objektumok ({externalGlbNodeNames.length} db)
                         </span>
-                        {externalGlbLoading && (
-                          <span className="text-[10px] text-[#35C6A0]">Betöltés...</span>
+                        {localGlbFile && (
+                          <span className="text-[10px] text-[#35C6A0] truncate max-w-[120px]" title={localGlbFile.name}>
+                            {localGlbFile.name}
+                          </span>
                         )}
                       </div>
                       {externalGlbError && (

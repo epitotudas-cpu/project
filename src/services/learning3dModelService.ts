@@ -17,16 +17,30 @@ export interface UploadedLearning3dModel {
   scope: 'admin' | 'partner';
 }
 
-function getLearning3dModelsFunctionConfig(): { url: string; anonKey: string } {
-  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/+$/, '');
-  const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
-  if (!supabaseUrl || !anonKey) {
-    throw new Error('Hiányzó Supabase klienskonfiguráció a 3D modellfeltöltéshez.');
+async function invokeLearning3dModelsFunction(
+  payload: Record<string, unknown>,
+  networkErrorMessage: string,
+): Promise<Record<string, unknown>> {
+  let result: { data: unknown; error: unknown };
+  try {
+    result = await supabase.functions.invoke('learning-3d-models', {
+      body: payload,
+    });
+  } catch {
+    throw new Error(networkErrorMessage);
   }
-  return {
-    url: `${supabaseUrl}/functions/v1/learning-3d-models`,
-    anonKey,
-  };
+  const { data, error } = result;
+  if (error) {
+    const ctx = (error as { context?: Response }).context;
+    if (ctx && typeof ctx.status === 'number') {
+      const errBody = (await ctx.json().catch(() => ({}))) as Record<string, unknown>;
+      const serverError = typeof errBody?.error === 'string' ? errBody.error : undefined;
+      throw new Error(mapHttpError(ctx.status, serverError));
+    }
+    const msg = error instanceof Error ? error.message : '';
+    throw new Error(msg || networkErrorMessage);
+  }
+  return (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
 }
 
 export function validateGlbHeaderClient(bytes: Uint8Array, expectedSize: number): string | null {
@@ -108,40 +122,24 @@ export async function uploadLearning3dModel(
     throw new Error('A 3D modell feltöltéséhez aktív bejelentkezés szükséges.');
   }
 
-  const { url, anonKey } = getLearning3dModelsFunctionConfig();
-  const authHeaders = {
-    Authorization: `Bearer ${accessToken}`,
-    apikey: anonKey,
-    'Content-Type': 'application/json',
-  };
-
-  let presignResponse: Response;
-  try {
-    presignResponse = await fetch(url, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        action: 'presign',
-        fileName: file.name,
-        mimeType: normalizedMime || 'model/gltf-binary',
-        fileSize: file.size,
-        headerBase64: bytesToBase64(headerBytes),
-        ...(partnerId ? { partnerId } : {}),
-      }),
-    });
-  } catch {
-    throw new Error('Hálózati hiba történt a feltöltési kérelem előkészítésekor.');
-  }
-
-  const presignBody = (await presignResponse.json().catch(() => ({}))) as Record<string, unknown>;
+  const presignBody = await invokeLearning3dModelsFunction(
+    {
+      action: 'presign',
+      fileName: file.name,
+      mimeType: normalizedMime || 'model/gltf-binary',
+      fileSize: file.size,
+      headerBase64: bytesToBase64(headerBytes),
+      ...(partnerId ? { partnerId } : {}),
+    },
+    'Hálózati hiba történt a feltöltési kérelem előkészítésekor.',
+  );
   if (
-    !presignResponse.ok ||
     presignBody?.success !== true ||
     typeof presignBody?.uploadUrl !== 'string' ||
     typeof presignBody?.objectKey !== 'string'
   ) {
     const serverError = typeof presignBody?.error === 'string' ? presignBody.error : undefined;
-    throw new Error(mapHttpError(presignResponse.status, serverError));
+    throw new Error(serverError || 'A 3D modell feltöltése sikertelen.');
   }
 
   let r2Response: Response;
@@ -166,30 +164,21 @@ export async function uploadLearning3dModel(
     throw new Error(`A 3D modell tárhelyre történő feltöltése sikertelen (HTTP ${r2Response.status}).`);
   }
 
-  let confirmResponse: Response;
-  try {
-    confirmResponse = await fetch(url, {
-      method: 'POST',
-      headers: authHeaders,
-      body: JSON.stringify({
-        action: 'confirm',
-        objectKey: presignBody.objectKey,
-        ...(partnerId ? { partnerId } : {}),
-      }),
-    });
-  } catch {
-    throw new Error('Hálózati hiba történt a feltöltött GLB fájl ellenőrzésekor.');
-  }
-
-  const confirmBody = (await confirmResponse.json().catch(() => ({}))) as Record<string, unknown>;
+  const confirmBody = await invokeLearning3dModelsFunction(
+    {
+      action: 'confirm',
+      objectKey: presignBody.objectKey,
+      ...(partnerId ? { partnerId } : {}),
+    },
+    'Hálózati hiba történt a feltöltött GLB fájl ellenőrzésekor.',
+  );
   if (
-    !confirmResponse.ok ||
     confirmBody?.success !== true ||
     typeof confirmBody?.url !== 'string' ||
     typeof confirmBody?.key !== 'string'
   ) {
     const serverError = typeof confirmBody?.error === 'string' ? confirmBody.error : undefined;
-    throw new Error(mapHttpError(confirmResponse.status, serverError));
+    throw new Error(serverError || 'A 3D modell feltöltése sikertelen.');
   }
 
   return {

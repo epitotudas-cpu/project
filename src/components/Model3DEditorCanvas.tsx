@@ -5,6 +5,7 @@ import type { TransformControls } from 'three/examples/jsm/controls/TransformCon
 import {
   MIN_GEOMETRY_SIZE_METERS,
   computeExplodeOffsets,
+  extractUniqueGlbMeshNodeNames,
   getClippingPlaneNormalAndConstant,
   getDisplayPosition,
   getEffectiveObjectLocked,
@@ -33,6 +34,11 @@ export interface Model3DEditorAnimationPreview {
   transitionKey: number;
 }
 
+export interface Model3DExternalGlbSource {
+  url?: string | null;
+  buffer?: ArrayBuffer | null;
+}
+
 export interface Model3DEditorCanvasProps {
   objects: Model3DSceneObject[];
   layers?: Model3DLayer[];
@@ -40,6 +46,11 @@ export interface Model3DEditorCanvasProps {
   clippingPlanes?: Model3DClippingPlaneConfig[];
   animationPreview?: Model3DEditorAnimationPreview;
   disableTransformGizmo?: boolean;
+  externalGlbSource?: Model3DExternalGlbSource | null;
+  selectedExternalObjectId?: string | null;
+  onSelectExternalObject?: (objectId: string | null) => void;
+  onExternalGlbLoaded?: (nodeNames: string[]) => void;
+  onExternalGlbError?: (errorMessage: string | null) => void;
   selectedObjectId: string | null;
   transformMode: Model3DTransformMode;
   onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
@@ -131,6 +142,11 @@ export default function Model3DEditorCanvas({
   clippingPlanes,
   animationPreview,
   disableTransformGizmo = false,
+  externalGlbSource = null,
+  selectedExternalObjectId = null,
+  onSelectExternalObject,
+  onExternalGlbLoaded,
+  onExternalGlbError,
   selectedObjectId,
   transformMode,
   onSelectObject,
@@ -144,9 +160,17 @@ export default function Model3DEditorCanvas({
 }: Model3DEditorCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [externalLoading, setExternalLoading] = useState(false);
 
   const threeRef = useRef<typeof THREE | null>(null);
   const contentGroupRef = useRef<THREE.Group | null>(null);
+  const externalGroupRef = useRef<THREE.Group | null>(null);
+  const controlsInternalRef = useRef<{
+    target: THREE.Vector3;
+    update: () => void;
+  } | null>(null);
+  const cameraInternalRef = useRef<THREE.PerspectiveCamera | null>(null);
   const gridRef = useRef<THREE.GridHelper | null>(null);
   const axesRef = useRef<THREE.AxesHelper | null>(null);
   const transformRef = useRef<TransformControls | null>(null);
@@ -186,6 +210,12 @@ export default function Model3DEditorCanvas({
   transformModeRef.current = transformMode;
   const onSelectObjectRef = useRef(onSelectObject);
   onSelectObjectRef.current = onSelectObject;
+  const onSelectExternalObjectRef = useRef(onSelectExternalObject);
+  onSelectExternalObjectRef.current = onSelectExternalObject;
+  const onExternalGlbLoadedRef = useRef(onExternalGlbLoaded);
+  onExternalGlbLoadedRef.current = onExternalGlbLoaded;
+  const onExternalGlbErrorRef = useRef(onExternalGlbError);
+  onExternalGlbErrorRef.current = onExternalGlbError;
   const onObjectTransformRef = useRef(onObjectTransform);
   onObjectTransformRef.current = onObjectTransform;
 
@@ -450,6 +480,13 @@ export default function Model3DEditorCanvas({
       orbit.target.copy(defaultTarget);
       orbit.update();
       controls = orbit;
+      controlsInternalRef.current = orbit;
+      cameraInternalRef.current = camera;
+
+      const externalGroup = new THREEModule.Group();
+      scene.add(externalGroup);
+      externalGroupRef.current = externalGroup;
+      setSceneReady(true);
 
       const boxHelper = new THREEModule.BoxHelper(new THREEModule.Object3D(), 0x2dd4bf);
       boxHelper.visible = false;
@@ -543,12 +580,32 @@ export default function Model3DEditorCanvas({
           -((e.clientY - rect.top) / rect.height) * 2 + 1,
         );
         raycaster.setFromCamera(ndc, camera);
-        const hits = raycaster.intersectObjects(contentGroup.children, true);
-        const firstHit = hits.find((h) => h.object.visible && h.object.userData?.objectId);
-        onSelectObjectRef.current(
-          firstHit ? String(firstHit.object.userData.objectId) : null,
-          { multi: e.ctrlKey || e.metaKey },
-        );
+        if (objectsRef.current.length > 0) {
+          const hits = raycaster.intersectObjects(contentGroup.children, true);
+          const firstHit = hits.find((h) => h.object.visible && h.object.userData?.objectId);
+          onSelectObjectRef.current(
+            firstHit ? String(firstHit.object.userData.objectId) : null,
+            { multi: e.ctrlKey || e.metaKey },
+          );
+        } else if (externalGroupRef.current && externalGroupRef.current.children.length > 0) {
+          const extHits = raycaster.intersectObjects(externalGroupRef.current.children, true);
+          let pickedName: string | null = null;
+          for (const hit of extHits) {
+            if (!hit.object.visible) continue;
+            let cur: THREE.Object3D | null = hit.object;
+            while (cur && cur !== externalGroupRef.current) {
+              if (typeof cur.name === 'string' && cur.name.trim()) {
+                pickedName = cur.name.trim();
+                break;
+              }
+              cur = cur.parent;
+            }
+            if (pickedName) break;
+          }
+          onSelectExternalObjectRef.current?.(pickedName);
+        } else {
+          onSelectObjectRef.current(null, { multi: e.ctrlKey || e.metaKey });
+        }
       };
       canvasEl.addEventListener('pointerdown', onPointerDown);
       canvasEl.addEventListener('pointermove', onPointerMoveRender);
@@ -746,6 +803,14 @@ export default function Model3DEditorCanvas({
         contentGroupRef.current.clear();
         contentGroupRef.current = null;
       }
+      if (externalGroupRef.current) {
+        disposeMeshResources(externalGroupRef.current);
+        externalGroupRef.current.clear();
+        externalGroupRef.current = null;
+      }
+      controlsInternalRef.current = null;
+      cameraInternalRef.current = null;
+      setSceneReady(false);
       if (clippingHelperGroupRef.current) {
         disposeMeshResources(clippingHelperGroupRef.current);
         clippingHelperGroupRef.current.clear();
@@ -1056,9 +1121,144 @@ export default function Model3DEditorCanvas({
     }
   }, [resetSignal]);
 
+  useEffect(() => {
+    const THREEModule = threeRef.current;
+    const extGroup = externalGroupRef.current;
+    if (!sceneReady || !THREEModule || !extGroup) return;
+
+    const buffer = externalGlbSource?.buffer ?? null;
+    const trimmedUrl = (externalGlbSource?.url ?? '').trim();
+
+    if (objects.length > 0 || (!buffer && !trimmedUrl)) {
+      if (extGroup.children.length > 0) {
+        disposeMeshResources(extGroup);
+        extGroup.clear();
+        scheduleRenderRef.current?.();
+      }
+      setExternalLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const abortController = new AbortController();
+    setExternalLoading(true);
+    onExternalGlbErrorRef.current?.(null);
+
+    (async () => {
+      try {
+        const [{ GLTFLoader }, { DRACOLoader }] = await Promise.all([
+          import('three/examples/jsm/loaders/GLTFLoader.js'),
+          import('three/examples/jsm/loaders/DRACOLoader.js'),
+        ]);
+        const arrayBuffer =
+          buffer !== null
+            ? buffer.slice(0)
+            : await (async () => {
+                const res = await fetch(trimmedUrl, { signal: abortController.signal });
+                if (!res.ok) {
+                  throw new Error(`HTTP ${res.status}`);
+                }
+                return res.arrayBuffer();
+              })();
+        if (cancelled) return;
+
+        const dracoLoader = new DRACOLoader();
+        dracoLoader.setDecoderPath('/draco/gltf/');
+        const gltfLoader = new GLTFLoader();
+        gltfLoader.setDRACOLoader(dracoLoader);
+
+        try {
+          const gltf = await new Promise<{ scene: THREE.Object3D }>((resolve, reject) => {
+            gltfLoader.parse(arrayBuffer, '', resolve, reject);
+          });
+          if (cancelled) {
+            disposeMeshResources(gltf.scene);
+            return;
+          }
+
+          if (extGroup.children.length > 0) {
+            disposeMeshResources(extGroup);
+            extGroup.clear();
+          }
+
+          const root = gltf.scene;
+          const box = new THREEModule.Box3().setFromObject(root);
+          const center = box.getCenter(new THREEModule.Vector3());
+          const size = box.getSize(new THREEModule.Vector3());
+          root.position.sub(center);
+          extGroup.add(root);
+
+          const maxDim = Math.max(size.x, size.y, size.z, 1);
+          const cam = cameraInternalRef.current;
+          const ctrl = controlsInternalRef.current;
+          if (cam && ctrl) {
+            const dist = maxDim * 1.9;
+            cam.position.set(dist * 0.85, dist * 0.65, dist * 0.95);
+            ctrl.target.set(0, 0, 0);
+            ctrl.update();
+          }
+
+          const names = extractUniqueGlbMeshNodeNames(root);
+          onExternalGlbLoadedRef.current?.(names);
+          scheduleRenderRef.current?.();
+        } finally {
+          dracoLoader.dispose();
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        const msg =
+          err instanceof Error && err.message
+            ? `GLB betöltése sikertelen (${err.message}).`
+            : 'GLB betöltése sikertelen.';
+        onExternalGlbErrorRef.current?.(msg);
+      } finally {
+        if (!cancelled) {
+          setExternalLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      abortController.abort();
+    };
+  }, [sceneReady, objects.length, externalGlbSource?.url, externalGlbSource?.buffer]);
+
+  useEffect(() => {
+    const extGroup = externalGroupRef.current;
+    const boxHelper = boxHelperRef.current;
+    if (!extGroup || !boxHelper || objects.length > 0) return;
+
+    if (!selectedExternalObjectId) {
+      boxHelper.visible = false;
+      scheduleRenderRef.current?.();
+      return;
+    }
+
+    let matched: THREE.Object3D | null = null;
+    extGroup.traverse((obj) => {
+      if (!matched && obj.name === selectedExternalObjectId) {
+        matched = obj;
+      }
+    });
+    if (matched) {
+      boxHelper.setFromObject(matched);
+      boxHelper.visible = true;
+    } else {
+      boxHelper.visible = false;
+    }
+    scheduleRenderRef.current?.();
+  }, [selectedExternalObjectId, objects.length, externalLoading]);
+
   return (
     <div className="relative w-full h-full min-h-[300px] bg-[#0f172a] overflow-hidden">
       <div ref={mountRef} className="w-full h-full touch-none" />
+      {externalLoading && (
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#303238]/90 border border-[#55575E] text-[11px] font-semibold text-[#E2E4E8] pointer-events-none">
+          GLB modell betöltése...
+        </div>
+      )}
       {contextLost && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0f172a]/90 p-6 text-center gap-2">
           <AlertTriangle className="w-7 h-7 text-amber-400" />
