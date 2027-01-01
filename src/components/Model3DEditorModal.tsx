@@ -83,6 +83,7 @@ import {
   createSceneGroupFromSelection,
   createSceneLayer,
   createShuffledSequenceOrder,
+  degreesToRadians,
   deleteAnimationStep,
   deleteClippingPlane,
   deleteEducationalView,
@@ -5362,7 +5363,7 @@ export default function Model3DEditorModal({
                   </p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(['x', 'y', 'z'] as const).map((axis) => (
-                      <NumericVecInput
+                      <NumericAxisInput
                         key={`ext-pos-${selectedExternalObjectId}-${axis}`}
                         label={axis.toUpperCase()}
                         value={fromMeters(extState.position[axis], project.unit)}
@@ -5384,7 +5385,7 @@ export default function Model3DEditorModal({
                   <p className="text-[11px] font-bold text-[#AEB2BA]">Forgatás (°)</p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(['x', 'y', 'z'] as const).map((axis) => (
-                      <NumericVecInput
+                      <NumericAxisInput
                         key={`ext-rot-${selectedExternalObjectId}-${axis}`}
                         label={axis.toUpperCase()}
                         value={radiansToDegrees(extState.rotation[axis])}
@@ -5406,7 +5407,7 @@ export default function Model3DEditorModal({
                   <p className="text-[11px] font-bold text-[#AEB2BA]">Méretezés (arány)</p>
                   <div className="grid grid-cols-3 gap-1.5">
                     {(['x', 'y', 'z'] as const).map((axis) => (
-                      <NumericVecInput
+                      <NumericAxisInput
                         key={`ext-scale-${selectedExternalObjectId}-${axis}`}
                         label={axis.toUpperCase()}
                         value={Math.round(extState.scale[axis] * 1000) / 1000}
