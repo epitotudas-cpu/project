@@ -48,6 +48,7 @@ import {
 } from 'lucide-react';
 import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas, {
+  WHOLE_EXTERNAL_MODEL_ID,
   type Model3DEditorAnimationPreview,
   type Model3DEditorCameraApi,
   type Model3DExternalNodeTransform,
@@ -431,7 +432,35 @@ export default function Model3DEditorModal({
   const [externalGlbNodeNames, setExternalGlbNodeNames] = useState<string[]>([]);
   const [externalGlbError, setExternalGlbError] = useState<string | null>(null);
   const [externalGlbSearch, setExternalGlbSearch] = useState('');
-  const [selectedExternalObjectId, setSelectedExternalObjectId] = useState<string | null>(null);
+  const [selectedExternalObjectIds, setSelectedExternalObjectIds] = useState<string[]>([]);
+  const selectedExternalObjectId = selectedExternalObjectIds[0] ?? null;
+  const setSelectedExternalObjectId = useCallback((id: string | null) => {
+    setSelectedExternalObjectIds(id ? [id] : []);
+  }, []);
+  const handleSelectExternalObject = useCallback(
+    (id: string | null, opts?: { multi?: boolean }) => {
+      if (!id) {
+        setSelectedExternalObjectIds([]);
+        return;
+      }
+      if (id === WHOLE_EXTERNAL_MODEL_ID) {
+        setSelectedExternalObjectIds([WHOLE_EXTERNAL_MODEL_ID]);
+        return;
+      }
+      if (opts?.multi) {
+        setSelectedExternalObjectIds((prev) => {
+          const filtered = prev.filter((item) => item !== WHOLE_EXTERNAL_MODEL_ID);
+          if (filtered.includes(id)) {
+            return filtered.filter((item) => item !== id);
+          }
+          return [...filtered, id];
+        });
+        return;
+      }
+      setSelectedExternalObjectIds([id]);
+    },
+    [],
+  );
   const [localGlbFile, setLocalGlbFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
   const [externalNodeBaselines, setExternalNodeBaselines] = useState<Record<string, Model3DExternalNodeTransform>>({});
   const [externalNodeOverrides, setExternalNodeOverrides] = useState<Record<string, Model3DExternalNodeTransform>>({});
@@ -518,7 +547,7 @@ export default function Model3DEditorModal({
     setExternalGlbNodeNames(initialSceneData?.externalObjectIds ?? []);
     setExternalGlbError(null);
     setExternalGlbSearch('');
-    setSelectedExternalObjectId(null);
+    setSelectedExternalObjectIds([]);
     setLocalGlbFile(null);
     setExternalNodeBaselines({});
     setExternalNodeOverrides({});
@@ -569,7 +598,7 @@ export default function Model3DEditorModal({
         setExternalGlbError(headerErr);
         return;
       }
-      setSelectedExternalObjectId(null);
+      setSelectedExternalObjectIds([]);
       setExternalGlbNodeNames([]);
       setExternalNodeBaselines({});
       setExternalNodeOverrides({});
@@ -1612,9 +1641,70 @@ export default function Model3DEditorModal({
             </div>
 
             {project.objects.length === 0 ? (
-              <p className="text-xs text-[#AEB2BA] italic py-2">
-                Még nincs objektum a jelenetben. Kattints egy fenti formára!
-              </p>
+              externalGlbNodeNames.length > 0 || externalModelUrl || localGlbFile ? (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectExternalObject(WHOLE_EXTERNAL_MODEL_ID)}
+                    className={`w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
+                      selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID
+                        ? 'bg-[#397FE0] text-white border-[#397FE0]'
+                        : 'bg-[#383A40] text-[#E2E4E8] border-[#55575E] hover:border-[#35C6A0]'
+                    }`}
+                  >
+                    <Box size={13} />
+                    <span>Teljes modell kijelölése</span>
+                  </button>
+                  <p className="text-[10px] text-[#AEB2BA]">
+                    Több elem kijelölése: Ctrl / Shift + kattintás a vásznon vagy a listában.
+                  </p>
+                  <div className="space-y-1 max-h-48 lg:max-h-72 overflow-y-auto pr-0.5">
+                    {externalGlbNodeNames.map((nodeName) => {
+                      const isSel = selectedExternalObjectIds.includes(nodeName);
+                      const isHidden = externalNodeOverrides[nodeName]?.visible === false;
+                      return (
+                        <div
+                          key={nodeName}
+                          className={`flex items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[11px] transition-colors ${
+                            isSel
+                              ? 'border-[#397FE0] bg-[#397FE0]/20 text-white'
+                              : 'border-[#55575E]/60 bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0]/60'
+                          } ${isHidden ? 'opacity-55' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              handleSelectExternalObject(nodeName, {
+                                multi: e.ctrlKey || e.metaKey || e.shiftKey,
+                              })
+                            }
+                            className="flex-1 text-left truncate cursor-pointer font-medium"
+                            title={nodeName}
+                          >
+                            {nodeName}
+                          </button>
+                          <button
+                            type="button"
+                            title="Hozzáadás / eltávolítás a többes kijelölésből"
+                            onClick={() => handleSelectExternalObject(nodeName, { multi: true })}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold border cursor-pointer shrink-0 ${
+                              isSel
+                                ? 'bg-[#35C6A0] text-[#0D2820] border-[#35C6A0]'
+                                : 'bg-[#303238] text-[#AEB2BA] border-[#55575E] hover:text-white'
+                            }`}
+                          >
+                            {isSel ? '✓' : '+'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-[#AEB2BA] italic py-2">
+                  Még nincs objektum a jelenetben. Kattints egy fenti formára, vagy nyiss meg egy helyi GLB modellt!
+                </p>
+              )
             ) : (
               <div className="space-y-2 max-h-48 lg:max-h-none overflow-y-auto">
                 {project.groups.map((grp) => {
@@ -1946,7 +2036,7 @@ export default function Model3DEditorModal({
             externalGlbSource={externalGlbSource}
             selectedExternalObjectId={selectedExternalObjectId}
             externalNodeOverrides={externalNodeOverrides}
-            onSelectExternalObject={(objId) => setSelectedExternalObjectId(objId)}
+            onSelectExternalObject={handleSelectExternalObject}
             onExternalNodeBaselines={(baselines) => {
               setExternalNodeBaselines(baselines);
               setExternalNodeOverrides({});
@@ -5021,7 +5111,7 @@ export default function Model3DEditorModal({
                 type="button"
                 onClick={() => {
                   setSelectedObjectIds([]);
-                  setSelectedExternalObjectId(null);
+                  setSelectedExternalObjectIds([]);
                 }}
                 className="text-[11px] font-semibold text-[#AEB2BA] hover:text-white cursor-pointer"
               >
@@ -5324,18 +5414,72 @@ export default function Model3DEditorModal({
                 };
               });
             };
-            const hasExtOverride = Boolean(externalNodeOverrides[selectedExternalObjectId]);
+            const isWholeModel = selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID;
+            const isMultiExternal = selectedExternalObjectIds.length > 1;
+            const hasExtOverride = selectedExternalObjectIds.some((id) => Boolean(externalNodeOverrides[id]));
 
             return (
               <div className="space-y-3">
+                {isMultiExternal && (
+                  <div className="rounded-lg border border-[#55575E] bg-[#383A40]/70 p-2 space-y-1.5">
+                    <div className="text-[11px] font-bold text-[#35C6A0]">
+                      {selectedExternalObjectIds.length} külső GLB elem kijelölve
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExternalNodeOverrides((prev) => {
+                            const next = { ...prev };
+                            selectedExternalObjectIds.forEach((id) => {
+                              const cur = next[id] ?? externalNodeBaselines[id] ?? {
+                                position: { x: 0, y: 0, z: 0 },
+                                rotation: { x: 0, y: 0, z: 0 },
+                                scale: { x: 1, y: 1, z: 1 },
+                                visible: true,
+                              };
+                              next[id] = { ...cur, visible: false };
+                            });
+                            return next;
+                          });
+                        }}
+                        className="px-2 py-1 rounded text-[10px] font-bold border border-[#55575E] bg-[#303238] text-[#E2E4E8] hover:border-[#35C6A0] cursor-pointer"
+                      >
+                        Kijelöltek elrejtése
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExternalNodeOverrides((prev) => {
+                            const next = { ...prev };
+                            selectedExternalObjectIds.forEach((id) => {
+                              const cur = next[id] ?? externalNodeBaselines[id] ?? {
+                                position: { x: 0, y: 0, z: 0 },
+                                rotation: { x: 0, y: 0, z: 0 },
+                                scale: { x: 1, y: 1, z: 1 },
+                                visible: true,
+                              };
+                              next[id] = { ...cur, visible: true };
+                            });
+                            return next;
+                          });
+                        }}
+                        className="px-2 py-1 rounded text-[10px] font-bold border border-[#55575E] bg-[#303238] text-[#E2E4E8] hover:border-[#35C6A0] cursor-pointer"
+                      >
+                        Kijelöltek megjelenítése
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <div className="rounded-xl border border-[#35C6A0]/40 bg-[#383A40] p-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#35C6A0]">
-                        Külső GLB elem
+                        {isWholeModel ? 'Teljes GLB modell' : 'Külső GLB elem'}
                       </span>
-                      <p className="text-xs font-bold text-[#E2E4E8] truncate" title={selectedExternalObjectId}>
-                        {selectedExternalObjectId}
+                      <p className="text-xs font-bold text-[#E2E4E8] truncate" title={isWholeModel ? 'Teljes GLB modell' : selectedExternalObjectId}>
+                        {isWholeModel ? 'Teljes modell (minden alkatrész)' : selectedExternalObjectId}
                       </p>
                     </div>
                     <button
@@ -5354,6 +5498,16 @@ export default function Model3DEditorModal({
                       <span>{extState.visible ? 'Látható' : 'Rejtett'}</span>
                     </button>
                   </div>
+                  {!isWholeModel && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectExternalObject(WHOLE_EXTERNAL_MODEL_ID)}
+                      className="w-full inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold border border-[#55575E] bg-[#303238] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer"
+                    >
+                      <Box size={11} />
+                      <span>Teljes modell kijelölése és forgatása</span>
+                    </button>
+                  )}
                 </div>
 
                 {/* Position */}
@@ -5430,14 +5584,18 @@ export default function Model3DEditorModal({
                   onClick={() => {
                     setExternalNodeOverrides((prev) => {
                       const next = { ...prev };
-                      delete next[selectedExternalObjectId];
+                      selectedExternalObjectIds.forEach((id) => {
+                        delete next[id];
+                      });
                       return next;
                     });
                   }}
                   className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-[#55575E] bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   <RotateCcw size={12} />
-                  <span>Eredeti állapot visszaállítása</span>
+                  <span>
+                    {isMultiExternal ? 'Kijelöltek visszaállítása' : 'Eredeti állapot visszaállítása'}
+                  </span>
                 </button>
 
                 <p className="text-[10px] leading-relaxed text-[#AEB2BA]">
