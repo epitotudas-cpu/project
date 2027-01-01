@@ -172,8 +172,11 @@ function createExportGeometry(
       );
     case 'cone':
       return new THREEModule.ConeGeometry(Math.max(width / 2, 0.05), height, 24);
-    case 'plane':
-      return new THREEModule.BoxGeometry(width, Math.max(height, 0.01), depth);
+    case 'plane': {
+      const geo = new THREEModule.PlaneGeometry(width, depth);
+      geo.rotateX(-Math.PI / 2);
+      return geo;
+    }
     case 'box':
     default:
       return new THREEModule.BoxGeometry(width, height, depth);
@@ -335,5 +338,162 @@ export async function exportSceneToGlb(
     };
   } finally {
     disposeTemporarySceneResources(exportScene);
+  }
+}
+
+function isEffectivelyVisibleInHierarchy(obj: THREE.Object3D, stopAt?: THREE.Object3D): boolean {
+  let curr: THREE.Object3D | null = obj;
+  while (curr) {
+    if (curr.visible === false) return false;
+    if (stopAt && curr === stopAt) break;
+    curr = curr.parent;
+  }
+  return true;
+}
+
+export async function exportExternalObject3DToGlb(
+  externalRoot: THREE.Object3D,
+  project: Model3DSceneProject,
+  options?: { maxBytes?: number },
+): Promise<GlbExportResult> {
+  const maxBytes = options?.maxBytes ?? MAX_LEARNING_3D_MODEL_BYTES;
+
+  let visibleMeshCount = 0;
+  const nameCounts = new Map<string, number>();
+  const nameOrder: string[] = [];
+
+  externalRoot.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (!isEffectivelyVisibleInHierarchy(mesh, externalRoot)) return;
+    visibleMeshCount += 1;
+    if (typeof mesh.name === 'string') {
+      const trimmed = mesh.name.trim();
+      if (trimmed && trimmed !== 'world') {
+        const nextCount = (nameCounts.get(trimmed) ?? 0) + 1;
+        nameCounts.set(trimmed, nextCount);
+        if (nextCount === 1) {
+          nameOrder.push(trimmed);
+        }
+      }
+    }
+  });
+
+  if (visibleMeshCount === 0) {
+    return {
+      ok: false,
+      error: 'Nincs exportálható (látható) 3D elem a betöltött GLB modellben.',
+    };
+  }
+
+  const visibleUniqueNames = nameOrder.filter((name) => nameCounts.get(name) === 1);
+  const savedMaterials: Array<{
+    mat: THREE.Material;
+    clippingPlanes: THREE.Plane[] | null;
+    side: THREE.Side;
+    hadOrigSide: boolean;
+  }> = [];
+  const seenMats = new Set<THREE.Material>();
+
+  externalRoot.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      if (!mat || seenMats.has(mat)) continue;
+      seenMats.add(mat);
+      const userData = mat.userData as Record<string, unknown> | undefined;
+      const hadOrigSide = Boolean(userData && userData.__origSide !== undefined);
+      savedMaterials.push({
+        mat,
+        clippingPlanes: mat.clippingPlanes ?? null,
+        side: mat.side,
+        hadOrigSide,
+      });
+      if (mat.clippingPlanes && mat.clippingPlanes.length > 0) {
+        mat.clippingPlanes = [];
+      }
+      if (hadOrigSide && userData) {
+        mat.side = userData.__origSide as THREE.Side;
+      }
+    }
+  });
+
+  try {
+    const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
+    const exporter = new GLTFExporter();
+    const result = await exporter.parseAsync(externalRoot, {
+      binary: true,
+      onlyVisible: true,
+    });
+
+    if (!(result instanceof ArrayBuffer)) {
+      return {
+        ok: false,
+        error: 'A GLB export nem bináris formátumot adott vissza.',
+      };
+    }
+
+    const bytes = new Uint8Array(result);
+    const sizeBytes = bytes.byteLength;
+    const sizeMbText = formatBytesAsMb(sizeBytes);
+
+    const headerError = validateGlbHeaderClient(bytes, sizeBytes);
+    if (headerError) {
+      return {
+        ok: false,
+        error: headerError,
+        sizeBytes,
+        sizeMbText,
+      };
+    }
+
+    if (sizeBytes > maxBytes) {
+      const limitMb = formatBytesAsMb(maxBytes);
+      return {
+        ok: false,
+        error: `Az exportált GLB fájl mérete (${sizeMbText} MB) meghaladja a megengedett ${limitMb} MB korlátot.`,
+        sizeBytes,
+        sizeMbText,
+      };
+    }
+
+    const blob = new Blob([result], { type: 'model/gltf-binary' });
+    const file = new File([blob], `epitotudas-scene-${Date.now()}.glb`, {
+      type: 'model/gltf-binary',
+    });
+
+    const sceneSnapshot = serializeSceneProject({
+      ...project,
+      externalObjectIds: visibleUniqueNames,
+      externalNodeOverrides: undefined,
+    });
+
+    return {
+      ok: true,
+      blob,
+      file,
+      bytes,
+      sizeBytes,
+      sizeMbText,
+      objectCount: visibleMeshCount,
+      dracoCompressed: false,
+      sceneSnapshot,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err instanceof Error
+          ? `GLB exportálási hiba: ${err.message}`
+          : 'Váratlan hiba történt a GLB exportálása közben.',
+    };
+  } finally {
+    for (const entry of savedMaterials) {
+      entry.mat.clippingPlanes = entry.clippingPlanes;
+      if (entry.hadOrigSide) {
+        entry.mat.side = entry.side;
+      }
+    }
   }
 }

@@ -13,7 +13,11 @@ import {
   toggleSceneLayerVisibility,
   createClippingPlaneConfig,
 } from './model3dScene';
-import { exportSceneToGlb, validateSceneForGlbExport } from './model3dGlbExport';
+import {
+  exportExternalObject3DToGlb,
+  exportSceneToGlb,
+  validateSceneForGlbExport,
+} from './model3dGlbExport';
 
 let prevFileReader: typeof globalThis.FileReader | undefined;
 
@@ -348,5 +352,111 @@ describe('model3dGlbExport (7C-6)', () => {
     expect(loadedMap.has(animRevealed.id)).toBe(true);
     expect(loadedMap.get(animRevealed.id)?.initialVisible).toBe(false);
     expect(loadedMap.has(alwaysHidden.id)).toBe(false);
+  });
+
+  it('exports plane primitive as PlaneGeometry matching editor canvas', async () => {
+    const project = createEmptySceneProject('cm');
+    const plane = renameSceneObject(createDefaultSceneObject('plane', 1, 0), 'Padlósík')!;
+    project.objects.push(plane);
+
+    const res = await exportSceneToGlb(project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const loader = new GLTFLoader();
+    const loaded = await loader.parseAsync(
+      res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength),
+      '',
+    );
+    let planeMeshFound = false;
+    loaded.scene.traverse((node) => {
+      const m = node as { isMesh?: boolean; name?: string; geometry?: { attributes?: { position?: { count: number } } } };
+      if (m.isMesh && m.name?.includes('Padlósík')) {
+        planeMeshFound = true;
+        // PlaneGeometry has 4 vertices (2 triangles), whereas BoxGeometry has 24 vertices.
+        expect(m.geometry?.attributes?.position?.count).toBe(4);
+      }
+    });
+    expect(planeMeshFound).toBe(true);
+  });
+
+  it('exports modified external Object3D to GLB, skips hidden meshes, restores material clipping, and clears overrides in snapshot', async () => {
+    const THREE = await import('three');
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+    const root = new THREE.Group();
+    const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
+
+    const matA = new THREE.MeshStandardMaterial({ color: 0x11aa88, side: THREE.DoubleSide });
+    matA.userData.__origSide = THREE.FrontSide;
+    matA.clippingPlanes = [clipPlane];
+    const meshA = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+    meshA.name = 'beam_main';
+    meshA.position.set(2, 1, -1);
+    meshA.rotation.set(0, Math.PI / 4, 0);
+
+    const matB = new THREE.MeshStandardMaterial({ color: 0x888888 });
+    const meshB = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), matB);
+    meshB.name = 'hidden_bolt';
+    meshB.visible = false;
+
+    root.add(meshA, meshB);
+
+    const project = createEmptySceneProject('cm');
+    project.externalObjectIds = ['beam_main', 'hidden_bolt'];
+    project.externalNodeOverrides = {
+      beam_main: {
+        position: { x: 2, y: 1, z: -1 },
+        rotation: { x: 0, y: Math.PI / 4, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        visible: true,
+      },
+      hidden_bolt: {
+        position: { x: 0, y: 0, z: 0 },
+        rotation: { x: 0, y: 0, z: 0 },
+        scale: { x: 1, y: 1, z: 1 },
+        visible: false,
+      },
+    };
+
+    const res = await exportExternalObject3DToGlb(root, project);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // Live root materials must be restored after export and not disposed
+    expect(matA.clippingPlanes).toEqual([clipPlane]);
+    expect(matA.side).toBe(THREE.DoubleSide);
+
+    // Snapshot stores only visible exported node IDs and clears baked-in overrides
+    expect(res.objectCount).toBe(1);
+    expect(res.sceneSnapshot.externalObjectIds).toEqual(['beam_main']);
+    expect(res.sceneSnapshot.externalNodeOverrides).toBeUndefined();
+
+    // Verify exported GLB reloads cleanly with transformed meshA and without hidden meshB
+    const loader = new GLTFLoader();
+    const loaded = await loader.parseAsync(
+      res.bytes.buffer.slice(res.bytes.byteOffset, res.bytes.byteOffset + res.bytes.byteLength),
+      '',
+    );
+    const loadedNames: string[] = [];
+    let loadedBeamPos: { x: number; y: number; z: number } | null = null;
+    loaded.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        loadedNames.push(obj.name);
+        if (obj.name === 'beam_main') {
+          loadedBeamPos = { x: obj.position.x, y: obj.position.y, z: obj.position.z };
+        }
+      }
+    });
+    expect(loadedNames).toEqual(['beam_main']);
+    expect(loadedBeamPos).not.toBeNull();
+    expect(loadedBeamPos!.x).toBeCloseTo(2, 3);
+    expect(loadedBeamPos!.y).toBeCloseTo(1, 3);
+    expect(loadedBeamPos!.z).toBeCloseTo(-1, 3);
+
+    meshA.geometry.dispose();
+    matA.dispose();
+    meshB.geometry.dispose();
+    matB.dispose();
   });
 });

@@ -4,6 +4,7 @@ import type * as THREE from 'three';
 import type { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
 import {
   MIN_GEOMETRY_SIZE_METERS,
+  WHOLE_EXTERNAL_MODEL_ID,
   computeExplodeOffsets,
   extractUniqueGlbMeshNodeNames,
   getClippingPlaneNormalAndConstant,
@@ -21,9 +22,12 @@ import {
   type Model3DVec3,
 } from '../lib/model3dScene';
 
+export { WHOLE_EXTERNAL_MODEL_ID };
+
 export interface Model3DEditorCameraApi {
   getCameraPose: () => Model3DCameraPose | null;
   setCameraPose: (pose: Model3DCameraPose, animate?: boolean, durationMs?: number) => void;
+  getExternalExportRoot?: () => THREE.Object3D | null;
 }
 
 export interface Model3DEditorAnimationPreview {
@@ -33,8 +37,6 @@ export interface Model3DEditorAnimationPreview {
   animateTransition: boolean;
   transitionKey: number;
 }
-
-export const WHOLE_EXTERNAL_MODEL_ID = '__WHOLE_EXTERNAL_MODEL__';
 
 export interface Model3DExternalGlbSource {
   url?: string | null;
@@ -65,11 +67,12 @@ export interface Model3DEditorCanvasProps {
     transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
   ) => void;
   onExternalNodeBaselines?: (baselines: Record<string, Model3DExternalNodeTransform>) => void;
-  onExternalGlbLoaded?: (nodeNames: string[]) => void;
+  onExternalGlbLoaded?: (nodeNames: string[], maxExtentMeters?: number) => void;
   onExternalGlbError?: (errorMessage: string | null) => void;
   selectedObjectId: string | null;
+  selectedObjectIds?: string[];
   transformMode: Model3DTransformMode;
-  onSelectObject: (id: string | null, opts?: { multi?: boolean }) => void;
+  onSelectObject: (id: string | null, opts?: { multi?: boolean; shift?: boolean }) => void;
   onObjectTransform: (
     id: string,
     transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
@@ -168,6 +171,7 @@ export default function Model3DEditorCanvas({
   onExternalGlbLoaded,
   onExternalGlbError,
   selectedObjectId,
+  selectedObjectIds,
   transformMode,
   onSelectObject,
   onObjectTransform,
@@ -188,6 +192,11 @@ export default function Model3DEditorCanvas({
   const externalGroupRef = useRef<THREE.Group | null>(null);
   const multiBoxHelperGroupRef = useRef<THREE.Group | null>(null);
   const externalBaselinesRef = useRef<Record<string, Model3DExternalNodeTransform>>({});
+  const externalUniqueNamesSetRef = useRef<Set<string>>(new Set());
+  const activeDefaultPoseRef = useRef<Model3DCameraPose>({
+    position: { x: 5.5, y: 4.2, z: 6.5 },
+    target: { x: 0, y: 0.5, z: 0 },
+  });
   const controlsInternalRef = useRef<{
     target: THREE.Vector3;
     update: () => void;
@@ -228,6 +237,8 @@ export default function Model3DEditorCanvas({
   const explodeRafRef = useRef<number | null>(null);
   const selectedIdRef = useRef<string | null>(selectedObjectId);
   selectedIdRef.current = selectedObjectId;
+  const selectedIdsRef = useRef<string[]>(selectedObjectIds ?? (selectedObjectId ? [selectedObjectId] : []));
+  selectedIdsRef.current = selectedObjectIds ?? (selectedObjectId ? [selectedObjectId] : []);
   const transformModeRef = useRef<Model3DTransformMode>(transformMode);
   transformModeRef.current = transformMode;
   const onSelectObjectRef = useRef(onSelectObject);
@@ -250,8 +261,19 @@ export default function Model3DEditorCanvas({
   const syncSelectionAttachment = () => {
     const transform = transformRef.current;
     const boxHelper = boxHelperRef.current;
+    const multiGroup = multiBoxHelperGroupRef.current;
     const group = contentGroupRef.current;
+    const THREEModule = threeRef.current;
     if (!transform || !boxHelper || !group) return;
+
+    const showHelpers = !isPreviewActiveRef.current && !disableTransformGizmoRef.current;
+
+    if (objectsRef.current.length > 0 && multiGroup) {
+      multiGroup.children.forEach((child) => {
+        (child as THREE.BoxHelper).dispose?.();
+      });
+      multiGroup.clear();
+    }
 
     const targetId = selectedIdRef.current;
     const targetObj = targetId
@@ -273,10 +295,22 @@ export default function Model3DEditorCanvas({
         transform.attach(targetMesh);
       }
       boxHelper.setFromObject(targetMesh);
-      boxHelper.visible = !isPreviewActiveRef.current && !disableTransformGizmoRef.current;
+      boxHelper.visible = showHelpers;
     } else {
       transform.detach();
       boxHelper.visible = false;
+    }
+
+    if (THREEModule && multiGroup && showHelpers && objectsRef.current.length > 0) {
+      const secondaryIds = selectedIdsRef.current.filter((id) => id && id !== targetId);
+      for (const secId of secondaryIds) {
+        const secMesh = group.children.find((c) => c.userData?.objectId === secId);
+        if (secMesh && secMesh.visible) {
+          const helper = new THREEModule.BoxHelper(secMesh, 0x38bdf8);
+          helper.userData.isEditorHelper = true;
+          multiGroup.add(helper);
+        }
+      }
     }
     scheduleRenderRef.current?.();
   };
@@ -284,6 +318,7 @@ export default function Model3DEditorCanvas({
   const syncClippingPlanes = () => {
     const THREEModule = threeRef.current;
     const group = contentGroupRef.current;
+    const extGroup = externalGroupRef.current;
     const helperGroup = clippingHelperGroupRef.current;
     if (!THREEModule || !group) return;
 
@@ -310,6 +345,28 @@ export default function Model3DEditorCanvas({
         mat.side = nextSide;
         mat.needsUpdate = true;
       }
+    }
+
+    if (extGroup) {
+      extGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          const userData = (mat.userData ??= {});
+          if (userData.__origSide === undefined) {
+            userData.__origSide = mat.side;
+          }
+          mat.clippingPlanes = threePlanes;
+          const nextSide =
+            threePlanes.length > 0 ? THREEModule.DoubleSide : (userData.__origSide as THREE.Side);
+          if (mat.side !== nextSide) {
+            mat.side = nextSide;
+            mat.needsUpdate = true;
+          }
+        }
+      });
     }
 
     if (helperGroup) {
@@ -572,6 +629,11 @@ export default function Model3DEditorCanvas({
             Math.max(attached.scale.z, MIN_GEOMETRY_SIZE_METERS),
           );
           boxHelper.update();
+          if (multiBoxHelperGroupRef.current) {
+            multiBoxHelperGroupRef.current.children.forEach((child) => {
+              (child as THREE.BoxHelper).update?.();
+            });
+          }
           onObjectTransformRef.current(objId, {
             position: { x: attached.position.x, y: attached.position.y, z: attached.position.z },
             rotation: { x: attached.rotation.x, y: attached.rotation.y, z: attached.rotation.z },
@@ -654,21 +716,31 @@ export default function Model3DEditorCanvas({
           const firstHit = hits.find((h) => h.object.visible && h.object.userData?.objectId);
           onSelectObjectRef.current(
             firstHit ? String(firstHit.object.userData.objectId) : null,
-            { multi: e.ctrlKey || e.metaKey },
+            { multi: e.ctrlKey || e.metaKey || e.shiftKey },
           );
         } else if (externalGroupRef.current && externalGroupRef.current.children.length > 0) {
           const extHits = raycaster.intersectObjects(externalGroupRef.current.children, true);
+          const uniqueSet = externalUniqueNamesSetRef.current;
           let pickedName: string | null = null;
           for (const hit of extHits) {
             if (!hit.object.visible) continue;
+            let uniqueMatch: string | null = null;
+            let fallbackMatch: string | null = null;
             let cur: THREE.Object3D | null = hit.object;
             while (cur && cur !== externalGroupRef.current) {
-              if (typeof cur.name === 'string' && cur.name.trim()) {
-                pickedName = cur.name.trim();
-                break;
+              const trimmed = typeof cur.name === 'string' ? cur.name.trim() : '';
+              if (trimmed && trimmed !== 'world') {
+                if (uniqueSet.has(trimmed)) {
+                  uniqueMatch = trimmed;
+                  break;
+                }
+                if (!fallbackMatch) {
+                  fallbackMatch = trimmed;
+                }
               }
               cur = cur.parent;
             }
+            pickedName = uniqueMatch ?? fallbackMatch;
             if (pickedName) break;
           }
           onSelectExternalObjectRef.current?.(pickedName, {
@@ -734,6 +806,12 @@ export default function Model3DEditorCanvas({
             target: { x: orbit.target.x, y: orbit.target.y, z: orbit.target.z },
           };
         },
+        getExternalExportRoot: () => {
+          if (disposed || !externalGroupRef.current || externalGroupRef.current.children.length === 0) {
+            return null;
+          }
+          return externalGroupRef.current;
+        },
         setCameraPose: (pose: Model3DCameraPose, animate = true, durationMs = 320) => {
           if (disposed) return;
           cancelCameraAnim();
@@ -779,8 +857,9 @@ export default function Model3DEditorCanvas({
 
       resetCameraRef.current = () => {
         cancelCameraAnim();
-        camera.position.copy(defaultCamPos);
-        orbit.target.copy(defaultTarget);
+        const def = activeDefaultPoseRef.current;
+        camera.position.set(def.position.x, def.position.y, def.position.z);
+        orbit.target.set(def.target.x, def.target.y, def.target.z);
         orbit.update();
         scheduleRender();
       };
@@ -954,7 +1033,7 @@ export default function Model3DEditorCanvas({
           mat.metalness = item.material.metalness;
           mat.roughness = item.material.roughness;
           mat.opacity = item.material.opacity;
-          const isTransparent = item.material.opacity < 1;
+          const isTransparent = item.material.transparent || item.material.opacity < 1;
           if (mat.transparent !== isTransparent) {
             mat.transparent = isTransparent;
             mat.needsUpdate = true;
@@ -1125,6 +1204,11 @@ export default function Model3DEditorCanvas({
       if (boxHelperRef.current && boxHelperRef.current.visible) {
         boxHelperRef.current.update();
       }
+      if (multiBoxHelperGroupRef.current) {
+        multiBoxHelperGroupRef.current.children.forEach((child) => {
+          (child as THREE.BoxHelper).update?.();
+        });
+      }
       scheduleRenderRef.current?.();
     };
 
@@ -1165,16 +1249,12 @@ export default function Model3DEditorCanvas({
         cancelAnimationFrame(explodeRafRef.current);
         explodeRafRef.current = null;
       }
-      if (animPreviewRafRef.current !== null) {
-        cancelAnimationFrame(animPreviewRafRef.current);
-        animPreviewRafRef.current = null;
-      }
     };
   }, [explodeConfig, objects, layers]);
 
   useEffect(() => {
     syncSelectionAttachment();
-  }, [selectedObjectId, disableTransformGizmo]);
+  }, [selectedObjectId, selectedObjectIds, disableTransformGizmo]);
 
   useEffect(() => {
     if (transformRef.current) {
@@ -1213,6 +1293,11 @@ export default function Model3DEditorCanvas({
         extGroup.clear();
         scheduleRenderRef.current?.();
       }
+      externalUniqueNamesSetRef.current = new Set();
+      activeDefaultPoseRef.current = {
+        position: { x: 5.5, y: 4.2, z: 6.5 },
+        target: { x: 0, y: 0.5, z: 0 },
+      };
       setExternalLoading(false);
       return;
     }
@@ -1271,16 +1356,28 @@ export default function Model3DEditorCanvas({
           extGroup.add(root);
 
           const maxDim = Math.max(size.x, size.y, size.z, 1);
+          const dist = maxDim * 1.9;
+          const nextDefaultPose: Model3DCameraPose = {
+            position: { x: dist * 0.85, y: dist * 0.65, z: dist * 0.95 },
+            target: { x: 0, y: 0, z: 0 },
+          };
+          activeDefaultPoseRef.current = nextDefaultPose;
           const cam = cameraInternalRef.current;
           const ctrl = controlsInternalRef.current;
           if (cam && ctrl) {
-            const dist = maxDim * 1.9;
-            cam.position.set(dist * 0.85, dist * 0.65, dist * 0.95);
+            cam.far = Math.max(dist * 15, 500);
+            cam.updateProjectionMatrix();
+            cam.position.set(
+              nextDefaultPose.position.x,
+              nextDefaultPose.position.y,
+              nextDefaultPose.position.z,
+            );
             ctrl.target.set(0, 0, 0);
             ctrl.update();
           }
 
           const names = extractUniqueGlbMeshNodeNames(root);
+          externalUniqueNamesSetRef.current = new Set(names);
           const baselines: Record<string, Model3DExternalNodeTransform> = {
             [WHOLE_EXTERNAL_MODEL_ID]: {
               position: { x: 0, y: 0, z: 0 },
@@ -1301,8 +1398,37 @@ export default function Model3DEditorCanvas({
             };
           });
           externalBaselinesRef.current = baselines;
+          const initOverrides = externalNodeOverridesRef.current;
+          if (initOverrides) {
+            const wholeSpec = initOverrides[WHOLE_EXTERNAL_MODEL_ID];
+            if (wholeSpec) {
+              extGroup.position.set(wholeSpec.position.x, wholeSpec.position.y, wholeSpec.position.z);
+              extGroup.rotation.set(wholeSpec.rotation.x, wholeSpec.rotation.y, wholeSpec.rotation.z);
+              extGroup.scale.set(
+                Math.max(wholeSpec.scale.x, MIN_GEOMETRY_SIZE_METERS),
+                Math.max(wholeSpec.scale.y, MIN_GEOMETRY_SIZE_METERS),
+                Math.max(wholeSpec.scale.z, MIN_GEOMETRY_SIZE_METERS),
+              );
+              extGroup.visible = wholeSpec.visible;
+            }
+            root.traverse((obj) => {
+              const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
+              if (!nodeName) return;
+              const spec = initOverrides[nodeName];
+              if (!spec) return;
+              obj.position.set(spec.position.x, spec.position.y, spec.position.z);
+              obj.rotation.set(spec.rotation.x, spec.rotation.y, spec.rotation.z);
+              obj.scale.set(
+                Math.max(spec.scale.x, MIN_GEOMETRY_SIZE_METERS),
+                Math.max(spec.scale.y, MIN_GEOMETRY_SIZE_METERS),
+                Math.max(spec.scale.z, MIN_GEOMETRY_SIZE_METERS),
+              );
+              obj.visible = spec.visible;
+            });
+          }
           onExternalNodeBaselinesRef.current?.(baselines);
-          onExternalGlbLoadedRef.current?.(names);
+          onExternalGlbLoadedRef.current?.(names, maxDim);
+          syncClippingPlanes();
           scheduleRenderRef.current?.();
         } finally {
           dracoLoader.dispose();
@@ -1367,7 +1493,8 @@ export default function Model3DEditorCanvas({
         matched = extGroup;
       } else {
         extGroup.traverse((obj) => {
-          if (!matched && obj.name === selectedExternalObjectId) {
+          const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
+          if (!matched && nodeName === selectedExternalObjectId) {
             matched = obj;
           }
         });
@@ -1427,7 +1554,8 @@ export default function Model3DEditorCanvas({
         matched = extGroup.children.length > 0 ? extGroup : null;
       } else {
         extGroup.traverse((obj) => {
-          if (!matched && obj.name === id) {
+          const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
+          if (!matched && nodeName === id) {
             matched = obj;
           }
         });
