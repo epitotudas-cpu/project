@@ -24,12 +24,14 @@
     "@tiptap/extension-placeholder": "^2.27.3",
     "@tiptap/react": "^2.27.3",
     "@tiptap/starter-kit": "^2.27.3",
+    "@types/three": "^0.188.0",
     "jspdf": "^4.2.1",
     "lucide-react": "^0.344.0",
     "pdfjs-dist": "^6.2.108",
     "pptxgenjs": "^4.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "three": "^0.188.0",
     "tiptap-markdown": "^0.8.10"
   },
   "devDependencies": {

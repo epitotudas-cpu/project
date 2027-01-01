@@ -44,6 +44,27 @@ function requiredAnswers(value: unknown): Record<string, unknown> {
   return value;
 }
 
+function optionalQuestionIds(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length === 0 || value.length > 200) {
+    throw new Error('Érvénytelen célzott kérdéslista.');
+  }
+  const clean: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string' || item.trim().length === 0 || item.length > 200) {
+      throw new Error('Érvénytelen kérdésazonosító a célzott gyakorlásban.');
+    }
+    const trimmed = item.trim();
+    if (seen.has(trimmed)) {
+      throw new Error('Duplikált kérdésazonosító a célzott gyakorlásban.');
+    }
+    seen.add(trimmed);
+    clean.push(trimmed);
+  }
+  return clean;
+}
+
 function getServiceClient(): SupabaseClient {
   const url = Deno.env.get('SUPABASE_URL');
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -180,6 +201,7 @@ Deno.serve(async (request: Request) => {
     if (action === 'practice-evaluate') {
       const quizId = requiredString(body.quizId, 'quizId');
       const userAnswers = requiredAnswers(body.userAnswers);
+      const questionIds = optionalQuestionIds(body.questionIds);
       const token = getBearerToken(request);
       const anonymousApiKey = Deno.env.get('SUPABASE_ANON_KEY');
       const requestApiKey = request.headers.get('apikey');
@@ -190,21 +212,38 @@ Deno.serve(async (request: Request) => {
         token === anonymousApiKey || token === requestApiKey
       ));
       if (token && !isAnonymousRequest) {
-        await requireAuthenticatedUser(request, client);
-      } else {
-        const turnstileToken = requiredString(body.turnstileToken, 'turnstileToken');
-        const verified = await verifyTurnstile(request, turnstileToken);
-        if (!verified) {
-          return jsonResponse(403, {
+        const user = await requireAuthenticatedUser(request, client);
+        const { data, error } = await client.rpc('evaluate_and_record_learning_quiz_practice', {
+          p_user_id: user.id,
+          p_quiz_id: quizId,
+          p_user_answers: userAnswers,
+          ...(questionIds ? { p_question_ids: questionIds } : {}),
+        });
+
+        if (error) return rpcErrorResponse(error.message);
+        if (!isRecord(data)) {
+          return jsonResponse(502, {
             ok: false,
-            error: 'A botvédelmi ellenőrzés sikertelen vagy lejárt. Kérjük, próbáld újra.',
+            error: 'Érvénytelen kiértékelési válasz érkezett a szervertől.',
           });
         }
+
+        return jsonResponse(200, { ok: true, ...data });
+      }
+
+      const turnstileToken = requiredString(body.turnstileToken, 'turnstileToken');
+      const verified = await verifyTurnstile(request, turnstileToken);
+      if (!verified) {
+        return jsonResponse(403, {
+          ok: false,
+          error: 'A botvédelmi ellenőrzés sikertelen vagy lejárt. Kérjük, próbáld újra.',
+        });
       }
 
       const { data, error } = await client.rpc('evaluate_learning_quiz_attempt', {
         p_quiz_id: quizId,
         p_user_answers: userAnswers,
+        ...(questionIds ? { p_question_ids: questionIds } : {}),
       });
 
       if (error) return rpcErrorResponse(error.message);

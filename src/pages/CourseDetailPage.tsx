@@ -41,6 +41,8 @@ import {
   listQuizzes,
   fetchQuizAttemptsFromCloud,
   getQuizAttempts,
+  fetchQuizQuestionOutcomesFromCloud,
+  type LearningQuizQuestionOutcome,
 } from '../services/learningService';
 
 interface CourseDetailPageProps {
@@ -186,6 +188,31 @@ function buildQuizPerformanceStats(
 const LOW_SCORE_THRESHOLD_PERCENT = 75;
 const REFRESH_AGE_DAYS = 14;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const TARGETED_QUIZ_STORAGE_KEY = 'epitotudas_targeted_quiz_v1';
+
+function writeTargetedQuizPayload(
+  quizId: string,
+  questionIds: string[],
+  courseSlug?: string
+): boolean {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return false;
+    const uniqueIds = [...new Set(questionIds.map((id) => id.trim()).filter(Boolean))];
+    if (!quizId || uniqueIds.length === 0) return false;
+    window.sessionStorage.setItem(
+      TARGETED_QUIZ_STORAGE_KEY,
+      JSON.stringify({
+        quizId,
+        questionIds: uniqueIds,
+        courseSlug: courseSlug || null,
+        createdAt: Date.now(),
+      })
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 type QuizRecommendationType = 'retry_low_or_failed' | 'performance_drop' | 'knowledge_refresh';
 
@@ -291,6 +318,289 @@ function buildQuizReviewRecommendation(
   };
 }
 
+type QuestionLearningStateKey =
+  | 'critical_review'
+  | 'needs_improvement'
+  | 'performance_drop'
+  | 'knowledge_refresh'
+  | 'stable_knowledge'
+  | 'in_progress';
+
+interface QuestionPerformanceSummary {
+  questionId: string;
+  quizId: string;
+  quizTitle: string | null;
+  questionText: string | null;
+  isObsolete: boolean;
+  attemptsCount: number;
+  correctCount: number;
+  incorrectCount: number;
+  correctRatePercent: number;
+  latestIsCorrect: boolean;
+  latestPointsEarned: number;
+  latestMaxPoints: number;
+  latestPercent: number;
+  earliestPercent: number;
+  previousBestPercent: number | null;
+  bestPercent: number;
+  deltaPercent: number | null;
+  dropFromBestPoints: number | null;
+  daysSinceLastAttempt: number | null;
+  lastAttemptAt: string;
+  learningState: QuestionLearningStateKey;
+  learningStateLabel: string;
+  reviewReason: string | null;
+}
+
+function getOutcomeScorePercent(outcome: LearningQuizQuestionOutcome): number {
+  const maxPoints =
+    typeof outcome.max_points === 'number' && Number.isFinite(outcome.max_points) && outcome.max_points > 0
+      ? outcome.max_points
+      : 0;
+  const pointsEarned =
+    typeof outcome.points_earned === 'number' && Number.isFinite(outcome.points_earned) && outcome.points_earned >= 0
+      ? outcome.points_earned
+      : 0;
+
+  if (maxPoints > 0) {
+    return Math.max(0, Math.min(100, Math.round((pointsEarned / maxPoints) * 100)));
+  }
+  return outcome.is_correct === true ? 100 : 0;
+}
+
+function classifyQuestionLearningState(params: {
+  attemptsCount: number;
+  correctCount: number;
+  incorrectCount: number;
+  correctRatePercent: number;
+  latestIsCorrect: boolean;
+  dropFromBestPoints: number | null;
+  daysSinceLastAttempt: number | null;
+}): { key: QuestionLearningStateKey; label: string; reason: string | null } {
+  const {
+    attemptsCount,
+    correctCount,
+    incorrectCount,
+    correctRatePercent,
+    latestIsCorrect,
+    dropFromBestPoints,
+    daysSinceLastAttempt,
+  } = params;
+
+  if (incorrectCount >= 2 || (!latestIsCorrect && correctRatePercent < 50)) {
+    const reason =
+      incorrectCount >= 2
+        ? `${incorrectCount} hibás próbálkozás az eddigi ${attemptsCount} megoldásból.`
+        : `A legutóbbi próbálkozás hibás, a helyes válaszarány ${correctRatePercent}% (50% alatti).`;
+    return { key: 'critical_review', label: 'Kritikus ismétlés', reason };
+  }
+
+  if (correctRatePercent < 75) {
+    return {
+      key: 'needs_improvement',
+      label: 'Fejlesztendő',
+      reason: `A helyes válaszok aránya ${correctRatePercent}% (75% alatti).`,
+    };
+  }
+
+  if (dropFromBestPoints !== null && dropFromBestPoints >= 15) {
+    return {
+      key: 'performance_drop',
+      label: 'Teljesítményromlás',
+      reason: `A legutóbbi eredmény ${dropFromBestPoints} százalékponttal elmarad a korábbi legjobb eredménytől.`,
+    };
+  }
+
+  if (daysSinceLastAttempt !== null && daysSinceLastAttempt >= REFRESH_AGE_DAYS && correctCount >= 1) {
+    return {
+      key: 'knowledge_refresh',
+      label: 'Tudásfrissítés',
+      reason: `Utolsó próbálkozás ${daysSinceLastAttempt} napja történt; érdemes felfrissíteni.`,
+    };
+  }
+
+  if (attemptsCount >= 2 && correctRatePercent >= 90) {
+    return {
+      key: 'stable_knowledge',
+      label: 'Stabil tudás',
+      reason: null,
+    };
+  }
+
+  return {
+    key: 'in_progress',
+    label: 'Folyamatos gyakorlás',
+    reason: null,
+  };
+}
+
+function formatOutcomeDate(isoString: string): string {
+  const ms = toSafeTimestamp(isoString);
+  if (ms <= 0) return 'Ismeretlen dátum';
+  try {
+    return new Date(ms).toLocaleDateString('hu-HU', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return 'Ismeretlen dátum';
+  }
+}
+
+function buildQuestionPerformanceList(
+  outcomes: LearningQuizQuestionOutcome[],
+  relatedQuizzes: Quiz[],
+  nowMs: number = Date.now()
+): QuestionPerformanceSummary[] {
+  if (!Array.isArray(outcomes) || outcomes.length === 0) return [];
+
+  const quizById = new Map<string, Quiz>();
+  const questionLookup = new Map<string, { quizTitle: string; questionText: string }>();
+  for (const q of relatedQuizzes) {
+    quizById.set(q.id, q);
+    for (const question of q.questions || []) {
+      if (question?.id && question.question?.trim()) {
+        questionLookup.set(`${q.id}::${question.id}`, {
+          quizTitle: q.title,
+          questionText: question.question.trim(),
+        });
+        if (!questionLookup.has(`*::${question.id}`)) {
+          questionLookup.set(`*::${question.id}`, {
+            quizTitle: q.title,
+            questionText: question.question.trim(),
+          });
+        }
+      }
+    }
+  }
+
+  const grouped = new Map<string, LearningQuizQuestionOutcome[]>();
+  for (const outcome of outcomes) {
+    if (
+      !outcome ||
+      typeof outcome.question_id !== 'string' ||
+      !outcome.question_id.trim() ||
+      typeof outcome.is_correct !== 'boolean'
+    ) {
+      continue;
+    }
+    const existing = grouped.get(outcome.question_id) || [];
+    existing.push(outcome);
+    grouped.set(outcome.question_id, existing);
+  }
+
+  const summaries: QuestionPerformanceSummary[] = [];
+  for (const [questionId, list] of grouped.entries()) {
+    const sorted = [...list].sort((a, b) => {
+      const tsDiff = toSafeTimestamp(b.completed_at) - toSafeTimestamp(a.completed_at);
+      if (tsDiff !== 0) return tsDiff;
+      return (b.attempt_ref || '').localeCompare(a.attempt_ref || '');
+    });
+    const attemptsCount = sorted.length;
+    if (attemptsCount === 0) continue;
+
+    const latest = sorted[0];
+    const validDated = sorted.filter((o) => toSafeTimestamp(o.completed_at) > 0);
+    const correctCount = sorted.filter((o) => o.is_correct === true).length;
+    const incorrectCount = attemptsCount - correctCount;
+    const correctRatePercent = Math.round((correctCount / attemptsCount) * 100);
+
+    const latestPercent = getOutcomeScorePercent(latest);
+    const earliestValid = validDated.length >= 2 ? validDated[validDated.length - 1] : null;
+    const latestValid = validDated.length >= 2 ? validDated[0] : null;
+    const earliestPercent = earliestValid ? getOutcomeScorePercent(earliestValid) : latestPercent;
+    const bestPercent = Math.max(...sorted.map(getOutcomeScorePercent));
+    const deltaPercent =
+      latestValid && earliestValid
+        ? getOutcomeScorePercent(latestValid) - getOutcomeScorePercent(earliestValid)
+        : null;
+
+    const previousValid = validDated.length >= 2 ? validDated.slice(1) : [];
+    const previousBestPercent =
+      previousValid.length > 0 ? Math.max(...previousValid.map(getOutcomeScorePercent)) : null;
+    const latestValidPercent = latestValid ? getOutcomeScorePercent(latestValid) : null;
+    const dropFromBestPoints =
+      previousBestPercent !== null &&
+      latestValidPercent !== null &&
+      latestValidPercent < previousBestPercent
+        ? previousBestPercent - latestValidPercent
+        : null;
+
+    const latestAttemptMs = toSafeTimestamp(latest.completed_at);
+    const daysSinceLastAttempt =
+      latestAttemptMs > 0 && latestAttemptMs <= nowMs
+        ? Math.floor((nowMs - latestAttemptMs) / MS_PER_DAY)
+        : null;
+
+    const resolved =
+      questionLookup.get(`${latest.quiz_id}::${questionId}`) ||
+      questionLookup.get(`*::${questionId}`);
+    const resolvedQuiz = quizById.get(latest.quiz_id) || null;
+    const isObsolete = !resolved?.questionText || !resolvedQuiz;
+    const classification = classifyQuestionLearningState({
+      attemptsCount,
+      correctCount,
+      incorrectCount,
+      correctRatePercent,
+      latestIsCorrect: latest.is_correct === true,
+      dropFromBestPoints,
+      daysSinceLastAttempt,
+    });
+
+    summaries.push({
+      questionId,
+      quizId: latest.quiz_id,
+      quizTitle: resolved?.quizTitle || resolvedQuiz?.title || null,
+      questionText: resolved?.questionText || null,
+      isObsolete,
+      attemptsCount,
+      correctCount,
+      incorrectCount,
+      correctRatePercent,
+      latestIsCorrect: latest.is_correct === true,
+      latestPointsEarned: latest.points_earned,
+      latestMaxPoints: latest.max_points,
+      latestPercent,
+      earliestPercent,
+      previousBestPercent,
+      bestPercent,
+      deltaPercent,
+      dropFromBestPoints,
+      daysSinceLastAttempt,
+      lastAttemptAt: latest.completed_at,
+      learningState: classification.key,
+      learningStateLabel: classification.label,
+      reviewReason: classification.reason,
+    });
+  }
+
+  const priorityOrder: Record<QuestionLearningStateKey, number> = {
+    critical_review: 0,
+    needs_improvement: 1,
+    performance_drop: 2,
+    knowledge_refresh: 3,
+    in_progress: 4,
+    stable_knowledge: 5,
+  };
+
+  return summaries.sort((a, b) => {
+    const pDiff = priorityOrder[a.learningState] - priorityOrder[b.learningState];
+    if (pDiff !== 0) return pDiff;
+    if (a.correctRatePercent !== b.correctRatePercent) {
+      return a.correctRatePercent - b.correctRatePercent;
+    }
+    const aMs = toSafeTimestamp(a.lastAttemptAt);
+    const bMs = toSafeTimestamp(b.lastAttemptAt);
+    if (aMs !== bMs) {
+      if (aMs <= 0) return 1;
+      if (bMs <= 0) return -1;
+      return aMs - bMs;
+    }
+    return a.questionId.localeCompare(b.questionId);
+  });
+}
+
 export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageProps) {
   const { user } = useAuth();
   const userId = user?.id || 'anon_guest';
@@ -300,6 +610,10 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
   const [quizAttempts, setQuizAttempts] = useState<QuizAttempt[]>([]);
   const [quizAttemptsLoading, setQuizAttemptsLoading] = useState(true);
   const [quizAttemptsError, setQuizAttemptsError] = useState<string | null>(null);
+  const [questionOutcomes, setQuestionOutcomes] = useState<LearningQuizQuestionOutcome[]>([]);
+  const [questionOutcomesLoading, setQuestionOutcomesLoading] = useState(false);
+  const [questionOutcomesError, setQuestionOutcomesError] = useState<string | null>(null);
+  const [selectedReviewByQuiz, setSelectedReviewByQuiz] = useState<Record<string, string[]>>({});
   const [progress, setProgress] = useState<CourseProgress | null>(null);
   const [activeChapterId, setActiveChapterId] = useState<string>('');
   const [savedTerms, setSavedTerms] = useState<Set<string>>(new Set());
@@ -433,6 +747,151 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
       cancelled = true;
     };
   }, [userId]);
+
+  const relatedQuizIdsKey = useMemo(
+    () => resolvedRelatedQuizzes.map((q) => q.id).join('|'),
+    [resolvedRelatedQuizzes]
+  );
+
+  const isGuestUser =
+    !userId || userId === 'guest' || userId === 'anon_guest' || userId.startsWith('guest_');
+
+  useEffect(() => {
+    let cancelled = false;
+    setQuestionOutcomes([]);
+    setQuestionOutcomesError(null);
+    setSelectedReviewByQuiz({});
+
+    if (isGuestUser || resolvedRelatedQuizzes.length === 0) {
+      setQuestionOutcomesLoading(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const quizIds = resolvedRelatedQuizzes.map((q) => q.id);
+    setQuestionOutcomesLoading(true);
+
+    (async () => {
+      try {
+        const rows = await fetchQuizQuestionOutcomesFromCloud(userId, quizIds);
+        if (!cancelled) {
+          setQuestionOutcomes(rows);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setQuestionOutcomes([]);
+          setQuestionOutcomesError(
+            err instanceof Error && err.message
+              ? `A kérdésszintű eredmények betöltése sikertelen volt: ${err.message}`
+              : 'A kérdésszintű eredmények betöltése sikertelen volt.'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setQuestionOutcomesLoading(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, isGuestUser, relatedQuizIdsKey, resolvedRelatedQuizzes]);
+
+  const questionPerformanceList = useMemo(
+    () => buildQuestionPerformanceList(questionOutcomes, resolvedRelatedQuizzes),
+    [questionOutcomes, resolvedRelatedQuizzes]
+  );
+
+  const questionReviewSummary = useMemo(() => {
+    const activeItems: QuestionPerformanceSummary[] = [];
+    const stableItems: QuestionPerformanceSummary[] = [];
+    let criticalCount = 0;
+    let needsImprovementCount = 0;
+    let performanceDropCount = 0;
+    let knowledgeRefreshCount = 0;
+    let stableCount = 0;
+    let obsoleteCount = 0;
+
+    for (const item of questionPerformanceList) {
+      if (item.isObsolete || !item.questionText || !item.quizTitle) {
+        obsoleteCount += 1;
+        continue;
+      }
+      switch (item.learningState) {
+        case 'critical_review':
+          criticalCount += 1;
+          activeItems.push(item);
+          break;
+        case 'needs_improvement':
+          needsImprovementCount += 1;
+          activeItems.push(item);
+          break;
+        case 'performance_drop':
+          performanceDropCount += 1;
+          activeItems.push(item);
+          break;
+        case 'knowledge_refresh':
+          knowledgeRefreshCount += 1;
+          activeItems.push(item);
+          break;
+        case 'stable_knowledge':
+          stableCount += 1;
+          stableItems.push(item);
+          break;
+        default:
+          break;
+      }
+    }
+
+    return {
+      activeItems,
+      stableItems,
+      criticalCount,
+      needsImprovementCount,
+      performanceDropCount,
+      knowledgeRefreshCount,
+      stableCount,
+      obsoleteCount,
+    };
+  }, [questionPerformanceList]);
+
+  const toggleReviewQuestionSelection = useCallback((quizId: string, questionId: string) => {
+    if (!quizId || !questionId) return;
+    setSelectedReviewByQuiz((prev) => {
+      const current = prev[quizId] || [];
+      const exists = current.includes(questionId);
+      const nextList = exists
+        ? current.filter((id) => id !== questionId)
+        : [...current, questionId];
+      if (nextList.length === 0) {
+        const rest = { ...prev };
+        delete rest[quizId];
+        return rest;
+      }
+      return { ...prev, [quizId]: nextList };
+    });
+  }, []);
+
+  const startTargetedPractice = useCallback(
+    (quizId: string, questionIds: string[]) => {
+      if (!quizId || questionIds.length === 0) return;
+      const targetQuiz = resolvedRelatedQuizzes.find((q) => q.id === quizId);
+      if (!targetQuiz || targetQuiz.status !== 'published' || targetQuiz.assessment_mode === 'exam') {
+        return;
+      }
+      const validQuizQuestionIds = new Set(
+        (targetQuiz.questions || []).map((q) => q.id).filter(Boolean)
+      );
+      const validIds = [...new Set(questionIds.filter((id) => validQuizQuestionIds.has(id)))];
+      if (validIds.length === 0) return;
+      if (writeTargetedQuizPayload(targetQuiz.id, validIds, course?.slug)) {
+        onNavigate('quiz-player', { quizId: targetQuiz.id });
+      }
+    },
+    [resolvedRelatedQuizzes, course?.slug, onNavigate]
+  );
 
   const quizStatsMap = useMemo(() => {
     const map = new Map<string, QuizPerformanceStats>();
@@ -1513,6 +1972,303 @@ export default function CourseDetailPage({ slug, onNavigate }: CourseDetailPageP
                               </div>
                             );
                           })}
+                        </div>
+                        <div className="pt-2 space-y-3 border-t border-emerald-200/80">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-xs font-black text-emerald-950 uppercase tracking-wider">
+                              Ismétlésre váró kérdések
+                              {!isGuestUser && !questionOutcomesLoading && !questionOutcomesError
+                                ? ` (${questionReviewSummary.activeItems.length})`
+                                : ''}
+                            </div>
+                          </div>
+
+                          {isGuestUser ? (
+                            <div className="rounded-2xl bg-white/80 border border-emerald-200 p-3.5 text-xs font-semibold text-slate-700">
+                              A kérdésszintű ismétlőlista és korábbi előzmények bejelentkezett felhasználói fiókkal érhetők el.
+                            </div>
+                          ) : questionOutcomesLoading ? (
+                            <div className="rounded-2xl bg-white/80 border border-emerald-200 p-3.5 text-xs font-semibold text-emerald-900">
+                              Ismétlőlista betöltése...
+                            </div>
+                          ) : questionOutcomesError ? (
+                            <div
+                              role="alert"
+                              className="rounded-2xl bg-rose-50 border border-rose-200 p-3.5 text-xs font-semibold text-rose-800"
+                            >
+                              {questionOutcomesError}
+                            </div>
+                          ) : questionPerformanceList.length === 0 ? (
+                            <div className="rounded-2xl bg-white/80 border border-emerald-200 p-3.5 text-xs font-semibold text-slate-700">
+                              Még nincs rögzített kérdésszintű eredmény ehhez a tananyaghoz.
+                            </div>
+                          ) : (
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                                <div className="rounded-xl bg-white/85 border border-rose-200 px-3 py-2">
+                                  <div className="text-[10px] font-bold text-rose-700 uppercase">
+                                    Kritikus
+                                  </div>
+                                  <div className="text-sm font-black text-slate-900">
+                                    {questionReviewSummary.criticalCount} db
+                                  </div>
+                                </div>
+                                <div className="rounded-xl bg-white/85 border border-sky-200 px-3 py-2">
+                                  <div className="text-[10px] font-bold text-primary uppercase">
+                                    Fejlesztendő
+                                  </div>
+                                  <div className="text-sm font-black text-slate-900">
+                                    {questionReviewSummary.needsImprovementCount} db
+                                  </div>
+                                </div>
+                                <div className="rounded-xl bg-white/85 border border-sky-200 px-3 py-2">
+                                  <div className="text-[10px] font-bold text-primary uppercase">
+                                    Teljesítményromlás
+                                  </div>
+                                  <div className="text-sm font-black text-slate-900">
+                                    {questionReviewSummary.performanceDropCount} db
+                                  </div>
+                                </div>
+                                <div className="rounded-xl bg-white/85 border border-teal-200 px-3 py-2">
+                                  <div className="text-[10px] font-bold text-teal-800 uppercase">
+                                    Tudásfrissítés
+                                  </div>
+                                  <div className="text-sm font-black text-slate-900">
+                                    {questionReviewSummary.knowledgeRefreshCount} db
+                                  </div>
+                                </div>
+                                <div className="rounded-xl bg-white/85 border border-emerald-200 px-3 py-2 col-span-2 sm:col-span-1">
+                                  <div className="text-[10px] font-bold text-emerald-800 uppercase">
+                                    Stabil tudás
+                                  </div>
+                                  <div className="text-sm font-black text-slate-900">
+                                    {questionReviewSummary.stableCount} db
+                                  </div>
+                                </div>
+                              </div>
+
+                              {questionReviewSummary.activeItems.length === 0 ? (
+                                <div className="rounded-2xl bg-teal-50/80 border border-teal-200 p-3.5 text-xs font-bold text-teal-900">
+                                  Jelenleg nincs ismétlésre váró kérdés ebben a tananyagban.
+                                </div>
+                              ) : (
+                                <div className="space-y-2.5">
+                                  {Object.entries(selectedReviewByQuiz).map(([selQuizId, selIds]) => {
+                                    if (!selIds || selIds.length === 0) return null;
+                                    const selQuiz = resolvedRelatedQuizzes.find((q) => q.id === selQuizId);
+                                    if (!selQuiz || selQuiz.assessment_mode === 'exam') return null;
+                                    return (
+                                      <div
+                                        key={selQuizId}
+                                        className="rounded-2xl bg-sky-50 border border-sky-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                      >
+                                        <div className="font-bold text-slate-800">
+                                          Kijelölve: <strong>{selIds.length} db</strong> kérdés ({selQuiz.title})
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                          <button
+                                            type="button"
+                                            onClick={() => startTargetedPractice(selQuizId, selIds)}
+                                            className="px-3.5 py-1.5 bg-primary hover:bg-primary-700 text-white font-black text-[11px] rounded-xl shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                          >
+                                            <Zap size={12} />
+                                            <span>Kijelölt kérdések gyakorlása ({selIds.length})</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setSelectedReviewByQuiz((prev) => {
+                                                const next = { ...prev };
+                                                delete next[selQuizId];
+                                                return next;
+                                              })
+                                            }
+                                            className="px-2.5 py-1.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-[11px] rounded-xl cursor-pointer"
+                                          >
+                                            Törlés
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+
+                                  {questionReviewSummary.activeItems.map((item) => {
+                                    const badgeClass =
+                                      item.learningState === 'critical_review'
+                                        ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                        : item.learningState === 'needs_improvement'
+                                        ? 'bg-sky-100 text-primary border-sky-200'
+                                        : item.learningState === 'performance_drop'
+                                        ? 'bg-sky-100 text-primary border-sky-200'
+                                        : 'bg-teal-100 text-teal-900 border-teal-200';
+                                    const parentQuiz = resolvedRelatedQuizzes.find((q) => q.id === item.quizId);
+                                    const canTargetPractice = Boolean(
+                                      parentQuiz &&
+                                        parentQuiz.status === 'published' &&
+                                        parentQuiz.assessment_mode !== 'exam'
+                                    );
+                                    const isSelectedForRetry = (
+                                      selectedReviewByQuiz[item.quizId] || []
+                                    ).includes(item.questionId);
+
+                                    return (
+                                      <div
+                                        key={item.questionId}
+                                        className="rounded-2xl bg-white/95 border border-emerald-200 p-3.5 space-y-2.5 text-xs shadow-2xs"
+                                      >
+                                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                          <div className="flex items-start gap-2.5 min-w-0">
+                                            {canTargetPractice && (
+                                              <input
+                                                type="checkbox"
+                                                checked={isSelectedForRetry}
+                                                onChange={() =>
+                                                  toggleReviewQuestionSelection(item.quizId, item.questionId)
+                                                }
+                                                aria-label={`Kijelölés ismétlésre: ${item.questionText}`}
+                                                className="mt-1 h-4 w-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer shrink-0"
+                                              />
+                                            )}
+                                            <div className="space-y-0.5 min-w-0">
+                                              {item.quizTitle && (
+                                                <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                                                  {item.quizTitle}
+                                                </div>
+                                              )}
+                                              <div className="font-extrabold text-slate-900 leading-snug [overflow-wrap:anywhere]">
+                                                {item.questionText}
+                                              </div>
+                                            </div>
+                                          </div>
+
+                                          <span
+                                            className={`shrink-0 self-start px-2.5 py-0.5 rounded-full border text-[10px] font-black uppercase tracking-wide ${badgeClass}`}
+                                          >
+                                            {item.learningStateLabel}
+                                          </span>
+                                        </div>
+
+                                        {item.reviewReason && (
+                                          <div className="rounded-xl bg-sky-50/80 border border-sky-200/80 px-3 py-2 text-[11px] font-semibold text-slate-800">
+                                            {item.reviewReason}
+                                          </div>
+                                        )}
+
+                                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-700 pt-1 border-t border-slate-100">
+                                          <div>
+                                            <span className="text-slate-500">Próbálkozások:</span>{' '}
+                                            <strong className="text-slate-900">{item.attemptsCount}×</strong>
+                                          </div>
+                                          <div>
+                                            <span className="text-slate-500">Helyes arány:</span>{' '}
+                                            <strong className="text-slate-900">{item.correctRatePercent}%</strong>
+                                          </div>
+                                          <div>
+                                            <span className="text-slate-500">Legutóbbi:</span>{' '}
+                                            <strong
+                                              className={
+                                                item.latestIsCorrect ? 'text-teal-800' : 'text-rose-700'
+                                              }
+                                            >
+                                              {item.latestIsCorrect ? 'Helyes' : 'Hibás'} ({item.latestPercent}%
+                                              {item.latestMaxPoints > 0
+                                                ? `, ${item.latestPointsEarned}/${item.latestMaxPoints} p`
+                                                : ''}
+                                              )
+                                            </strong>
+                                          </div>
+                                          <div>
+                                            <span className="text-slate-500">Legjobb:</span>{' '}
+                                            <strong className="text-slate-900">{item.bestPercent}%</strong>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[11px] text-slate-600">
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                            <span>
+                                              Utolsó próbálkozás:{' '}
+                                              <strong className="text-slate-800">
+                                                {formatOutcomeDate(item.lastAttemptAt)}
+                                              </strong>
+                                            </span>
+                                            {item.attemptsCount >= 2 && item.deltaPercent !== null && (
+                                              <span
+                                                className={`font-bold ${
+                                                  item.deltaPercent > 0
+                                                    ? 'text-teal-800'
+                                                    : item.deltaPercent < 0
+                                                    ? 'text-rose-700'
+                                                    : 'text-slate-600'
+                                                }`}
+                                              >
+                                                {item.earliestPercent}% → {item.latestPercent}% (
+                                                {item.deltaPercent > 0
+                                                  ? `+${item.deltaPercent} pp`
+                                                  : `${item.deltaPercent} pp`}
+                                                )
+                                              </span>
+                                            )}
+                                          </div>
+
+                                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                                            {canTargetPractice && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  startTargetedPractice(item.quizId, [item.questionId])
+                                                }
+                                                className="w-full sm:w-auto px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-black text-[11px] rounded-xl shadow-2xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                                              >
+                                                <Zap size={12} />
+                                                <span>Csak ezt gyakorlom</span>
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() => onNavigate('quiz-player', { quizId: item.quizId })}
+                                              className="w-full sm:w-auto px-3 py-1.5 bg-primary hover:bg-primary-700 text-white font-black text-[11px] rounded-xl shadow-2xs transition-all flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                                            >
+                                              <RotateCcw size={12} />
+                                              <span>Teljes kvíz indítása</span>
+                                            </button>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+
+                              {questionReviewSummary.stableItems.length > 0 && (
+                                <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-3.5 space-y-2">
+                                  <div className="text-[11px] font-black text-emerald-950 uppercase tracking-wider">
+                                    Stabil tudás ({questionReviewSummary.stableItems.length} kérdés)
+                                  </div>
+                                  <ul className="space-y-1 text-xs text-emerald-950/90">
+                                    {questionReviewSummary.stableItems.map((item) => (
+                                      <li
+                                        key={item.questionId}
+                                        className="flex flex-wrap items-center justify-between gap-2"
+                                      >
+                                        <span className="font-semibold [overflow-wrap:anywhere] min-w-0">
+                                          ✓ {item.questionText}
+                                        </span>
+                                        <span className="text-[11px] font-bold text-emerald-800 shrink-0">
+                                          {item.correctRatePercent}% ({item.attemptsCount}×)
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
+                              {questionReviewSummary.obsoleteCount > 0 && (
+                                <div className="text-[11px] font-medium text-slate-500">
+                                  Megjegyzés: {questionReviewSummary.obsoleteCount} korábbi, már nem elérhető kérdésrekord nem került az aktív ismétlőlistába.
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     )}

@@ -1036,13 +1036,19 @@ async function invokeLearningQuiz<T>(body: Record<string, unknown>): Promise<T> 
 export async function evaluateQuizAttempt(
   quizId: string,
   userAnswers: Record<string, number[]>,
-  turnstileToken?: string
+  turnstileToken?: string,
+  questionIds?: string[]
 ): Promise<QuizEvaluationResult> {
+  const normalizedQuestionIds = Array.isArray(questionIds)
+    ? [...new Set(questionIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))]
+    : [];
+
   return invokeLearningQuiz<QuizEvaluationResult>({
     action: 'practice-evaluate',
     quizId,
     userAnswers,
     ...(turnstileToken ? { turnstileToken } : {}),
+    ...(normalizedQuestionIds.length > 0 ? { questionIds: normalizedQuestionIds } : {}),
   });
 }
 
@@ -1291,6 +1297,104 @@ export function getQuizAttempts(userId?: string): QuizAttempt[] {
   } catch {
     return [];
   }
+}
+
+export interface LearningQuizQuestionOutcome {
+  quiz_id: string;
+  question_id: string;
+  attempt_ref: string;
+  is_correct: boolean;
+  points_earned: number;
+  max_points: number;
+  completed_at: string;
+}
+
+export async function fetchQuizQuestionOutcomesFromCloud(
+  userId: string,
+  quizIds?: string[]
+): Promise<LearningQuizQuestionOutcome[]> {
+  if (!userId || userId === 'guest' || userId === 'anon_guest' || userId.startsWith('guest_')) {
+    return [];
+  }
+
+  const normalizedQuizIds = Array.isArray(quizIds)
+    ? [...new Set(quizIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))]
+    : [];
+
+  const PAGE_SIZE = 500;
+  const MAX_PAGES = 100;
+  const deduped = new Map<string, LearningQuizQuestionOutcome>();
+
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const offset = page * PAGE_SIZE;
+    let query = supabase
+      .from('learning_quiz_question_outcomes' as never)
+      .select('quiz_id,question_id,attempt_ref,is_correct,points_earned,max_points,completed_at')
+      .eq('user_id', userId);
+
+    if (normalizedQuizIds.length > 0) {
+      query = query.in('quiz_id', normalizedQuizIds);
+    }
+
+    const { data, error } = await query
+      .order('completed_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(error.message || 'A kérdésszintű eredmények betöltése sikertelen volt.');
+    }
+
+    if (!Array.isArray(data) || data.length === 0) {
+      break;
+    }
+
+    for (const rawRow of data as unknown[]) {
+      if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) continue;
+      const row = rawRow as Record<string, unknown>;
+      if (
+        typeof row.quiz_id !== 'string' ||
+        !row.quiz_id.trim() ||
+        typeof row.question_id !== 'string' ||
+        !row.question_id.trim() ||
+        typeof row.attempt_ref !== 'string' ||
+        !row.attempt_ref.trim() ||
+        typeof row.is_correct !== 'boolean' ||
+        typeof row.completed_at !== 'string' ||
+        !row.completed_at.trim()
+      ) {
+        continue;
+      }
+
+      const pointsEarned =
+        typeof row.points_earned === 'number' && Number.isFinite(row.points_earned) && row.points_earned >= 0
+          ? row.points_earned
+          : 0;
+      const maxPoints =
+        typeof row.max_points === 'number' && Number.isFinite(row.max_points) && row.max_points >= 0
+          ? row.max_points
+          : 0;
+
+      const dedupeKey = `${row.attempt_ref.trim()}::${row.question_id.trim()}`;
+      if (!deduped.has(dedupeKey)) {
+        deduped.set(dedupeKey, {
+          quiz_id: row.quiz_id.trim(),
+          question_id: row.question_id.trim(),
+          attempt_ref: row.attempt_ref.trim(),
+          is_correct: row.is_correct,
+          points_earned: pointsEarned,
+          max_points: maxPoints,
+          completed_at: row.completed_at.trim(),
+        });
+      }
+    }
+
+    if (data.length < PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return [...deduped.values()];
 }
 
 // ── PERSONAL FLASHCARDS SERVICE HELPERS (🔒 PRIVATE PER USER) ──
