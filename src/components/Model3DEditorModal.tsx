@@ -512,12 +512,10 @@ export default function Model3DEditorModal({
     setExportedGlb(null);
     setUploadedGlbUrl(null);
     setExternalGlbNodeNames(initialSceneData?.externalObjectIds ?? []);
-    setExternalGlbLoading(false);
     setExternalGlbError(null);
     setExternalGlbSearch('');
     setSelectedExternalObjectId(null);
     setLocalGlbFile(null);
-    setExternalGlbError(null);
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
 

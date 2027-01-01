@@ -4092,7 +4092,7 @@ export default function EditCourseModal({
         >
           <div
             className="w-full max-w-xl max-h-[80vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden"
-            style={{ backgroundColor: surfaceBg, borderColor: cardBorder }}
+            style={{ backgroundColor: cardBg, borderColor: cardBorder }}
             onClick={(e) => e.stopPropagation()}
           >
             <div
