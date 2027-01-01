@@ -50,6 +50,7 @@ import ConfirmDialog from './ConfirmDialog';
 import Model3DEditorCanvas, {
   type Model3DEditorAnimationPreview,
   type Model3DEditorCameraApi,
+  type Model3DExternalNodeTransform,
 } from './Model3DEditorCanvas';
 import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
 import {
@@ -431,6 +432,8 @@ export default function Model3DEditorModal({
   const [externalGlbSearch, setExternalGlbSearch] = useState('');
   const [selectedExternalObjectId, setSelectedExternalObjectId] = useState<string | null>(null);
   const [localGlbFile, setLocalGlbFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
+  const [externalNodeBaselines, setExternalNodeBaselines] = useState<Record<string, Model3DExternalNodeTransform>>({});
+  const [externalNodeOverrides, setExternalNodeOverrides] = useState<Record<string, Model3DExternalNodeTransform>>({});
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
@@ -516,6 +519,8 @@ export default function Model3DEditorModal({
     setExternalGlbSearch('');
     setSelectedExternalObjectId(null);
     setLocalGlbFile(null);
+    setExternalNodeBaselines({});
+    setExternalNodeOverrides({});
     lastClickedIdRef.current = null;
   }, [isOpen, initialSceneData]);
 
@@ -565,6 +570,8 @@ export default function Model3DEditorModal({
       }
       setSelectedExternalObjectId(null);
       setExternalGlbNodeNames([]);
+      setExternalNodeBaselines({});
+      setExternalNodeOverrides({});
       setLocalGlbFile({ name: file.name, buffer });
       setSaveNotice(`Helyi GLB betöltve előnézetre: ${file.name} (R2-feltöltés nélkül).`);
     } catch {
@@ -1937,7 +1944,30 @@ export default function Model3DEditorModal({
             disableTransformGizmo={isTaskPreviewActive}
             externalGlbSource={externalGlbSource}
             selectedExternalObjectId={selectedExternalObjectId}
+            externalNodeOverrides={externalNodeOverrides}
             onSelectExternalObject={(objId) => setSelectedExternalObjectId(objId)}
+            onExternalNodeBaselines={(baselines) => {
+              setExternalNodeBaselines(baselines);
+              setExternalNodeOverrides({});
+            }}
+            onExternalObjectTransform={(nodeName, nextTransform) => {
+              setExternalNodeOverrides((prev) => {
+                const current = prev[nodeName] ??
+                  externalNodeBaselines[nodeName] ?? {
+                    position: { x: 0, y: 0, z: 0 },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 1, y: 1, z: 1 },
+                    visible: true,
+                  };
+                return {
+                  ...prev,
+                  [nodeName]: {
+                    ...current,
+                    ...nextTransform,
+                  },
+                };
+              });
+            }}
             onExternalGlbLoaded={(names) => {
               setExternalGlbNodeNames(names);
               setProject((prev) =>
@@ -4985,10 +5015,13 @@ export default function Model3DEditorModal({
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#AEB2BA]">
               Kijelölt elem
             </p>
-            {selectedObject && (
+            {(selectedObject || selectedExternalObjectId) && (
               <button
                 type="button"
-                onClick={() => setSelectedObjectIds([])}
+                onClick={() => {
+                  setSelectedObjectIds([]);
+                  setSelectedExternalObjectId(null);
+                }}
                 className="text-[11px] font-semibold text-[#AEB2BA] hover:text-white cursor-pointer"
               >
                 Kijelölés törlése
@@ -5265,7 +5298,153 @@ export default function Model3DEditorModal({
                 </label>
               </div>
             </div>
-          ) : (
+          ) : selectedExternalObjectId && project.objects.length === 0 ? (() => {
+            const extState = externalNodeOverrides[selectedExternalObjectId] ??
+              externalNodeBaselines[selectedExternalObjectId] ?? {
+                position: { x: 0, y: 0, z: 0 },
+                rotation: { x: 0, y: 0, z: 0 },
+                scale: { x: 1, y: 1, z: 1 },
+                visible: true,
+              };
+            const updateExternalTransform = (
+              updater: (cur: Model3DExternalNodeTransform) => Model3DExternalNodeTransform,
+            ) => {
+              setExternalNodeOverrides((prev) => {
+                const cur = prev[selectedExternalObjectId] ??
+                  externalNodeBaselines[selectedExternalObjectId] ?? {
+                    position: { x: 0, y: 0, z: 0 },
+                    rotation: { x: 0, y: 0, z: 0 },
+                    scale: { x: 1, y: 1, z: 1 },
+                    visible: true,
+                  };
+                return {
+                  ...prev,
+                  [selectedExternalObjectId]: updater(cur),
+                };
+              });
+            };
+            const hasExtOverride = Boolean(externalNodeOverrides[selectedExternalObjectId]);
+
+            return (
+              <div className="space-y-3">
+                <div className="rounded-xl border border-[#35C6A0]/40 bg-[#383A40] p-2.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="inline-block text-[10px] font-bold uppercase tracking-wider text-[#35C6A0]">
+                        Külső GLB elem
+                      </span>
+                      <p className="text-xs font-bold text-[#E2E4E8] truncate" title={selectedExternalObjectId}>
+                        {selectedExternalObjectId}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateExternalTransform((cur) => ({ ...cur, visible: !cur.visible }))
+                      }
+                      title={extState.visible ? 'Objektum elrejtése' : 'Objektum megjelenítése'}
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold border cursor-pointer shrink-0 ${
+                        extState.visible
+                          ? 'bg-[#303238] border-[#55575E] text-[#E2E4E8] hover:border-[#35C6A0]'
+                          : 'bg-amber-950/50 border-amber-500/40 text-amber-300'
+                      }`}
+                    >
+                      {extState.visible ? <Eye size={12} /> : <EyeOff size={12} />}
+                      <span>{extState.visible ? 'Látható' : 'Rejtett'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Position */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#AEB2BA]">
+                    Pozíció ({project.unit})
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['x', 'y', 'z'] as const).map((axis) => (
+                      <NumericVecInput
+                        key={`ext-pos-${selectedExternalObjectId}-${axis}`}
+                        label={axis.toUpperCase()}
+                        value={fromMeters(extState.position[axis], project.unit)}
+                        step={project.unit === 'm' ? 0.1 : 1}
+                        onCommit={(num) => {
+                          const meters = toMeters(num, project.unit);
+                          updateExternalTransform((cur) => ({
+                            ...cur,
+                            position: { ...cur.position, [axis]: meters },
+                          }));
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Rotation */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#AEB2BA]">Forgatás (°)</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['x', 'y', 'z'] as const).map((axis) => (
+                      <NumericVecInput
+                        key={`ext-rot-${selectedExternalObjectId}-${axis}`}
+                        label={axis.toUpperCase()}
+                        value={radiansToDegrees(extState.rotation[axis])}
+                        step={5}
+                        onCommit={(deg) => {
+                          const rad = degreesToRadians(deg);
+                          updateExternalTransform((cur) => ({
+                            ...cur,
+                            rotation: { ...cur.rotation, [axis]: rad },
+                          }));
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                {/* Scale */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#AEB2BA]">Méretezés (arány)</p>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['x', 'y', 'z'] as const).map((axis) => (
+                      <NumericVecInput
+                        key={`ext-scale-${selectedExternalObjectId}-${axis}`}
+                        label={axis.toUpperCase()}
+                        value={Math.round(extState.scale[axis] * 1000) / 1000}
+                        step={0.1}
+                        onCommit={(val) => {
+                          const clamped = Math.max(MIN_GEOMETRY_SIZE_METERS, val);
+                          updateExternalTransform((cur) => ({
+                            ...cur,
+                            scale: { ...cur.scale, [axis]: clamped },
+                          }));
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!hasExtOverride}
+                  onClick={() => {
+                    setExternalNodeOverrides((prev) => {
+                      const next = { ...prev };
+                      delete next[selectedExternalObjectId];
+                      return next;
+                    });
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border border-[#55575E] bg-[#383A40] text-[#E2E4E8] hover:border-[#35C6A0] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                >
+                  <RotateCcw size={12} />
+                  <span>Eredeti állapot visszaállítása</span>
+                </button>
+
+                <p className="text-[10px] leading-relaxed text-[#AEB2BA]">
+                  Külső GLB elem: a pozíció, forgatás, méretezés és láthatóság szerkeszthető; az eredeti geometria és anyag változatlan marad.
+                </p>
+              </div>
+            );
+          })() : (
             <div className="rounded-xl border border-[#397FE0]/25 bg-[#303238] p-3 space-y-2 text-xs text-[#AEB2BA]">
               <div className="flex items-center gap-1.5 text-[#35C6A0] font-bold">
                 <Info size={14} />
