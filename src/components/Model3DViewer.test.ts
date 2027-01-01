@@ -4,6 +4,7 @@ import {
   ModelFetchError,
   mapModelLoadError,
   buildUniqueObjectNodeMap,
+  applyExternalNodeOverridesToLoadedGltf,
   applyViewerExplodeToNodes,
   applyViewerAnimationPoseToNodes,
   createViewerPointerPickTracker,
@@ -16,6 +17,7 @@ import {
 import * as THREE from 'three';
 import fs from 'node:fs';
 import {
+  WHOLE_EXTERNAL_MODEL_ID,
   assignObjectToLayer,
   captureAnimationStepFromScene,
   createDefaultSceneObject,
@@ -895,6 +897,64 @@ describe('Model3DViewer 7F-4/B process_decision & objectId-less GLB compatibilit
     const worseRetry = evaluateProcessDecisionTask(task, []);
     perTaskPoints[task.id] = Math.max(perTaskPoints[task.id] ?? 0, worseRetry.earnedPoints);
     expect(perTaskPoints[task.id]).toBe(30);
+  });
+});
+
+describe('Model3DViewer applyExternalNodeOverridesToLoadedGltf', () => {
+  it('applies per-node overrides and wraps gltfScene when WHOLE_EXTERNAL_MODEL_ID override is present', () => {
+    const gltfScene = new THREE.Group();
+    const meshA = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    meshA.name = '  pillar_1  ';
+    const meshB = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+    meshB.name = 'brace_2';
+    gltfScene.add(meshA, meshB);
+
+    // Without WHOLE_EXTERNAL_MODEL_ID override -> returns original gltfScene directly
+    const directRoot = applyExternalNodeOverridesToLoadedGltf(
+      gltfScene,
+      {
+        pillar_1: {
+          position: { x: 1.5, y: 2, z: -0.5 },
+          rotation: { x: 0.1, y: 0.2, z: 0.3 },
+          scale: { x: 2, y: 0, z: 1.5 },
+          visible: false,
+        },
+      },
+      THREE,
+    );
+    expect(directRoot).toBe(gltfScene);
+    expect(meshA.position.x).toBeCloseTo(1.5, 4);
+    expect(meshA.position.y).toBeCloseTo(2, 4);
+    expect(meshA.position.z).toBeCloseTo(-0.5, 4);
+    expect(meshA.rotation.y).toBeCloseTo(0.2, 4);
+    expect(meshA.scale.y).toBeGreaterThan(0);
+    expect(meshA.visible).toBe(false);
+    expect(meshB.visible).toBe(true);
+
+    // With WHOLE_EXTERNAL_MODEL_ID override -> wraps in Group with transform applied
+    const wrappedRoot = applyExternalNodeOverridesToLoadedGltf(
+      gltfScene,
+      {
+        [WHOLE_EXTERNAL_MODEL_ID]: {
+          position: { x: 3, y: 0, z: -2 },
+          rotation: { x: 0, y: Math.PI / 2, z: 0 },
+          scale: { x: 1.5, y: 1.5, z: 1.5 },
+          visible: true,
+        },
+      },
+      THREE,
+    );
+    expect(wrappedRoot).not.toBe(gltfScene);
+    expect(wrappedRoot.children).toContain(gltfScene);
+    expect(wrappedRoot.position.x).toBeCloseTo(3, 4);
+    expect(wrappedRoot.position.z).toBeCloseTo(-2, 4);
+    expect(wrappedRoot.rotation.y).toBeCloseTo(Math.PI / 2, 4);
+    expect(wrappedRoot.scale.x).toBeCloseTo(1.5, 4);
+
+    meshA.geometry.dispose();
+    (meshA.material as THREE.Material).dispose();
+    meshB.geometry.dispose();
+    (meshB.material as THREE.Material).dispose();
   });
 });
 

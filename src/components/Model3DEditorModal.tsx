@@ -30,6 +30,7 @@ import {
   AlertCircle,
   Upload,
   FileDown,
+  Download,
   RefreshCw,
   Layers,
   ArrowUp,
@@ -53,7 +54,11 @@ import Model3DEditorCanvas, {
   type Model3DEditorCameraApi,
   type Model3DExternalNodeTransform,
 } from './Model3DEditorCanvas';
-import { exportSceneToGlb, type GlbExportSuccess } from '../lib/model3dGlbExport';
+import {
+  exportExternalObject3DToGlb,
+  exportSceneToGlb,
+  type GlbExportSuccess,
+} from '../lib/model3dGlbExport';
 import {
   MAX_LEARNING_3D_MODEL_BYTES,
   uploadLearning3dModel,
@@ -140,6 +145,7 @@ import {
   updateObjectRotationField,
   updateObjectScaleField,
   type Model3DCameraPose,
+  type Model3DExternalNodeOverride,
   type Model3DInteractiveTaskType,
   type Model3DMaterialType,
   type Model3DSequenceItem,
@@ -155,6 +161,86 @@ import {
   type Model3DUnit,
   type Model3DVec3,
 } from '../lib/model3dScene';
+
+function CommitTextInput({
+  value,
+  ariaLabel,
+  placeholder,
+  className,
+  allowEmpty = false,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  placeholder?: string;
+  className: string;
+  allowEmpty?: boolean;
+  onCommit: (nextValue: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(value);
+    }
+  }, [value, focused]);
+
+  const commitDraft = () => {
+    const trimmed = draft.trim();
+    if (!allowEmpty && !trimmed) {
+      setDraft(value);
+      return;
+    }
+    if (trimmed !== value) {
+      onCommit(trimmed);
+    } else if (draft !== value) {
+      setDraft(value);
+    }
+  };
+
+  return (
+    <input
+      type="text"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (allowEmpty) {
+          onCommit(next);
+        } else if (next.trim() !== '') {
+          onCommit(next);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+          commitDraft();
+          (e.currentTarget as HTMLInputElement).blur();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          e.nativeEvent.stopImmediatePropagation();
+          setDraft(value);
+          setFocused(false);
+          (e.currentTarget as HTMLInputElement).blur();
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commitDraft();
+      }}
+      className={className}
+    />
+  );
+}
+
+const EMPTY_EXTERNAL_OVERRIDES: Record<string, Model3DExternalNodeOverride> = {};
 
 function DurationMsInput({
   value,
@@ -430,40 +516,38 @@ export default function Model3DEditorModal({
   const [newTaskAnimationStepId, setNewTaskAnimationStepId] = useState('');
   const [newTaskPartialCredit, setNewTaskPartialCredit] = useState(true);
   const [externalGlbNodeNames, setExternalGlbNodeNames] = useState<string[]>([]);
+  const [externalGlbMaxExtent, setExternalGlbMaxExtent] = useState<number>(0);
   const [externalGlbError, setExternalGlbError] = useState<string | null>(null);
   const [externalGlbSearch, setExternalGlbSearch] = useState('');
+  const [editSeqDrafts, setEditSeqDrafts] = useState<Record<string, string>>({});
+  const [editDiagDrafts, setEditDiagDrafts] = useState<Record<string, string>>({});
+  const [editDecDrafts, setEditDecDrafts] = useState<Record<string, string>>({});
   const [selectedExternalObjectIds, setSelectedExternalObjectIds] = useState<string[]>([]);
   const selectedExternalObjectId = selectedExternalObjectIds[0] ?? null;
   const setSelectedExternalObjectId = useCallback((id: string | null) => {
     setSelectedExternalObjectIds(id ? [id] : []);
   }, []);
-  const handleSelectExternalObject = useCallback(
-    (id: string | null, opts?: { multi?: boolean }) => {
-      if (!id) {
-        setSelectedExternalObjectIds([]);
-        return;
-      }
-      if (id === WHOLE_EXTERNAL_MODEL_ID) {
-        setSelectedExternalObjectIds([WHOLE_EXTERNAL_MODEL_ID]);
-        return;
-      }
-      if (opts?.multi) {
-        setSelectedExternalObjectIds((prev) => {
-          const filtered = prev.filter((item) => item !== WHOLE_EXTERNAL_MODEL_ID);
-          if (filtered.includes(id)) {
-            return filtered.filter((item) => item !== id);
-          }
-          return [...filtered, id];
-        });
-        return;
-      }
-      setSelectedExternalObjectIds([id]);
+  const externalNodeOverrides = project.externalNodeOverrides ?? EMPTY_EXTERNAL_OVERRIDES;
+  const updateExternalNodeOverrides = useCallback(
+    (
+      updater: (
+        prev: Record<string, Model3DExternalNodeOverride>,
+      ) => Record<string, Model3DExternalNodeOverride>,
+    ) => {
+      setProject((prev) => {
+        const current = prev.externalNodeOverrides ?? {};
+        const next = updater(current);
+        const hasKeys = Object.keys(next).length > 0;
+        return {
+          ...prev,
+          externalNodeOverrides: hasKeys ? next : undefined,
+        };
+      });
     },
     [],
   );
   const [localGlbFile, setLocalGlbFile] = useState<{ name: string; buffer: ArrayBuffer } | null>(null);
   const [externalNodeBaselines, setExternalNodeBaselines] = useState<Record<string, Model3DExternalNodeTransform>>({});
-  const [externalNodeOverrides, setExternalNodeOverrides] = useState<Record<string, Model3DExternalNodeTransform>>({});
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   const [layerRenameDraft, setLayerRenameDraft] = useState('');
   const [renamingClipId, setRenamingClipId] = useState<string | null>(null);
@@ -506,9 +590,31 @@ export default function Model3DEditorModal({
   const previewBackupCameraRef = useRef<Model3DCameraPose | null>(null);
   const previewTimerRef = useRef<number | null>(null);
   const lastSavedJsonRef = useRef<string>('');
+  const exportedForProjectJsonRef = useRef<string>('');
+
+  const resetTaskPreview = useCallback(() => {
+    setTaskPreviewId(null);
+    setTaskPreviewFeedback(null);
+    setTaskPreviewMultiIds([]);
+    setTaskPreviewMultiEval(null);
+    setTaskPreviewSequenceIds([]);
+    setTaskPreviewSequenceEval(null);
+    setTaskPreviewErrorObjectEval(null);
+    setTaskPreviewErrorDiagnosisIds([]);
+    setTaskPreviewErrorFinalEval(null);
+    setTaskPreviewDecisionIds([]);
+    setTaskPreviewDecisionEval(null);
+  }, []);
+
+  const initializedOnOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      initializedOnOpenRef.current = false;
+      return;
+    }
+    if (initializedOnOpenRef.current) return;
+    initializedOnOpenRef.current = true;
     if (initialSceneData) {
       const res = deserializeSceneProject(initialSceneData);
       if (res.ok) {
@@ -533,6 +639,9 @@ export default function Model3DEditorModal({
     setRenamingLayerId(null);
     setRenamingClipId(null);
     setRenamingViewId(null);
+    setRenamingStepId(null);
+    setStepRenameDraft('');
+    setSelectedStepId(null);
     setLeftPanelTab('objects');
     setRightPanelTab('properties');
     setPendingDeleteId(null);
@@ -543,16 +652,39 @@ export default function Model3DEditorModal({
     setIsExporting(false);
     setIsUploadingGlb(false);
     setExportedGlb(null);
+    exportedForProjectJsonRef.current = '';
     setUploadedGlbUrl(null);
     setExternalGlbNodeNames(initialSceneData?.externalObjectIds ?? []);
+    setExternalGlbMaxExtent(0);
     setExternalGlbError(null);
     setExternalGlbSearch('');
+    setEditSeqDrafts({});
+    setEditDiagDrafts({});
+    setEditDecDrafts({});
     setSelectedExternalObjectIds([]);
     setLocalGlbFile(null);
     setExternalNodeBaselines({});
-    setExternalNodeOverrides({});
+    resetTaskPreview();
+    setNewTaskType('object_recognition');
+    setNewTaskTitle('');
+    setNewTaskPrompt('');
+    setNewTaskExplanation('');
+    setNewTaskPoints('10');
+    setNewTaskTargetIds([]);
+    setNewTaskSequenceItems([]);
+    setNewSeqLabelDraft('');
+    setNewSeqDescDraft('');
+    setNewTaskErrorCategory('');
+    setNewTaskDiagnosisOptions([]);
+    setNewDiagLabelDraft('');
+    setNewTaskDecisionOptions([]);
+    setNewDecisionLabelDraft('');
+    setNewDecisionFeedbackDraft('');
+    setNewTaskViewId('');
+    setNewTaskAnimationStepId('');
+    setNewTaskPartialCredit(true);
     lastClickedIdRef.current = null;
-  }, [isOpen, initialSceneData]);
+  }, [isOpen, initialSceneData, resetTaskPreview]);
 
   const externalGlbSource = useMemo(() => {
     if (!isOpen || project.objects.length > 0) return null;
@@ -600,8 +732,15 @@ export default function Model3DEditorModal({
       }
       setSelectedExternalObjectIds([]);
       setExternalGlbNodeNames([]);
+      setExternalGlbMaxExtent(0);
       setExternalNodeBaselines({});
-      setExternalNodeOverrides({});
+      setProject((prev) => ({
+        ...prev,
+        externalNodeOverrides: undefined,
+      }));
+      setUploadedGlbUrl(null);
+      setExportedGlb(null);
+      exportedForProjectJsonRef.current = '';
       setLocalGlbFile({ name: file.name, buffer });
       setSaveNotice(`Helyi GLB betöltve előnézetre: ${file.name} (R2-feltöltés nélkül).`);
     } catch {
@@ -626,10 +765,28 @@ export default function Model3DEditorModal({
     () => [...(project.interactiveTasks ?? [])].sort((a, b) => a.order - b.order),
     [project.interactiveTasks],
   );
+  const isExternalGlbMode =
+    project.objects.length === 0 &&
+    Boolean(externalModelUrl?.trim() || localGlbFile || externalGlbNodeNames.length > 0);
   const isTaskPreviewActive = rightPanelTab === 'tasks' && taskPreviewId !== null;
   const isDirty = currentProjectJson !== lastSavedJsonRef.current;
   const hasUnsavedEditorWork =
-    isDirty || Object.keys(externalNodeOverrides).length > 0 || Boolean(localGlbFile);
+    isDirty || (Boolean(localGlbFile) && !uploadedGlbUrl);
+  const clippingExtentMeters = useMemo(() => {
+    let maxExtent = Math.max(5, externalGlbMaxExtent * 0.75);
+    for (const obj of project.objects) {
+      const rx = (obj.dimensions.width * obj.scale.x) / 2;
+      const ry = (obj.dimensions.height * obj.scale.y) / 2;
+      const rz = (obj.dimensions.depth * obj.scale.z) / 2;
+      maxExtent = Math.max(
+        maxExtent,
+        Math.abs(obj.position.x) + rx + 1,
+        Math.abs(obj.position.y) + ry + 1,
+        Math.abs(obj.position.z) + rz + 1,
+      );
+    }
+    return Math.ceil(maxExtent);
+  }, [project.objects, externalGlbMaxExtent]);
 
   useEffect(() => {
     if (!isOpen || !hasUnsavedEditorWork) return;
@@ -764,8 +921,9 @@ export default function Model3DEditorModal({
 
   useEffect(() => {
     if (!exportedGlb || isUploadingGlb) return;
-    if (currentProjectJson !== JSON.stringify(exportedGlb.sceneSnapshot)) {
+    if (currentProjectJson !== exportedForProjectJsonRef.current) {
       setExportedGlb(null);
+      exportedForProjectJsonRef.current = '';
       setUploadedGlbUrl(null);
     }
   }, [currentProjectJson, exportedGlb, isUploadingGlb]);
@@ -775,12 +933,25 @@ export default function Model3DEditorModal({
     if (previewState.active) {
       stopProcessPreview();
     }
-    if (isDirty) {
+    if (hasUnsavedEditorWork) {
       setConfirmDiscardOpen(true);
       return;
     }
     onClose();
-  }, [isSaving, isExporting, isUploadingGlb, previewState.active, stopProcessPreview, isDirty, onClose]);
+  }, [isSaving, isExporting, isUploadingGlb, previewState.active, stopProcessPreview, hasUnsavedEditorWork, onClose]);
+
+  const handleRightTabChange = useCallback(
+    (nextTab: 'properties' | 'explode' | 'clipping' | 'views' | 'process' | 'tasks') => {
+      if (nextTab !== 'process' && previewState.active) {
+        stopProcessPreview();
+      }
+      if (nextTab !== 'tasks' && taskPreviewId !== null) {
+        resetTaskPreview();
+      }
+      setRightPanelTab(nextTab);
+    },
+    [previewState.active, stopProcessPreview, taskPreviewId, resetTaskPreview],
+  );
 
   useEffect(() => {
     if (!isOpen) return;
@@ -833,37 +1004,120 @@ export default function Model3DEditorModal({
       id: string,
       transform: { position: Model3DVec3; rotation: Model3DVec3; scale: Model3DVec3 },
     ) => {
-      setProject((prev) => ({
-        ...prev,
-        objects: prev.objects.map((o) =>
-          o.id === id ? applyObjectTransformMeters(o, transform) : o,
-        ),
-      }));
+      setProject((prev) => {
+        const current = prev.objects.find((o) => o.id === id);
+        if (!current) return prev;
+        if (selectedObjectIds.length <= 1 || !selectedObjectIds.includes(id)) {
+          return {
+            ...prev,
+            objects: prev.objects.map((o) =>
+              o.id === id ? applyObjectTransformMeters(o, transform) : o,
+            ),
+          };
+        }
+        const dx = transform.position.x - current.position.x;
+        const dy = transform.position.y - current.position.y;
+        const dz = transform.position.z - current.position.z;
+        const drx = transform.rotation.x - current.rotation.x;
+        const dry = transform.rotation.y - current.rotation.y;
+        const drz = transform.rotation.z - current.rotation.z;
+        const sxRatio = current.scale.x !== 0 ? transform.scale.x / current.scale.x : 1;
+        const syRatio = current.scale.y !== 0 ? transform.scale.y / current.scale.y : 1;
+        const szRatio = current.scale.z !== 0 ? transform.scale.z / current.scale.z : 1;
+        return {
+          ...prev,
+          objects: prev.objects.map((o) => {
+            if (o.id === id) {
+              return applyObjectTransformMeters(o, transform);
+            }
+            if (!selectedObjectIds.includes(o.id) || getEffectiveObjectLocked(o, prev.layers)) {
+              return o;
+            }
+            return applyObjectTransformMeters(o, {
+              position: {
+                x: o.position.x + dx,
+                y: o.position.y + dy,
+                z: o.position.z + dz,
+              },
+              rotation: {
+                x: o.rotation.x + drx,
+                y: o.rotation.y + dry,
+                z: o.rotation.z + drz,
+              },
+              scale: {
+                x: Math.max(MIN_GEOMETRY_SIZE_METERS, o.scale.x * sxRatio),
+                y: Math.max(MIN_GEOMETRY_SIZE_METERS, o.scale.y * syRatio),
+                z: Math.max(MIN_GEOMETRY_SIZE_METERS, o.scale.z * szRatio),
+              },
+            });
+          }),
+        };
+      });
     },
-    [],
+    [selectedObjectIds],
+  );
+
+  const handleTaskPreviewObjectPick = useCallback(
+    (id: string) => {
+      const previewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
+      if (!previewTask || !id || id === WHOLE_EXTERNAL_MODEL_ID) return;
+      if (previewTask.type === 'multi_object_recognition') {
+        if (taskPreviewMultiEval !== null) return;
+        setTaskPreviewMultiIds((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+        );
+        return;
+      }
+      if (previewTask.type === 'error_identification') {
+        if (taskPreviewErrorObjectEval !== null) return;
+        setTaskPreviewMultiIds((prev) =>
+          prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+        );
+        return;
+      }
+      if (previewTask.type === 'execution_sequence' || previewTask.type === 'process_decision') {
+        return;
+      }
+      setTaskPreviewFeedback(id === previewTask.targetObjectId ? 'correct' : 'incorrect');
+    },
+    [sortedInteractiveTasks, taskPreviewId, taskPreviewMultiEval, taskPreviewErrorObjectEval],
+  );
+
+  const handleSelectExternalObject = useCallback(
+    (id: string | null, opts?: { multi?: boolean }) => {
+      if (isTaskPreviewActive) {
+        if (!id || id === WHOLE_EXTERNAL_MODEL_ID) return;
+        handleTaskPreviewObjectPick(id);
+        return;
+      }
+      if (!id) {
+        setSelectedExternalObjectIds([]);
+        return;
+      }
+      if (id === WHOLE_EXTERNAL_MODEL_ID) {
+        setSelectedExternalObjectIds([WHOLE_EXTERNAL_MODEL_ID]);
+        return;
+      }
+      if (opts?.multi) {
+        setSelectedExternalObjectIds((prev) => {
+          const filtered = prev.filter((item) => item !== WHOLE_EXTERNAL_MODEL_ID);
+          if (filtered.includes(id)) {
+            return filtered.filter((item) => item !== id);
+          }
+          return [...filtered, id];
+        });
+        return;
+      }
+      setSelectedExternalObjectIds([id]);
+    },
+    [isTaskPreviewActive, handleTaskPreviewObjectPick],
   );
 
   const handleSelectObject = useCallback(
     (id: string | null, opts?: { multi?: boolean; shift?: boolean }) => {
       if (isTaskPreviewActive) {
-        const previewTask = sortedInteractiveTasks.find((t) => t.id === taskPreviewId);
-        if (!previewTask || !id) return;
-        if (previewTask.type === 'multi_object_recognition') {
-          if (taskPreviewMultiEval !== null) return;
-          setTaskPreviewMultiIds((prev) =>
-            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-          );
-          return;
-        }
-        if (previewTask.type === 'error_identification') {
-          if (taskPreviewErrorObjectEval !== null) return;
-          setTaskPreviewMultiIds((prev) =>
-            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
-          );
-          return;
-        }
-        if (previewTask.type === 'execution_sequence' || previewTask.type === 'process_decision') return;
-        setTaskPreviewFeedback(id === previewTask.targetObjectId ? 'correct' : 'incorrect');
+        if (!id) return;
+        handleTaskPreviewObjectPick(id);
         return;
       }
       if (!id) {
@@ -894,14 +1148,7 @@ export default function Model3DEditorModal({
       setSelectedObjectIds([id]);
       lastClickedIdRef.current = id;
     },
-    [
-      project.objects,
-      isTaskPreviewActive,
-      sortedInteractiveTasks,
-      taskPreviewId,
-      taskPreviewMultiEval,
-      taskPreviewErrorObjectEval,
-    ],
+    [project.objects, isTaskPreviewActive, handleTaskPreviewObjectPick],
   );
 
   if (!isOpen) return null;
@@ -909,11 +1156,29 @@ export default function Model3DEditorModal({
   const primarySelectedId =
     selectedObjectIds.length > 0 ? selectedObjectIds[selectedObjectIds.length - 1] : null;
   const selectedObject = project.objects.find((o) => o.id === primarySelectedId) || null;
+  const activeSingleTaskTargetId =
+    project.objects.length > 0
+      ? selectedObject?.id ?? null
+      : selectedExternalObjectId && selectedExternalObjectId !== WHOLE_EXTERNAL_MODEL_ID
+        ? selectedExternalObjectId
+        : null;
+  const activeTaskSelectableIds =
+    project.objects.length > 0
+      ? selectedObjectIds
+      : selectedExternalObjectIds.filter((id) => id !== WHOLE_EXTERNAL_MODEL_ID);
   const pendingDeleteObject = pendingDeleteId
     ? project.objects.find((o) => o.id === pendingDeleteId) || null
     : null;
+  const pendingDeleteAffectedTaskCount = pendingDeleteObject
+    ? (project.interactiveTasks ?? []).filter(
+        (t) =>
+          t.targetObjectId === pendingDeleteObject.id ||
+          (t.targetObjectIds ?? []).includes(pendingDeleteObject.id),
+      ).length
+    : 0;
 
   const handleAddObject = (preset: Model3DObjectPreset) => {
+    if (isExternalGlbMode || project.objects.length >= MAX_SCENE_OBJECTS) return;
     const nextObj = createDefaultSceneObject(
       preset,
       project.objects.length + 1,
@@ -1025,7 +1290,9 @@ export default function Model3DEditorModal({
       lastSavedJsonRef.current = JSON.stringify(cleanScene);
       setProject(cleanScene);
       setSaveNotice(
-        'Jelenet átadva a tananyagszerkesztőnek. A végleges mentéshez mentsd a tananyagot!',
+        localGlbFile && !uploadedGlbUrl
+          ? 'Jelenetadatok átadva a tananyagszerkesztőnek, de a helyi GLB fájlt a „GLB exportálása” -> „Feltöltés R2 tárhelyre” gombbal kell feltölteni!'
+          : 'Jelenet átadva a tananyagszerkesztőnek. A végleges mentéshez mentsd a tananyagot!',
       );
     } catch (err) {
       setSaveError(
@@ -1045,21 +1312,48 @@ export default function Model3DEditorModal({
     setSaveNotice(null);
     setUploadedGlbUrl(null);
     try {
-      const result = await exportSceneToGlb(project);
+      let result;
+      if (project.objects.length === 0) {
+        const extRoot = cameraApiRef.current?.getExternalExportRoot?.();
+        if (!extRoot) {
+          setExportedGlb(null);
+          exportedForProjectJsonRef.current = '';
+          setSaveError('Nincs exportálható 3D objektum vagy betöltött GLB modell a jelenetben.');
+          return;
+        }
+        result = await exportExternalObject3DToGlb(extRoot, project);
+      } else {
+        result = await exportSceneToGlb(project);
+      }
       if (!result.ok) {
         setExportedGlb(null);
+        exportedForProjectJsonRef.current = '';
         setSaveError(result.error);
         return;
       }
+      exportedForProjectJsonRef.current = currentProjectJson;
       setExportedGlb(result);
     } catch (err) {
       setExportedGlb(null);
+      exportedForProjectJsonRef.current = '';
       setSaveError(
         err instanceof Error ? err.message : 'Váratlan hiba történt a GLB exportálásakor.',
       );
     } finally {
       setIsExporting(false);
     }
+  };
+
+  const handleDownloadExportedGlb = () => {
+    if (!exportedGlb) return;
+    const url = URL.createObjectURL(exportedGlb.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = exportedGlb.file.name || 'epitotudas-scene.glb';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleUploadExportedGlb = async () => {
@@ -1070,7 +1364,11 @@ export default function Model3DEditorModal({
     try {
       const uploaded = await uploadLearning3dModel(exportedGlb.file, { partnerId });
       await onApplyExportedGlb?.(uploaded.url, exportedGlb.sceneSnapshot);
-      lastSavedJsonRef.current = JSON.stringify(exportedGlb.sceneSnapshot);
+      const nextJson = JSON.stringify(exportedGlb.sceneSnapshot);
+      setProject(exportedGlb.sceneSnapshot);
+      setLocalGlbFile(null);
+      lastSavedJsonRef.current = nextJson;
+      exportedForProjectJsonRef.current = nextJson;
       setUploadedGlbUrl(uploaded.url);
       setSaveNotice(
         `GLB feltöltve (${exportedGlb.sizeMbText} MB) és beillesztve a tananyagba. A végleges mentéshez mentsd a tananyagot!`,
@@ -1302,6 +1600,14 @@ export default function Model3DEditorModal({
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadExportedGlb}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold border border-[#55575E] bg-[#303238] hover:border-[#397FE0] text-[#E2E4E8] cursor-pointer transition-colors"
+            >
+              <Download size={12} />
+              <span>GLB letöltése</span>
+            </button>
             {!uploadedGlbUrl && (
               <button
                 type="button"
@@ -1368,11 +1674,13 @@ export default function Model3DEditorModal({
                   key={preset}
                   type="button"
                   title={
-                    project.objects.length >= MAX_SCENE_OBJECTS
-                      ? `Elérted a maximum ${MAX_SCENE_OBJECTS} objektumos korlátot`
-                      : `${label} hozzáadása`
+                    isExternalGlbMode
+                      ? 'Külső GLB modell betöltve – primitív objektum hozzáadása nem engedélyezett ebben a módban'
+                      : project.objects.length >= MAX_SCENE_OBJECTS
+                        ? `Elérted a maximum ${MAX_SCENE_OBJECTS} objektumos korlátot`
+                        : `${label} hozzáadása`
                   }
-                  disabled={project.objects.length >= MAX_SCENE_OBJECTS}
+                  disabled={isExternalGlbMode || project.objects.length >= MAX_SCENE_OBJECTS}
                   onClick={() => handleAddObject(preset)}
                   className="flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-bold border border-[#55575E]/70 bg-[#383A40] hover:border-[#397FE0] hover:bg-[#383A40] text-[#E2E4E8] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
@@ -1381,6 +1689,11 @@ export default function Model3DEditorModal({
                 </button>
               ))}
             </div>
+            {isExternalGlbMode && (
+              <p className="mt-1.5 text-[10px] text-[#AEB2BA] leading-snug">
+                Külső GLB mód aktív: az alapobjektumok hozzáadása tiltva van a meglévő modell és feladatok védelme érdekében.
+              </p>
+            )}
           </div>
 
           <div className="inline-flex rounded-lg border border-[#55575E] bg-[#383A40] p-0.5" role="tablist" aria-label="Bal oldali nézet">
@@ -2063,10 +2376,9 @@ export default function Model3DEditorModal({
             onSelectExternalObject={handleSelectExternalObject}
             onExternalNodeBaselines={(baselines) => {
               setExternalNodeBaselines(baselines);
-              setExternalNodeOverrides({});
             }}
             onExternalObjectTransform={(nodeName, nextTransform) => {
-              setExternalNodeOverrides((prev) => {
+              updateExternalNodeOverrides((prev) => {
                 const defaultSpec: Model3DExternalNodeTransform = {
                   position: { x: 0, y: 0, z: 0 },
                   rotation: { x: 0, y: 0, z: 0 },
@@ -2122,14 +2434,18 @@ export default function Model3DEditorModal({
                 return next;
               });
             }}
-            onExternalGlbLoaded={(names) => {
+            onExternalGlbLoaded={(names, maxExtentMeters) => {
               setExternalGlbNodeNames(names);
+              if (typeof maxExtentMeters === 'number' && Number.isFinite(maxExtentMeters)) {
+                setExternalGlbMaxExtent(maxExtentMeters);
+              }
               setProject((prev) =>
                 prev.objects.length === 0 ? { ...prev, externalObjectIds: names } : prev,
               );
             }}
             onExternalGlbError={(msg) => setExternalGlbError(msg)}
             selectedObjectId={selectedObject?.id ?? null}
+            selectedObjectIds={selectedObjectIds}
             transformMode={transformMode}
             onSelectObject={handleSelectObject}
             onObjectTransform={handleObjectTransform}
@@ -2149,7 +2465,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'properties'}
-              onClick={() => setRightPanelTab('properties')}
+              onClick={() => handleRightTabChange('properties')}
               className={`flex-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'properties'
                   ? 'bg-[#397FE0] text-white'
@@ -2162,7 +2478,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'explode'}
-              onClick={() => setRightPanelTab('explode')}
+              onClick={() => handleRightTabChange('explode')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'explode'
                   ? 'bg-[#397FE0] text-white'
@@ -2176,7 +2492,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'clipping'}
-              onClick={() => setRightPanelTab('clipping')}
+              onClick={() => handleRightTabChange('clipping')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'clipping'
                   ? 'bg-[#397FE0] text-white'
@@ -2195,7 +2511,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'views'}
-              onClick={() => setRightPanelTab('views')}
+              onClick={() => handleRightTabChange('views')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'views'
                   ? 'bg-[#397FE0] text-white'
@@ -2209,11 +2525,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'process'}
-              onClick={() => {
-                setTaskPreviewId(null);
-                setTaskPreviewFeedback(null);
-                setRightPanelTab('process');
-              }}
+              onClick={() => handleRightTabChange('process')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'process'
                   ? 'bg-[#397FE0] text-white'
@@ -2229,7 +2541,7 @@ export default function Model3DEditorModal({
               type="button"
               role="tab"
               aria-selected={rightPanelTab === 'tasks'}
-              onClick={() => setRightPanelTab('tasks')}
+              onClick={() => handleRightTabChange('tasks')}
               className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
                 rightPanelTab === 'tasks'
                   ? 'bg-[#397FE0] text-white'
@@ -2320,14 +2632,16 @@ export default function Model3DEditorModal({
                       <span className="text-[11px] font-bold text-[#E2E4E8] truncate">
                         {selectedObject
                           ? `${selectedObject.name}`
-                          : selectedExternalObjectId
-                            ? selectedExternalObjectId
-                            : 'Kattints egy elemre vagy válassz lent'}
+                          : selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID
+                            ? 'Válassz egy konkrét alkatrészt (nem a teljes modellt)'
+                            : activeSingleTaskTargetId
+                              ? activeSingleTaskTargetId
+                              : 'Kattints egy elemre vagy válassz lent'}
                       </span>
                     </div>
-                    {(selectedObject || selectedExternalObjectId) && (
+                    {activeSingleTaskTargetId && (
                       <p className="text-[10px] font-mono text-[#AEB2BA] truncate">
-                        ID: {selectedObject ? selectedObject.id : selectedExternalObjectId}
+                        ID: {activeSingleTaskTargetId}
                       </p>
                     )}
                   </>
@@ -2339,16 +2653,16 @@ export default function Model3DEditorModal({
                       </span>
                       <button
                         type="button"
-                        disabled={selectedObjectIds.length === 0}
+                        disabled={activeTaskSelectableIds.length === 0}
                         onClick={() => {
                           setNewTaskTargetIds((prev) => {
-                            const merged = new Set([...prev, ...selectedObjectIds]);
+                            const merged = new Set([...prev, ...activeTaskSelectableIds]);
                             return Array.from(merged);
                           });
                         }}
                         className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer"
                       >
-                        + Kijelöltek ({selectedObjectIds.length})
+                        + Kijelöltek ({activeTaskSelectableIds.length})
                       </button>
                     </div>
                     {newTaskTargetIds.length > 0 && (
@@ -2382,7 +2696,7 @@ export default function Model3DEditorModal({
                       </p>
                     )}
                   </div>
-                ) : (
+                ) : newTaskType === 'execution_sequence' ? (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-1.5">
                       <span className="text-[10px] font-semibold text-[#AEB2BA]">
@@ -2484,7 +2798,7 @@ export default function Model3DEditorModal({
                       </p>
                     )}
                   </div>
-                )}
+                ) : null}
 
                 <input
                   type="text"
@@ -2705,21 +3019,26 @@ export default function Model3DEditorModal({
                     <div className="space-y-1">
                       <div className="flex items-center justify-between gap-1">
                         <span className="text-[10px] font-semibold text-[#AEB2BA]">
-                          Hibás objektumok ({newTaskTargetIds.length > 0 ? newTaskTargetIds.length : selectedObject ? 1 : 0} db):
+                          Hibás objektumok ({newTaskTargetIds.length > 0 ? newTaskTargetIds.length : activeSingleTaskTargetId ? 1 : 0} db):
                         </span>
                         <button
                           type="button"
-                          disabled={selectedObjectIds.length === 0}
+                          disabled={activeTaskSelectableIds.length === 0}
                           onClick={() =>
                             setNewTaskTargetIds((prev) =>
-                              Array.from(new Set([...prev, ...selectedObjectIds])),
+                              Array.from(new Set([...prev, ...activeTaskSelectableIds])),
                             )
                           }
                           className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white disabled:opacity-40 cursor-pointer"
                         >
-                          + Kijelöltek ({selectedObjectIds.length})
+                          + Kijelöltek ({activeTaskSelectableIds.length})
                         </button>
                       </div>
+                      {selectedExternalObjectId === WHOLE_EXTERNAL_MODEL_ID && (
+                        <p className="text-[10px] text-[#E05252]">
+                          Válassz egy konkrét alkatrészt (nem a teljes modellt)!
+                        </p>
+                      )}
                       {newTaskTargetIds.length > 0 && (
                         <div className="flex flex-wrap gap-1">
                           {newTaskTargetIds.map((tid) => {
@@ -2837,7 +3156,7 @@ export default function Model3DEditorModal({
                     !newTaskPrompt.trim() ||
                     sortedInteractiveTasks.length >= MAX_INTERACTIVE_TASKS ||
                     (newTaskType === 'object_recognition'
-                      ? !selectedObject && !selectedExternalObjectId
+                      ? !activeSingleTaskTargetId
                       : newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds.length < 2
                         : newTaskType === 'execution_sequence'
@@ -2845,15 +3164,13 @@ export default function Model3DEditorModal({
                           : newTaskType === 'process_decision'
                             ? newTaskDecisionOptions.length < MIN_DECISION_OPTIONS ||
                               !newTaskDecisionOptions.some((o) => o.isCorrect)
-                            : (newTaskTargetIds.length === 0 &&
-                                !selectedObject &&
-                                !selectedExternalObjectId) ||
+                            : (newTaskTargetIds.length === 0 && !activeSingleTaskTargetId) ||
                               newTaskDiagnosisOptions.length < MIN_ERROR_DIAGNOSIS_OPTIONS ||
                               !newTaskDiagnosisOptions.some((o) => o.isCorrect))
                   }
                   onClick={() => {
                     const parsedPts = Number(newTaskPoints);
-                    const fallbackSingleId = selectedObject?.id ?? selectedExternalObjectId ?? '';
+                    const fallbackSingleId = activeSingleTaskTargetId ?? '';
                     const targetArg =
                       newTaskType === 'multi_object_recognition'
                         ? newTaskTargetIds
@@ -3035,19 +3352,7 @@ export default function Model3DEditorModal({
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          setTaskPreviewId(null);
-                          setTaskPreviewFeedback(null);
-                          setTaskPreviewMultiIds([]);
-                          setTaskPreviewMultiEval(null);
-                          setTaskPreviewSequenceIds([]);
-                          setTaskPreviewSequenceEval(null);
-                          setTaskPreviewErrorObjectEval(null);
-                          setTaskPreviewErrorDiagnosisIds([]);
-                          setTaskPreviewErrorFinalEval(null);
-                          setTaskPreviewDecisionIds([]);
-                          setTaskPreviewDecisionEval(null);
-                        }}
+                        onClick={resetTaskPreview}
                         className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#383A40] border border-[#55575E] text-[#E2E4E8] hover:border-[#397FE0] cursor-pointer"
                       >
                         Előnézet bezárása
@@ -3058,7 +3363,11 @@ export default function Model3DEditorModal({
                         ? 'Rendezd sorba a lépéseket a fel/le gombokkal, majd kattints az Ellenőrzés gombra!'
                         : isMultiPreview
                           ? 'Kattints több objektumra a 3D vásznon (ismételt kattintással visszavonható), majd nyomd meg az Ellenőrzés gombot!'
-                          : 'Kattints egy objektumra a 3D vásznon a válasz teszteléséhez (mozgatás letiltva).'}
+                          : isErrorPreview
+                            ? '1. Jelöld ki a hibás objektumo(ka)t a 3D vásznon, kattints az Ellenőrzés gombra, majd 2. válaszd ki a hiba okát!'
+                            : isDecisionPreview
+                              ? 'Vizsgáld meg a 3D nézetet, majd válaszd ki a szakmailag helyes következő kivitelezési lépést!'
+                              : 'Kattints egy objektumra a 3D vásznon a válasz teszteléséhez (mozgatás letiltva).'}
                     </p>
                     {isSeqPreview && activePreviewTask && (() => {
                       const itemsMap = new Map(
@@ -3412,6 +3721,13 @@ export default function Model3DEditorModal({
                                   ? 'Helyes kivitelezési döntés!'
                                   : `Elért pont: ${taskPreviewDecisionEval.earnedPoints}/${taskPreviewDecisionEval.maxPoints}`}
                               </p>
+                              {decOpts
+                                .filter((o) => taskPreviewDecisionIds.includes(o.id) && o.feedback)
+                                .map((o) => (
+                                  <p key={o.id} className="text-[10px] text-[#E2E4E8] bg-[#282A2F] border border-[#55575E]/60 rounded px-2 py-1">
+                                    <span className="font-bold">{o.label}:</span> {o.feedback}
+                                  </p>
+                                ))}
                               <button
                                 type="button"
                                 onClick={() => {
@@ -3545,8 +3861,7 @@ export default function Model3DEditorModal({
                               title="Feladat törlése"
                               onClick={() => {
                                 if (taskPreviewId === task.id) {
-                                  setTaskPreviewId(null);
-                                  setTaskPreviewFeedback(null);
+                                  resetTaskPreview();
                                 }
                                 setProject((prev) => ({
                                   ...prev,
@@ -3588,13 +3903,12 @@ export default function Model3DEditorModal({
                                     }}
                                     className="accent-[#35C6A0] shrink-0"
                                   />
-                                  <input
-                                    type="text"
-                                    aria-label={`Döntési opció szövege (${opt.id})`}
+                                  <CommitTextInput
+                                    ariaLabel={`Döntési opció szövege (${opt.id})`}
                                     value={opt.label}
-                                    onChange={(e) => {
+                                    onCommit={(nextVal) => {
                                       const nextOpts = (task.decisionOptions ?? []).map((o) =>
-                                        o.id === opt.id ? { ...o, label: e.target.value } : o,
+                                        o.id === opt.id ? { ...o, label: nextVal } : o,
                                       );
                                       setProject((prev) => ({
                                         ...prev,
@@ -3632,6 +3946,51 @@ export default function Model3DEditorModal({
                                   )}
                                 </div>
                               ))}
+                              {(task.decisionOptions ?? []).length < MAX_DECISION_OPTIONS && (
+                                <div className="flex items-center gap-1 pt-0.5">
+                                  <input
+                                    type="text"
+                                    placeholder="Új válaszopció..."
+                                    aria-label={`Új döntési opció (${idx + 1})`}
+                                    value={editDecDrafts[task.id] ?? ''}
+                                    onChange={(e) =>
+                                      setEditDecDrafts((prev) => ({
+                                        ...prev,
+                                        [task.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={!(editDecDrafts[task.id] ?? '').trim()}
+                                    onClick={() => {
+                                      const label = (editDecDrafts[task.id] ?? '').trim();
+                                      if (!label) return;
+                                      const nextOpts = [
+                                        ...(task.decisionOptions ?? []),
+                                        {
+                                          id: `dec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                          label,
+                                          isCorrect: false,
+                                        },
+                                      ];
+                                      setProject((prev) => ({
+                                        ...prev,
+                                        interactiveTasks: updateInteractiveTask(
+                                          prev.interactiveTasks ?? [],
+                                          task.id,
+                                          { decisionOptions: nextOpts },
+                                        ),
+                                      }));
+                                      setEditDecDrafts((prev) => ({ ...prev, [task.id]: '' }));
+                                    }}
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                                  >
+                                    + Opció
+                                  </button>
+                                </div>
+                              )}
                             </div>
                             <label className="flex items-center justify-between gap-2 text-[10px] text-[#AEB2BA] cursor-pointer">
                               <span>Részpontszám</span>
@@ -3664,12 +4023,10 @@ export default function Model3DEditorModal({
                                     <span className="text-[10px] font-mono text-[#AEB2BA]">
                                       {sIdx + 1}.
                                     </span>
-                                    <input
-                                      type="text"
-                                      aria-label={`Lépés címe (${idx + 1}.${sIdx + 1})`}
+                                    <CommitTextInput
+                                      ariaLabel={`Lépés címe (${idx + 1}.${sIdx + 1})`}
                                       value={seqItem.label}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
+                                      onCommit={(val) => {
                                         setProject((prev) => ({
                                           ...prev,
                                           interactiveTasks: updateInteractiveTask(
@@ -3759,6 +4116,45 @@ export default function Model3DEditorModal({
                                 </li>
                               ))}
                             </ul>
+                            {(task.sequenceItems ?? []).length < MAX_SEQUENCE_ITEMS && (
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="text"
+                                  placeholder="Új sorrendlépés..."
+                                  aria-label={`Új sorrendlépés (${idx + 1})`}
+                                  value={editSeqDrafts[task.id] ?? ''}
+                                  onChange={(e) =>
+                                    setEditSeqDrafts((prev) => ({
+                                      ...prev,
+                                      [task.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={!(editSeqDrafts[task.id] ?? '').trim()}
+                                  onClick={() => {
+                                    const updated = addSequenceItemToTask(task.sequenceItems ?? [], {
+                                      label: editSeqDrafts[task.id] ?? '',
+                                    });
+                                    if (!updated) return;
+                                    setProject((prev) => ({
+                                      ...prev,
+                                      interactiveTasks: updateInteractiveTask(
+                                        prev.interactiveTasks ?? [],
+                                        task.id,
+                                        { sequenceItems: updated },
+                                      ),
+                                    }));
+                                    setEditSeqDrafts((prev) => ({ ...prev, [task.id]: '' }));
+                                  }}
+                                  className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                                >
+                                  + Lépés
+                                </button>
+                              </div>
+                            )}
                             <label className="flex items-center justify-between gap-2 text-[10px] text-[#AEB2BA] cursor-pointer">
                               <span>Részpontszám</span>
                               <input
@@ -3777,111 +4173,12 @@ export default function Model3DEditorModal({
                                 className="accent-[#397FE0]"
                               />
                             </label>
-                            {isErrorTask && (
-                              <div className="space-y-1.5 pt-1 border-t border-[#55575E]/60">
-                                <select
-                                  aria-label={`Hiba kategóriája (${idx + 1})`}
-                                  value={task.errorCategory ?? ''}
-                                  onChange={(e) => {
-                                    const val = e.target.value as
-                                      | 'structural'
-                                      | 'execution'
-                                      | 'safety'
-                                      | 'material'
-                                      | '';
-                                    setProject((prev) => ({
-                                      ...prev,
-                                      interactiveTasks: updateInteractiveTask(
-                                        prev.interactiveTasks ?? [],
-                                        task.id,
-                                        { errorCategory: val || undefined },
-                                      ),
-                                    }));
-                                  }}
-                                  className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8] focus:border-[#397FE0] focus:outline-none"
-                                >
-                                  <option value="">Kategória: nincs megadva</option>
-                                  <option value="structural">Szerkezeti hiba</option>
-                                  <option value="execution">Kivitelezési hiba</option>
-                                  <option value="safety">Munkavédelmi hiba</option>
-                                  <option value="material">Anyag- / rétegrendi hiba</option>
-                                </select>
-                                <div className="space-y-1">
-                                  {(task.diagnosisOptions ?? []).map((opt) => (
-                                    <div key={opt.id} className="flex items-center gap-1">
-                                      <input
-                                        type="checkbox"
-                                        aria-label={`Helyes diagnózis (${opt.label})`}
-                                        checked={opt.isCorrect}
-                                        onChange={(e) => {
-                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
-                                            o.id === opt.id ? { ...o, isCorrect: e.target.checked } : o,
-                                          );
-                                          if (!nextOpts.some((o) => o.isCorrect)) return;
-                                          setProject((prev) => ({
-                                            ...prev,
-                                            interactiveTasks: updateInteractiveTask(
-                                              prev.interactiveTasks ?? [],
-                                              task.id,
-                                              { diagnosisOptions: nextOpts },
-                                            ),
-                                          }));
-                                        }}
-                                        className="accent-[#35C6A0] shrink-0"
-                                      />
-                                      <input
-                                        type="text"
-                                        aria-label={`Diagnózis szövege (${opt.id})`}
-                                        value={opt.label}
-                                        onChange={(e) => {
-                                          const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
-                                            o.id === opt.id ? { ...o, label: e.target.value } : o,
-                                          );
-                                          setProject((prev) => ({
-                                            ...prev,
-                                            interactiveTasks: updateInteractiveTask(
-                                              prev.interactiveTasks ?? [],
-                                              task.id,
-                                              { diagnosisOptions: nextOpts },
-                                            ),
-                                          }));
-                                        }}
-                                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
-                                      />
-                                      {(task.diagnosisOptions ?? []).length > MIN_ERROR_DIAGNOSIS_OPTIONS && (
-                                        <button
-                                          type="button"
-                                          aria-label={`Opció törlése (${opt.label})`}
-                                          onClick={() => {
-                                            const nextOpts = (task.diagnosisOptions ?? []).filter(
-                                              (o) => o.id !== opt.id,
-                                            );
-                                            if (!nextOpts.some((o) => o.isCorrect)) return;
-                                            setProject((prev) => ({
-                                              ...prev,
-                                              interactiveTasks: updateInteractiveTask(
-                                                prev.interactiveTasks ?? [],
-                                                task.id,
-                                                { diagnosisOptions: nextOpts },
-                                              ),
-                                            }));
-                                          }}
-                                          className="text-[#AEB2BA] hover:text-[#E05252] cursor-pointer shrink-0"
-                                        >
-                                          <Trash2 size={10} />
-                                        </button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
                           </div>
                         ) : (isMultiTask || isErrorTask) ? (
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
                               <span>Célok ({taskTargetIds.length} db):</span>
-                              {selectedObjectIds.length > 0 && (
+                              {activeTaskSelectableIds.length > 0 && (
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -3892,7 +4189,7 @@ export default function Model3DEditorModal({
                                         task.id,
                                         {
                                           targetObjectIds: Array.from(
-                                            new Set([...taskTargetIds, ...selectedObjectIds]),
+                                            new Set([...taskTargetIds, ...activeTaskSelectableIds]),
                                           ),
                                         },
                                       ),
@@ -3900,13 +4197,14 @@ export default function Model3DEditorModal({
                                   }
                                   className="text-[#397FE0] hover:underline font-semibold shrink-0 cursor-pointer"
                                 >
-                                  + Kijelöltek ({selectedObjectIds.length})
+                                  + Kijelöltek ({activeTaskSelectableIds.length})
                                 </button>
                               )}
                             </div>
                             <div className="flex flex-wrap gap-1">
                               {taskTargetIds.map((tid) => {
                                 const obj = project.objects.find((o) => o.id === tid);
+                                const minTargets = isErrorTask ? 1 : 2;
                                 return (
                                   <span
                                     key={tid}
@@ -3917,10 +4215,10 @@ export default function Model3DEditorModal({
                                     </span>
                                     <button
                                       type="button"
-                                      disabled={taskTargetIds.length <= 2}
+                                      disabled={taskTargetIds.length <= minTargets}
                                       title={
-                                        taskTargetIds.length <= 2
-                                          ? 'Legalább 2 objektum szükséges'
+                                        taskTargetIds.length <= minTargets
+                                          ? `Legalább ${minTargets} objektum szükséges`
                                           : 'Eltávolítás'
                                       }
                                       onClick={() =>
@@ -4015,13 +4313,12 @@ export default function Model3DEditorModal({
                                         }}
                                         className="accent-[#35C6A0] shrink-0"
                                       />
-                                      <input
-                                        type="text"
-                                        aria-label={`Diagnózis szövege (${opt.id})`}
+                                      <CommitTextInput
+                                        ariaLabel={`Diagnózis szövege (${opt.id})`}
                                         value={opt.label}
-                                        onChange={(e) => {
+                                        onCommit={(nextVal) => {
                                           const nextOpts = (task.diagnosisOptions ?? []).map((o) =>
-                                            o.id === opt.id ? { ...o, label: e.target.value } : o,
+                                            o.id === opt.id ? { ...o, label: nextVal } : o,
                                           );
                                           setProject((prev) => ({
                                             ...prev,
@@ -4059,6 +4356,51 @@ export default function Model3DEditorModal({
                                       )}
                                     </div>
                                   ))}
+                                  {(task.diagnosisOptions ?? []).length < MAX_ERROR_DIAGNOSIS_OPTIONS && (
+                                    <div className="flex items-center gap-1 pt-0.5">
+                                      <input
+                                        type="text"
+                                        placeholder="Új diagnózisválasz..."
+                                        aria-label={`Új diagnózisválasz (${idx + 1})`}
+                                        value={editDiagDrafts[task.id] ?? ''}
+                                        onChange={(e) =>
+                                          setEditDiagDrafts((prev) => ({
+                                            ...prev,
+                                            [task.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="flex-1 min-w-0 px-1.5 py-0.5 rounded bg-[#282A2F] border border-[#55575E] text-[10px] text-[#E2E4E8]"
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={!(editDiagDrafts[task.id] ?? '').trim()}
+                                        onClick={() => {
+                                          const label = (editDiagDrafts[task.id] ?? '').trim();
+                                          if (!label) return;
+                                          const nextOpts = [
+                                            ...(task.diagnosisOptions ?? []),
+                                            {
+                                              id: `diag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                              label,
+                                              isCorrect: false,
+                                            },
+                                          ];
+                                          setProject((prev) => ({
+                                            ...prev,
+                                            interactiveTasks: updateInteractiveTask(
+                                              prev.interactiveTasks ?? [],
+                                              task.id,
+                                              { diagnosisOptions: nextOpts },
+                                            ),
+                                          }));
+                                          setEditDiagDrafts((prev) => ({ ...prev, [task.id]: '' }));
+                                        }}
+                                        className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#397FE0] text-white disabled:opacity-40 cursor-pointer shrink-0"
+                                      >
+                                        + Opció
+                                      </button>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             )}
@@ -4066,7 +4408,7 @@ export default function Model3DEditorModal({
                         ) : (
                           <div className="flex items-center justify-between gap-1 text-[10px] text-[#AEB2BA]">
                             <span className="font-mono truncate">ID: {task.targetObjectId}</span>
-                            {selectedObject && selectedObject.id !== task.targetObjectId && (
+                            {activeSingleTaskTargetId && activeSingleTaskTargetId !== task.targetObjectId && (
                               <button
                                 type="button"
                                 onClick={() =>
@@ -4075,7 +4417,7 @@ export default function Model3DEditorModal({
                                     interactiveTasks: updateInteractiveTask(
                                       prev.interactiveTasks ?? [],
                                       task.id,
-                                      { targetObjectId: selectedObject.id },
+                                      { targetObjectId: activeSingleTaskTargetId },
                                     ),
                                   }))
                                 }
@@ -4106,12 +4448,10 @@ export default function Model3DEditorModal({
                           className="w-full px-2 py-1 rounded bg-[#282A2F] border border-[#55575E] text-[11px] text-[#E2E4E8] placeholder:text-[#AEB2BA]/70 focus:border-[#397FE0] focus:outline-none"
                         />
 
-                        <input
-                          type="text"
-                          aria-label={`Feladat szövege (${idx + 1})`}
+                        <CommitTextInput
+                          ariaLabel={`Feladat szövege (${idx + 1})`}
                           value={task.prompt}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          onCommit={(val) => {
                             setProject((prev) => ({
                               ...prev,
                               interactiveTasks: updateInteractiveTask(
@@ -4175,17 +4515,7 @@ export default function Model3DEditorModal({
                             type="button"
                             onClick={() => {
                               if (isPreviewingThis) {
-                                setTaskPreviewId(null);
-                                setTaskPreviewFeedback(null);
-                                setTaskPreviewMultiIds([]);
-                                setTaskPreviewMultiEval(null);
-                                setTaskPreviewSequenceIds([]);
-                                setTaskPreviewSequenceEval(null);
-                                setTaskPreviewErrorObjectEval(null);
-                                setTaskPreviewErrorDiagnosisIds([]);
-                                setTaskPreviewErrorFinalEval(null);
-                                setTaskPreviewDecisionIds([]);
-                                setTaskPreviewDecisionEval(null);
+                                resetTaskPreview();
                               } else {
                                 setTaskPreviewId(task.id);
                                 setTaskPreviewFeedback(null);
@@ -4205,6 +4535,21 @@ export default function Model3DEditorModal({
                                 setTaskPreviewErrorFinalEval(null);
                                 setTaskPreviewDecisionIds([]);
                                 setTaskPreviewDecisionEval(null);
+                                if (task.type === 'process_decision') {
+                                  const matchedView = task.viewId
+                                    ? sortedViews.find((v) => v.id === task.viewId)
+                                    : undefined;
+                                  if (matchedView) {
+                                    cameraApiRef.current?.setCameraPose(matchedView.camera, true);
+                                  } else if (task.animationStepId) {
+                                    const matchedStep = sortedAnimationSteps.find(
+                                      (s) => s.id === task.animationStepId,
+                                    );
+                                    if (matchedStep?.camera) {
+                                      cameraApiRef.current?.setCameraPose(matchedStep.camera, true);
+                                    }
+                                  }
+                                }
                               }
                             }}
                             className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer transition-colors ${
@@ -4408,10 +4753,15 @@ export default function Model3DEditorModal({
                               autoFocus
                               aria-label="Lépés átnevezése"
                               value={stepRenameDraft}
+                              onFocus={() => {
+                                stepEscapeCancelRef.current = false;
+                              }}
                               onChange={(e) => setStepRenameDraft(e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') {
                                   e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
                                   setProject((prev) => ({
                                     ...prev,
                                     animationSteps:
@@ -4424,6 +4774,8 @@ export default function Model3DEditorModal({
                                   setRenamingStepId(null);
                                 } else if (e.key === 'Escape') {
                                   e.preventDefault();
+                                  e.stopPropagation();
+                                  e.nativeEvent.stopImmediatePropagation();
                                   stepEscapeCancelRef.current = true;
                                   setRenamingStepId(null);
                                 }
@@ -4846,8 +5198,8 @@ export default function Model3DEditorModal({
                   {(project.clippingPlanes ?? []).map((plane) => {
                     const isRenamingPlane = renamingClipId === plane.id;
                     const displayPos = Math.round(fromMeters(plane.position, project.unit) * 100) / 100;
-                    const minDisplay = fromMeters(-5, project.unit);
-                    const maxDisplay = fromMeters(5, project.unit);
+                    const minDisplay = fromMeters(-clippingExtentMeters, project.unit);
+                    const maxDisplay = fromMeters(clippingExtentMeters, project.unit);
                     const stepDisplay = project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.05;
 
                     return (
@@ -5007,6 +5359,22 @@ export default function Model3DEditorModal({
                             className="w-full accent-[#397FE0] cursor-pointer"
                           />
                         </label>
+                        <NumericAxisInput
+                          label={`Pontos érték (${project.unit})`}
+                          value={displayPos}
+                          step={stepDisplay}
+                          onCommit={(val) => {
+                            const nextMeters = toMeters(val, project.unit);
+                            setProject((prev) => ({
+                              ...prev,
+                              clippingPlanes: updateClippingPlane(
+                                prev.clippingPlanes ?? [],
+                                plane.id,
+                                { position: nextMeters },
+                              ),
+                            }));
+                          }}
+                        />
 
                         <button
                           type="button"
@@ -5192,8 +5560,40 @@ export default function Model3DEditorModal({
           {selectedObject ? (
             <div className="space-y-3">
               {selectedObjectIds.length > 1 && (
-                <div className="rounded-lg border border-[#55575E] bg-[#383A40]/70 px-2.5 py-1.5 text-[11px] font-semibold text-[#35C6A0]">
-                  {selectedObjectIds.length} objektum kijelölve (elsődleges szerkesztése)
+                <div className="rounded-lg border border-[#55575E] bg-[#383A40]/70 px-2.5 py-2 space-y-1.5">
+                  <div className="text-[11px] font-semibold text-[#35C6A0]">
+                    {selectedObjectIds.length} objektum kijelölve (csoportos szerkesztés)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProject((prev) => ({
+                          ...prev,
+                          objects: prev.objects.map((o) =>
+                            selectedObjectIds.includes(o.id) ? { ...o, visible: false } : o,
+                          ),
+                        }))
+                      }
+                      className="px-2 py-1 rounded text-[10px] font-bold border border-[#55575E] bg-[#303238] text-[#E2E4E8] hover:border-[#35C6A0] cursor-pointer"
+                    >
+                      Kijelöltek elrejtése
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProject((prev) => ({
+                          ...prev,
+                          objects: prev.objects.map((o) =>
+                            selectedObjectIds.includes(o.id) ? { ...o, visible: true } : o,
+                          ),
+                        }))
+                      }
+                      className="px-2 py-1 rounded text-[10px] font-bold border border-[#55575E] bg-[#303238] text-[#E2E4E8] hover:border-[#35C6A0] cursor-pointer"
+                    >
+                      Kijelöltek megjelenítése
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -5249,13 +5649,33 @@ export default function Model3DEditorModal({
                       value={fromMeters(selectedObject.position[axis], project.unit)}
                       step={project.unit === 'mm' ? 10 : project.unit === 'cm' ? 1 : 0.1}
                       onCommit={(val) =>
-                        setProject((prev) => ({
-                          ...prev,
-                          objects: prev.objects.map((o) => {
-                            if (o.id !== selectedObject.id) return o;
-                            return updateObjectPositionField(o, axis, val, prev.unit) ?? o;
-                          }),
-                        }))
+                        setProject((prev) => {
+                          const primary = prev.objects.find((o) => o.id === selectedObject.id);
+                          if (!primary) return prev;
+                          const updatedPrimary = updateObjectPositionField(primary, axis, val, prev.unit);
+                          if (!updatedPrimary) return prev;
+                          const delta = updatedPrimary.position[axis] - primary.position[axis];
+                          return {
+                            ...prev,
+                            objects: prev.objects.map((o) => {
+                              if (o.id === selectedObject.id) return updatedPrimary;
+                              if (
+                                selectedObjectIds.length <= 1 ||
+                                !selectedObjectIds.includes(o.id) ||
+                                getEffectiveObjectLocked(o, prev.layers)
+                              ) {
+                                return o;
+                              }
+                              return {
+                                ...o,
+                                position: {
+                                  ...o.position,
+                                  [axis]: o.position[axis] + delta,
+                                },
+                              };
+                            }),
+                          };
+                        })
                       }
                     />
                   ))}
@@ -5275,13 +5695,33 @@ export default function Model3DEditorModal({
                       value={radiansToDegrees(selectedObject.rotation[axis])}
                       step={5}
                       onCommit={(val) =>
-                        setProject((prev) => ({
-                          ...prev,
-                          objects: prev.objects.map((o) => {
-                            if (o.id !== selectedObject.id) return o;
-                            return updateObjectRotationField(o, axis, val) ?? o;
-                          }),
-                        }))
+                        setProject((prev) => {
+                          const primary = prev.objects.find((o) => o.id === selectedObject.id);
+                          if (!primary) return prev;
+                          const updatedPrimary = updateObjectRotationField(primary, axis, val);
+                          if (!updatedPrimary) return prev;
+                          const delta = updatedPrimary.rotation[axis] - primary.rotation[axis];
+                          return {
+                            ...prev,
+                            objects: prev.objects.map((o) => {
+                              if (o.id === selectedObject.id) return updatedPrimary;
+                              if (
+                                selectedObjectIds.length <= 1 ||
+                                !selectedObjectIds.includes(o.id) ||
+                                getEffectiveObjectLocked(o, prev.layers)
+                              ) {
+                                return o;
+                              }
+                              return {
+                                ...o,
+                                rotation: {
+                                  ...o.rotation,
+                                  [axis]: o.rotation[axis] + delta,
+                                },
+                              };
+                            }),
+                          };
+                        })
                       }
                     />
                   ))}
@@ -5302,13 +5742,36 @@ export default function Model3DEditorModal({
                       step={0.1}
                       min={MIN_GEOMETRY_SIZE_METERS}
                       onCommit={(val) =>
-                        setProject((prev) => ({
-                          ...prev,
-                          objects: prev.objects.map((o) => {
-                            if (o.id !== selectedObject.id) return o;
-                            return updateObjectScaleField(o, axis, val) ?? o;
-                          }),
-                        }))
+                        setProject((prev) => {
+                          const primary = prev.objects.find((o) => o.id === selectedObject.id);
+                          if (!primary) return prev;
+                          const updatedPrimary = updateObjectScaleField(primary, axis, val);
+                          if (!updatedPrimary) return prev;
+                          const ratio =
+                            primary.scale[axis] !== 0
+                              ? updatedPrimary.scale[axis] / primary.scale[axis]
+                              : 1;
+                          return {
+                            ...prev,
+                            objects: prev.objects.map((o) => {
+                              if (o.id === selectedObject.id) return updatedPrimary;
+                              if (
+                                selectedObjectIds.length <= 1 ||
+                                !selectedObjectIds.includes(o.id) ||
+                                getEffectiveObjectLocked(o, prev.layers)
+                              ) {
+                                return o;
+                              }
+                              return {
+                                ...o,
+                                scale: {
+                                  ...o.scale,
+                                  [axis]: Math.max(MIN_GEOMETRY_SIZE_METERS, o.scale[axis] * ratio),
+                                },
+                              };
+                            }),
+                          };
+                        })
                       }
                     />
                   ))}
@@ -5463,7 +5926,7 @@ export default function Model3DEditorModal({
             const updateExternalTransform = (
               updater: (cur: Model3DExternalNodeTransform) => Model3DExternalNodeTransform,
             ) => {
-              setExternalNodeOverrides((prev) => {
+              updateExternalNodeOverrides((prev) => {
                 const defaultSpec: Model3DExternalNodeTransform = {
                   position: { x: 0, y: 0, z: 0 },
                   rotation: { x: 0, y: 0, z: 0 },
@@ -5541,7 +6004,7 @@ export default function Model3DEditorModal({
                       <button
                         type="button"
                         onClick={() => {
-                          setExternalNodeOverrides((prev) => {
+                          updateExternalNodeOverrides((prev) => {
                             const next = { ...prev };
                             selectedExternalObjectIds.forEach((id) => {
                               const cur = next[id] ?? externalNodeBaselines[id] ?? {
@@ -5562,7 +6025,7 @@ export default function Model3DEditorModal({
                       <button
                         type="button"
                         onClick={() => {
-                          setExternalNodeOverrides((prev) => {
+                          updateExternalNodeOverrides((prev) => {
                             const next = { ...prev };
                             selectedExternalObjectIds.forEach((id) => {
                               const cur = next[id] ?? externalNodeBaselines[id] ?? {
@@ -5694,7 +6157,7 @@ export default function Model3DEditorModal({
                   type="button"
                   disabled={!hasExtOverride}
                   onClick={() => {
-                    setExternalNodeOverrides((prev) => {
+                    updateExternalNodeOverrides((prev) => {
                       const next = { ...prev };
                       selectedExternalObjectIds.forEach((id) => {
                         delete next[id];
@@ -5737,7 +6200,11 @@ export default function Model3DEditorModal({
       <ConfirmDialog
         open={Boolean(pendingDeleteObject)}
         title="Objektum törlése"
-        message={`Biztosan törlöd a(z) "${pendingDeleteObject?.name || 'objektum'}" elemet a jelenetből?`}
+        message={
+          pendingDeleteAffectedTaskCount > 0
+            ? `Biztosan törlöd a(z) "${pendingDeleteObject?.name || 'objektum'}" elemet a jelenetből? Figyelem: ${pendingDeleteAffectedTaskCount} oktatási feladat hivatkozik erre az objektumra – ezek mentéskor módosulhatnak vagy törlődhetnek!`
+            : `Biztosan törlöd a(z) "${pendingDeleteObject?.name || 'objektum'}" elemet a jelenetből?`
+        }
         confirmLabel="Törlés"
         cancelLabel="Mégse"
         destructive
@@ -5757,7 +6224,13 @@ export default function Model3DEditorModal({
       <ConfirmDialog
         open={confirmDiscardOpen}
         title="Nem mentett 3D változtatások"
-        message="A 3D jelenetben vannak még át nem adott módosítások. Biztosan bezárod a szerkesztőt mentés nélkül?"
+        message={
+          localGlbFile && !uploadedGlbUrl
+            ? isDirty
+              ? 'A 3D jelenetben át nem adott módosítások vannak, és a megnyitott helyi GLB modell még nincs feltöltve az R2 tárhelyre. Biztosan bezárod a szerkesztőt?'
+              : 'A megnyitott helyi GLB modell még nincs feltöltve az R2 tárhelyre (GLB exportálása -> Feltöltés R2 tárhelyre). Biztosan bezárod a szerkesztőt?'
+            : 'A 3D jelenetben vannak még át nem adott módosítások. Biztosan bezárod a szerkesztőt mentés nélkül?'
+        }
         confirmLabel="Bezárás mentés nélkül"
         cancelLabel="Maradok"
         destructive

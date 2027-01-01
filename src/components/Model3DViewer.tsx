@@ -25,6 +25,8 @@ import {
 import type * as THREE from 'three';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 import {
+  MIN_GEOMETRY_SIZE_METERS,
+  WHOLE_EXTERNAL_MODEL_ID,
   applyCameraPoseOffset,
   computeExplodeOffsets,
   createShuffledSequenceOrder,
@@ -46,6 +48,7 @@ import {
   type Model3DAnimationStep,
   type Model3DCameraPose,
   type Model3DExplodeConfig,
+  type Model3DExternalNodeOverride,
   type Model3DInteractiveTask,
   type Model3DSceneObject,
   type Model3DSceneProject,
@@ -163,6 +166,45 @@ export interface MatchedViewerNodeEntry {
   originalRotation: Model3DVec3;
   originalScale: Model3DVec3;
   originalVisible: boolean;
+}
+
+export function applyExternalNodeOverridesToLoadedGltf(
+  gltfScene: THREE.Object3D,
+  overrides: Record<string, Model3DExternalNodeOverride> | undefined,
+  THREEModule: Pick<typeof THREE, 'Group'>,
+): THREE.Object3D {
+  if (!overrides || typeof overrides !== 'object') return gltfScene;
+
+  gltfScene.traverse((obj) => {
+    const nodeName = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!nodeName || nodeName === WHOLE_EXTERNAL_MODEL_ID) return;
+    const spec = overrides[nodeName];
+    if (!spec) return;
+    obj.position.set(spec.position.x, spec.position.y, spec.position.z);
+    obj.rotation.set(spec.rotation.x, spec.rotation.y, spec.rotation.z);
+    obj.scale.set(
+      Math.max(spec.scale.x, MIN_GEOMETRY_SIZE_METERS),
+      Math.max(spec.scale.y, MIN_GEOMETRY_SIZE_METERS),
+      Math.max(spec.scale.z, MIN_GEOMETRY_SIZE_METERS),
+    );
+    obj.visible = spec.visible !== false;
+  });
+
+  const wholeSpec = overrides[WHOLE_EXTERNAL_MODEL_ID];
+  if (!wholeSpec) return gltfScene;
+
+  const wrapper = new THREEModule.Group();
+  wrapper.name = 'ExternalModelWrapper';
+  wrapper.add(gltfScene);
+  wrapper.position.set(wholeSpec.position.x, wholeSpec.position.y, wholeSpec.position.z);
+  wrapper.rotation.set(wholeSpec.rotation.x, wholeSpec.rotation.y, wholeSpec.rotation.z);
+  wrapper.scale.set(
+    Math.max(wholeSpec.scale.x, MIN_GEOMETRY_SIZE_METERS),
+    Math.max(wholeSpec.scale.y, MIN_GEOMETRY_SIZE_METERS),
+    Math.max(wholeSpec.scale.z, MIN_GEOMETRY_SIZE_METERS),
+  );
+  wrapper.visible = wholeSpec.visible !== false;
+  return wrapper;
 }
 
 export function buildUniqueObjectNodeMap(
@@ -1611,18 +1653,26 @@ export default function Model3DViewer({
           return;
         }
 
-        loadedRoot = gltf.scene;
-        const box = new THREEModule.Box3().setFromObject(loadedRoot);
+        const rawGltfScene = gltf.scene;
+        const box = new THREEModule.Box3().setFromObject(rawGltfScene);
         const center = box.getCenter(new THREEModule.Vector3());
         const size = box.getSize(new THREEModule.Vector3());
-        loadedRoot.position.sub(center);
+        rawGltfScene.position.sub(center);
         modelOffsetRef.current = {
-          x: loadedRoot.position.x,
-          y: loadedRoot.position.y,
-          z: loadedRoot.position.z,
+          x: rawGltfScene.position.x,
+          y: rawGltfScene.position.y,
+          z: rawGltfScene.position.z,
         };
-        loadedRootRef.current = loadedRoot;
         const sceneObjects = sceneDataRef.current?.objects ?? [];
+        loadedRoot =
+          sceneObjects.length === 0 && sceneDataRef.current?.externalNodeOverrides
+            ? applyExternalNodeOverridesToLoadedGltf(
+                rawGltfScene,
+                sceneDataRef.current.externalNodeOverrides,
+                THREEModule,
+              )
+            : rawGltfScene;
+        loadedRootRef.current = loadedRoot;
         objectNodeMapRef.current = buildUniqueObjectNodeMap(
           loadedRoot,
           sceneObjects,

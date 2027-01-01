@@ -64,6 +64,8 @@ import {
   sanitizeDiagnosisOptions,
   sanitizeDecisionOptions,
   sanitizeExternalObjectIds,
+  sanitizeExternalNodeOverrides,
+  WHOLE_EXTERNAL_MODEL_ID,
   extractUniqueGlbMeshNodeNames,
   serializeSceneProject,
   setSceneLayerColor,
@@ -1196,6 +1198,88 @@ describe('model3dScene (7C-0)', () => {
     expect(sanitized![0].id).toBe('m-keep');
     expect(sanitized![0].targetObjectIds).toEqual([obj1.id, obj2.id]);
     expect(sanitized![0].allowPartialCredit).toBe(false);
+  });
+
+  it('sanitizes and round-trips externalNodeOverrides for external GLB scenes and captures exploded positions in animation steps', () => {
+    const validIds = new Set(['node_a', 'node_b']);
+    const cleaned = sanitizeExternalNodeOverrides(
+      {
+        ' node_a ': {
+          position: { x: 1, y: 2, z: 3 },
+          rotation: { x: 0.1, y: 0.2, z: 0.3 },
+          scale: { x: 0, y: 2, z: -1 },
+          visible: false,
+        },
+        [WHOLE_EXTERNAL_MODEL_ID]: {
+          position: { x: 0, y: 1, z: 0 },
+          rotation: { x: 0, y: 0.5, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+          visible: true,
+        },
+        world: {
+          position: { x: 9, y: 9, z: 9 },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+          visible: true,
+        },
+        unknown_node: {
+          position: { x: 5, y: 5, z: 5 },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: { x: 1, y: 1, z: 1 },
+          visible: true,
+        },
+      },
+      validIds,
+    );
+
+    expect(cleaned).toBeDefined();
+    expect(Object.keys(cleaned!).sort()).toEqual([WHOLE_EXTERNAL_MODEL_ID, 'node_a'].sort());
+    expect(cleaned!['node_a'].scale).toEqual({
+      x: MIN_GEOMETRY_SIZE_METERS,
+      y: 2,
+      z: MIN_GEOMETRY_SIZE_METERS,
+    });
+    expect(cleaned!['node_a'].visible).toBe(false);
+    expect(cleaned![WHOLE_EXTERNAL_MODEL_ID].rotation.y).toBeCloseTo(0.5, 4);
+
+    // Round-trip inside Model3DSceneProject (objects=[])
+    const extProject = createEmptySceneProject('cm');
+    extProject.externalObjectIds = ['node_a', 'node_b'];
+    extProject.externalNodeOverrides = cleaned;
+    const restored = deserializeSceneProject(serializeSceneProjectToJson(extProject));
+    expect(restored.ok).toBe(true);
+    if (!restored.ok) return;
+    expect(restored.value.externalNodeOverrides).toEqual(cleaned);
+
+    // When primitive objects are present, externalNodeOverrides are omitted
+    const primProject = createEmptySceneProject('cm');
+    primProject.objects.push(createDefaultSceneObject('cube', 1, 0));
+    primProject.externalNodeOverrides = cleaned;
+    expect(serializeSceneProject(primProject).externalNodeOverrides).toBeUndefined();
+
+    // When exploded view is active, captureAnimationStepFromScene records displayed (exploded) position
+    const explodeProject = createEmptySceneProject('cm');
+    const c1 = createDefaultSceneObject('cube', 1, 0);
+    c1.position = { x: 0, y: 0, z: 0 };
+    const c2 = createDefaultSceneObject('cube', 2, 1);
+    c2.position = { x: 0, y: 0, z: 0 };
+    explodeProject.objects.push(c1, c2);
+    explodeProject.explodeConfig = {
+      enabled: true,
+      factor: 1,
+      direction: 'y',
+      distanceMeters: 2,
+    };
+    const offsets = computeExplodeOffsets(explodeProject);
+    const step = captureAnimationStepFromScene(explodeProject, null, { title: 'Robbantott' });
+    expect(step).not.toBeNull();
+    expect(step!.objectStates?.[c1.id]?.position).toEqual(
+      getDisplayPosition(c1, offsets[c1.id], 1),
+    );
+    expect(step!.objectStates?.[c2.id]?.position).toEqual(
+      getDisplayPosition(c2, offsets[c2.id], 1),
+    );
+    expect(step!.objectStates?.[c1.id]?.position?.y).not.toBe(0);
   });
 });
 

@@ -214,6 +214,15 @@ export interface Model3DSceneSettings {
   gridDivisions: number;
 }
 
+export const WHOLE_EXTERNAL_MODEL_ID = '__WHOLE_EXTERNAL_MODEL__';
+
+export interface Model3DExternalNodeOverride {
+  position: Model3DVec3;
+  rotation: Model3DVec3;
+  scale: Model3DVec3;
+  visible: boolean;
+}
+
 export interface Model3DSceneProject {
   version: 1;
   unit: Model3DUnit;
@@ -226,6 +235,7 @@ export interface Model3DSceneProject {
   animationSteps?: Model3DAnimationStep[];
   interactiveTasks?: Model3DInteractiveTask[];
   externalObjectIds?: string[];
+  externalNodeOverrides?: Record<string, Model3DExternalNodeOverride>;
   settings: Model3DSceneSettings;
 }
 
@@ -1383,10 +1393,20 @@ export function captureAnimationStepFromScene(
     durationMs?: number;
   },
 ): Model3DAnimationStep | null {
+  const explodeActive = Boolean(
+    project.explodeConfig?.enabled && (project.explodeConfig?.factor ?? 0) > 0,
+  );
+  const explodeOffsets = explodeActive ? computeExplodeOffsets(project) : null;
+  const explodeFactor = explodeActive ? (project.explodeConfig?.factor ?? 0) : 0;
+
   const objectStates: Record<string, Model3DAnimationObjectState> = {};
   for (const obj of project.objects) {
+    const pos =
+      explodeActive && explodeOffsets
+        ? getDisplayPosition(obj, explodeOffsets[obj.id], explodeFactor)
+        : { x: obj.position.x, y: obj.position.y, z: obj.position.z };
     objectStates[obj.id] = {
-      position: { x: obj.position.x, y: obj.position.y, z: obj.position.z },
+      position: pos,
       rotation: { x: obj.rotation.x, y: obj.rotation.y, z: obj.rotation.z },
       scale: { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z },
       visible: getEffectiveObjectVisibility(obj, project.layers),
@@ -1570,6 +1590,29 @@ export function sanitizeExternalObjectIds(raw: unknown): string[] | undefined {
     result.push(trimmed);
   }
   return result.length > 0 ? result : undefined;
+}
+
+export function sanitizeExternalNodeOverrides(
+  raw: unknown,
+  validExternalIds?: Set<string>,
+): Record<string, Model3DExternalNodeOverride> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const cleaned: Record<string, Model3DExternalNodeOverride> = {};
+  const enforceSet = validExternalIds && validExternalIds.size > 0;
+  for (const [rawKey, rawVal] of Object.entries(raw as Record<string, unknown>)) {
+    const key = typeof rawKey === 'string' ? rawKey.trim() : '';
+    if (!key || key === 'world') continue;
+    if (enforceSet && key !== WHOLE_EXTERNAL_MODEL_ID && !validExternalIds.has(key)) continue;
+    if (!rawVal || typeof rawVal !== 'object' || Array.isArray(rawVal)) continue;
+    const v = rawVal as Record<string, unknown>;
+    cleaned[key] = {
+      position: sanitizeVec3(v.position, { x: 0, y: 0, z: 0 }),
+      rotation: sanitizeVec3(v.rotation, { x: 0, y: 0, z: 0 }),
+      scale: sanitizeVec3(v.scale, { x: 1, y: 1, z: 1 }, MIN_GEOMETRY_SIZE_METERS),
+      visible: v.visible !== false,
+    };
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : undefined;
 }
 
 export function extractUniqueGlbMeshNodeNames(root: {
@@ -2617,6 +2660,13 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
   const s = project.settings && typeof project.settings === 'object' ? project.settings : ({} as Partial<Model3DSceneSettings>);
   const externalObjectIds =
     objects.length === 0 ? sanitizeExternalObjectIds(project.externalObjectIds) : undefined;
+  const externalNodeOverrides =
+    objects.length === 0
+      ? sanitizeExternalNodeOverrides(
+          project.externalNodeOverrides,
+          externalObjectIds ? new Set(externalObjectIds) : undefined,
+        )
+      : undefined;
   const validTaskObjectIds = externalObjectIds
     ? new Set([...seenObjIds, ...externalObjectIds])
     : seenObjIds;
@@ -2637,6 +2687,7 @@ export function serializeSceneProject(project: Model3DSceneProject): Model3DScen
     ...(animationSteps ? { animationSteps } : {}),
     ...(interactiveTasks ? { interactiveTasks } : {}),
     ...(externalObjectIds ? { externalObjectIds } : {}),
+    ...(externalNodeOverrides ? { externalNodeOverrides } : {}),
     settings: {
       showGrid: s.showGrid !== false,
       showAxes: s.showAxes !== false,
@@ -2822,6 +2873,13 @@ export function deserializeSceneProject(
   const rawSettings = (proj.settings && typeof proj.settings === 'object' ? proj.settings : {}) as Record<string, unknown>;
   const externalObjectIds =
     objects.length === 0 ? sanitizeExternalObjectIds(proj.externalObjectIds) : undefined;
+  const externalNodeOverrides =
+    objects.length === 0
+      ? sanitizeExternalNodeOverrides(
+          proj.externalNodeOverrides,
+          externalObjectIds ? new Set(externalObjectIds) : undefined,
+        )
+      : undefined;
   const validTaskObjectIds = externalObjectIds
     ? new Set([...seenIds, ...externalObjectIds])
     : seenIds;
@@ -2846,6 +2904,7 @@ export function deserializeSceneProject(
       ...(animationSteps ? { animationSteps } : {}),
       ...(interactiveTasks ? { interactiveTasks } : {}),
       ...(externalObjectIds ? { externalObjectIds } : {}),
+      ...(externalNodeOverrides ? { externalNodeOverrides } : {}),
       settings: {
         showGrid: rawSettings.showGrid !== false,
         showAxes: rawSettings.showAxes !== false,
