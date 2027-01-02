@@ -31,6 +31,29 @@ import {
   serializeSceneProject,
   type Model3DSceneProject,
 } from '../lib/model3dScene';
+import { TOOL_BRANDS } from '../data/toolBrandsData';
+import type { CustomMapMarker, MapTileStyle } from './ToolBrandsWorldMap';
+
+const LazyUniversalMap = React.lazy(() => import('./ToolBrandsWorldMap'));
+
+function buildToolBrandsSampleMarkers(): CustomMapMarker[] {
+  return TOOL_BRANDS.map((b) => ({
+    id: b.id,
+    name: b.name,
+    lat: b.lat,
+    lng: b.lng,
+    description: b.description,
+    website: b.website,
+    category: b.categories[0],
+    categories: [...b.categories],
+    region: b.region,
+    countryCode: b.countryCode,
+    city: b.city,
+    country: b.country,
+    founded: b.founded,
+    ...(b.parentGroup ? { parentGroup: b.parentGroup } : {}),
+  }));
+}
 
 export interface EditArticleModalProps {
   article: Article | null; // null = create mode
@@ -801,7 +824,11 @@ export interface ContentBlock {
   autoRotate?: boolean;
   sceneData?: Model3DSceneProject;
 
-  // Interactive Tool Brands World Map properties
+  // Interactive Universal Map / Tool Brands World Map properties
+  mapMode?: 'custom' | 'tool_brands';
+  mapTileStyle?: MapTileStyle;
+  mapZoom?: number;
+  mapMarkers?: CustomMapMarker[];
   mapRegion?: string;
   mapCategory?: string;
   mapHeight?: number;
@@ -1097,13 +1124,22 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
         }
         break;
 
-      case 'tool_brands_map':
-        md += `### ${block.title?.trim() || 'A világ szerszámgyártóinak interaktív térképe'}\n`;
+      case 'tool_brands_map': {
+        const isLegacyBrands =
+          block.mapMode === 'tool_brands' ||
+          (!block.mapMode && !Array.isArray(block.mapMarkers));
+        md += `### ${block.title?.trim() || (isLegacyBrands ? 'A világ szerszámgyártóinak interaktív térképe' : 'Interaktív térkép')}\n`;
         if (block.description?.trim()) {
           md += `${block.description.trim()}\n`;
         }
+        if (Array.isArray(block.mapMarkers) && block.mapMarkers.length > 0) {
+          block.mapMarkers.forEach((m, mIdx) => {
+            md += `- **${mIdx + 1}. ${m.name || 'Helyszín'}** (${m.lat}, ${m.lng})${m.description ? `: ${m.description}` : ''}\n`;
+          });
+        }
         md += `\n`;
         break;
+      }
 
       case 'gallery':
         if (block.galleryImages && block.galleryImages.length > 0) {
@@ -1982,6 +2018,505 @@ function TextBlockWysiwygEditor({
   );
 }
 
+function UniversalMapBlockEditor({
+  block,
+  fieldStyle,
+  textColor,
+  mutedTextColor,
+  cardBorder,
+  onPatch,
+}: {
+  block: ContentBlock;
+  fieldStyle: React.CSSProperties;
+  textColor: string;
+  mutedTextColor: string;
+  cardBorder: string;
+  onPatch: (patch: Partial<ContentBlock>) => void;
+}) {
+  const effectiveMode: 'custom' | 'tool_brands' =
+    block.mapMode ?? (Array.isArray(block.mapMarkers) ? 'custom' : 'tool_brands');
+  const markers: CustomMapMarker[] = Array.isArray(block.mapMarkers) ? block.mapMarkers : [];
+  const [selectedMarkerId, setSelectedMarkerId] = useState<string | null>(null);
+  const [samplePromptOpen, setSamplePromptOpen] = useState(false);
+
+  const selectedMarker = markers.find((m) => m.id === selectedMarkerId) ?? null;
+  const hasFilters =
+    effectiveMode === 'tool_brands' ||
+    markers.some((m) => Boolean(m.region) || Boolean(m.category) || Boolean(m.categories?.length));
+
+  const updateMarker = (id: string, patch: Partial<CustomMapMarker>) => {
+    onPatch({
+      mapMode: 'custom',
+      mapMarkers: markers.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    });
+  };
+
+  const removeMarker = (id: string) => {
+    onPatch({
+      mapMode: 'custom',
+      mapMarkers: markers.filter((m) => m.id !== id),
+    });
+    if (selectedMarkerId === id) {
+      setSelectedMarkerId(null);
+    }
+  };
+
+  const handleLoadToolBrandsSample = (strategy: 'replace' | 'append') => {
+    const sample = buildToolBrandsSampleMarkers();
+    if (strategy === 'replace') {
+      onPatch({
+        mapMode: 'custom',
+        mapMarkers: sample,
+        title: block.title?.trim() || 'A világ szerszámgyártóinak interaktív térképe',
+        description:
+          block.description ||
+          'Fedezd fel a világ vezető kézi- és elektromos szerszámgyártóit székhelyük szerint! Nagyíts rá az ipari központokra a márkák szétválasztásához.',
+      });
+      setSelectedMarkerId(null);
+    } else {
+      const existingIds = new Set(markers.map((m) => m.id));
+      const appended = sample.map((m) =>
+        existingIds.has(m.id)
+          ? { ...m, id: `${m.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` }
+          : m,
+      );
+      onPatch({
+        mapMode: 'custom',
+        mapMarkers: [...markers, ...appended],
+      });
+    }
+    setSamplePromptOpen(false);
+  };
+
+  const safeSelectedImg = selectedMarker?.imageUrl
+    ? sanitizeExternalUrl(selectedMarker.imageUrl, { allowAutoHttps: true, allowRelative: true })
+    : null;
+  const hasInvalidWebsite = Boolean(
+    selectedMarker?.website?.trim() &&
+      !sanitizeExternalUrl(selectedMarker.website, { allowAutoHttps: true }),
+  );
+
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="p-3 rounded-xl border border-[#14b8a6]/30 bg-[#081e36] text-[#cbd5e1] flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-bold text-[#2dd4bf] mb-0.5">
+            {effectiveMode === 'tool_brands'
+              ? 'Régi Szerszámgyártó Világtérkép (71 márka, csak megjelenítés)'
+              : `Univerzális interaktív térkép (${markers.length} jelölő)`}
+          </div>
+          <p className="text-[11px] opacity-85">
+            {effectiveMode === 'tool_brands'
+              ? 'Ez a korábban mentett térkép érintetlenül tovább működik. Szabad szerkesztéshez átalakíthatod egyéni jelölőkké.'
+              : 'Kattints a térképre új jelölő felvételéhez, húzd el a jelölőt az áthelyezéshez, vagy tölts be egy mintatérképet.'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (effectiveMode === 'custom' && markers.length === 0) {
+                handleLoadToolBrandsSample('replace');
+              } else {
+                setSamplePromptOpen(true);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#14b8a6]/20 hover:bg-[#14b8a6]/30 text-[#5eead4] border border-[#14b8a6]/40 text-[11px] font-bold cursor-pointer transition-colors"
+          >
+            <Globe size={12} />
+            <span>Mintatérkép betöltése</span>
+          </button>
+        </div>
+      </div>
+
+      {samplePromptOpen && (
+        <div className="p-3 rounded-xl border border-amber-400/50 bg-amber-950/40 text-amber-100 space-y-2">
+          <p className="text-[11px] font-semibold">
+            {effectiveMode === 'tool_brands'
+              ? 'Szerszámgyártók világtérképe (71 márka) betöltése szerkeszthető jelölőkként:'
+              : `A térképen jelenleg ${markers.length} jelölő található. Mit tegyek a „Szerszámgyártók világtérképe (71 márka)” mintával?`}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {effectiveMode === 'custom' && markers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => handleLoadToolBrandsSample('append')}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-[#397FE0] hover:bg-[#2E6EC8] text-white cursor-pointer"
+              >
+                Hozzáadás új jelölőkként
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleLoadToolBrandsSample('replace')}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-400 text-[#0f172a] cursor-pointer"
+            >
+              {effectiveMode === 'tool_brands'
+                ? 'Átalakítás szerkeszthetővé (71 jelölő)'
+                : `Jelenlegi ${markers.length} jelölő lecserélése`}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSamplePromptOpen(false)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-white/20 bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+            >
+              Mégse
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+            Térkép címe
+          </label>
+          <input
+            type="text"
+            value={block.title || ''}
+            onChange={(e) => onPatch({ title: e.target.value })}
+            placeholder="Interaktív térkép"
+            style={fieldStyle}
+            className="w-full px-3 py-2 border rounded-lg text-xs"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+            Térképnézet
+          </label>
+          <select
+            value={block.mapTileStyle || 'osm'}
+            onChange={(e) => onPatch({ mapTileStyle: e.target.value as MapTileStyle })}
+            style={fieldStyle}
+            className="w-full px-3 py-2 border rounded-lg text-xs"
+          >
+            <option value="osm">Utcai (OSM)</option>
+            <option value="topo">Domborzati</option>
+            <option value="voyager">Letisztult</option>
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+            Kezdő nagyítás (2–18)
+          </label>
+          <input
+            type="number"
+            min={2}
+            max={18}
+            step={1}
+            value={block.mapZoom ?? 2}
+            onChange={(e) => {
+              const raw = Number(e.target.value);
+              const clamped = Number.isFinite(raw) ? Math.max(2, Math.min(18, Math.round(raw))) : 2;
+              onPatch({ mapZoom: clamped });
+            }}
+            style={fieldStyle}
+            className="w-full px-3 py-2 border rounded-lg text-xs"
+          />
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="sm:col-span-2">
+          <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+            Rövid leírás / útmutató a térkép felett
+          </label>
+          <textarea
+            rows={2}
+            value={block.description || ''}
+            onChange={(e) => onPatch({ description: e.target.value })}
+            style={fieldStyle}
+            className="w-full px-3 py-2 border rounded-lg text-xs"
+          />
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+            Térkép magassága (px)
+          </label>
+          <input
+            type="number"
+            min={380}
+            max={900}
+            step={20}
+            value={block.mapHeight ?? 540}
+            onChange={(e) => {
+              const value = Number(e.target.value) || 540;
+              onPatch({ mapHeight: value });
+            }}
+            style={fieldStyle}
+            className="w-full px-3 py-2 border rounded-lg text-xs"
+          />
+        </div>
+      </div>
+
+      {hasFilters && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+              Alapértelmezett régió szűrő
+            </label>
+            <select
+              value={block.mapRegion || 'all'}
+              onChange={(e) => onPatch({ mapRegion: e.target.value })}
+              style={fieldStyle}
+              className="w-full px-3 py-2 border rounded-lg text-xs"
+            >
+              <option value="all">Összes régió (Világtérkép)</option>
+              <option value="europe">Európa</option>
+              <option value="north_america">Észak-Amerika</option>
+              <option value="asia">Ázsia</option>
+              <option value="other">Egyéb régiók</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+              Alapértelmezett kategória szűrő
+            </label>
+            <select
+              value={block.mapCategory || 'all'}
+              onChange={(e) => onPatch({ mapCategory: e.target.value })}
+              style={fieldStyle}
+              className="w-full px-3 py-2 border rounded-lg text-xs"
+            >
+              <option value="all">Mindegyik kategória</option>
+              <option value="power_tools">Elektromos & akkus gépek</option>
+              <option value="hand_tools">Kéziszerszámok</option>
+              <option value="measuring_laser">Méréstechnika & lézer</option>
+              <option value="garden_forestry">Kerti & erdészeti gépek</option>
+              <option value="construction_heavy">Építőipari & nehézgépek</option>
+              <option value="accessories_fasteners">Tartozékok & rögzítéstechnika</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {/* Embedded Interactive Map */}
+      <React.Suspense
+        fallback={
+          <div className="rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] p-8 text-center text-xs text-[#cbd5e1]">
+            Interaktív térkép betöltése...
+          </div>
+        }
+      >
+        <LazyUniversalMap
+          title={block.title || undefined}
+          description={block.description}
+          mapMode={effectiveMode}
+          markers={markers}
+          defaultTileStyle={block.mapTileStyle || 'osm'}
+          defaultZoom={block.mapZoom ?? 2}
+          defaultRegion={
+            (block.mapRegion as 'all' | 'europe' | 'north_america' | 'asia' | 'other') || 'all'
+          }
+          defaultCategory={
+            (block.mapCategory as
+              | 'all'
+              | 'power_tools'
+              | 'hand_tools'
+              | 'measuring_laser'
+              | 'garden_forestry'
+              | 'construction_heavy'
+              | 'accessories_fasteners') || 'all'
+          }
+          heightPx={400}
+          editable={effectiveMode === 'custom'}
+          selectedMarkerId={selectedMarkerId}
+          onSelectMarker={setSelectedMarkerId}
+          onChangeMarkers={(nextMarkers) => onPatch({ mapMode: 'custom', mapMarkers: nextMarkers })}
+        />
+      </React.Suspense>
+
+      {/* Selected Marker Editor */}
+      {effectiveMode === 'custom' && selectedMarker && (
+        <div
+          className="rounded-xl border p-3 space-y-2.5"
+          style={{ borderColor: '#14b8a6', backgroundColor: 'rgba(20,184,166,0.06)' }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-xs" style={{ color: textColor }}>
+              Kijelölt jelölő szerkesztése: {selectedMarker.name || 'Névtelen jelölő'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => removeMarker(selectedMarker.id)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold bg-red-500/15 hover:bg-red-500/25 text-red-400 cursor-pointer"
+              >
+                <Trash2 size={12} />
+                <span>Törlés</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedMarkerId(null)}
+                className="p-1 rounded hover:bg-white/10 cursor-pointer"
+                style={{ color: mutedTextColor }}
+                aria-label="Szerkesztő bezárása"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-1">
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Jelölő neve
+              </label>
+              <input
+                type="text"
+                value={selectedMarker.name}
+                onChange={(e) => updateMarker(selectedMarker.id, { name: e.target.value })}
+                placeholder="Helyszín neve"
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Szélesség (lat)
+              </label>
+              <input
+                type="number"
+                step="0.0001"
+                min={-90}
+                max={90}
+                value={selectedMarker.lat}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val) && val >= -90 && val <= 90) {
+                    updateMarker(selectedMarker.id, { lat: val });
+                  }
+                }}
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Hosszúság (lng)
+              </label>
+              <input
+                type="number"
+                step="0.0001"
+                min={-180}
+                max={180}
+                value={selectedMarker.lng}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  if (Number.isFinite(val) && val >= -180 && val <= 180) {
+                    updateMarker(selectedMarker.id, { lng: val });
+                  }
+                }}
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+              Helyszín leírása
+            </label>
+            <textarea
+              rows={2}
+              value={selectedMarker.description || ''}
+              onChange={(e) => updateMarker(selectedMarker.id, { description: e.target.value })}
+              placeholder="Rövid szakmai leírás a helyszínről..."
+              style={fieldStyle}
+              className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Kép URL (opcionális)
+              </label>
+              <input
+                type="text"
+                value={selectedMarker.imageUrl || ''}
+                onChange={(e) => updateMarker(selectedMarker.id, { imageUrl: e.target.value })}
+                placeholder="https://... vagy /images/..."
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+              />
+              {safeSelectedImg && (
+                <img
+                  src={safeSelectedImg}
+                  alt={selectedMarker.name}
+                  className="mt-1.5 h-16 w-28 object-cover rounded border border-white/15"
+                />
+              )}
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Külső weboldal URL (opcionális)
+              </label>
+              <input
+                type="text"
+                value={selectedMarker.website || ''}
+                onChange={(e) => updateMarker(selectedMarker.id, { website: e.target.value })}
+                placeholder="https://pelda.hu"
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+              />
+              {hasInvalidWebsite && (
+                <p className="mt-1 text-[10px] text-amber-400">
+                  Csak érvényes http:// vagy https:// weboldalcím adható meg.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Marker List */}
+      {effectiveMode === 'custom' && markers.length > 0 && (
+        <div
+          className="rounded-xl border p-2.5 space-y-1.5 max-h-44 overflow-y-auto"
+          style={{ borderColor: cardBorder }}
+        >
+          <div className="text-[11px] font-bold" style={{ color: mutedTextColor }}>
+            Felvett jelölők ({markers.length} db):
+          </div>
+          {markers.map((m, mIdx) => {
+            const isSel = selectedMarkerId === m.id;
+            return (
+              <div
+                key={m.id}
+                className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg border text-[11px] ${
+                  isSel ? 'border-[#14b8a6] bg-[#14b8a6]/15' : 'border-white/10'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedMarkerId(m.id)}
+                  className="flex-1 text-left truncate cursor-pointer font-semibold"
+                  style={{ color: textColor }}
+                >
+                  {mIdx + 1}. {m.name || 'Névtelen'}{' '}
+                  <span className="font-mono opacity-65">
+                    ({m.lat.toFixed(4)}, {m.lng.toFixed(4)})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeMarker(m.id)}
+                  className="p-1 text-red-400 hover:bg-red-500/15 rounded cursor-pointer shrink-0"
+                  aria-label={`${m.name} törlése`}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function EditArticleModal({ article, categories, lockedArticleType, onClose, onSaved }: EditArticleModalProps) {
   const { user, profile } = useAuth();
   const isCreate = article === null;
@@ -2224,8 +2759,12 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
         newBlock.hotspots = [];
         break;
       case 'tool_brands_map':
-        newBlock.title = 'A világ szerszámgyártóinak interaktív térképe';
-        newBlock.description = 'Fedezd fel a világ vezető kézi- és elektromos szerszámgyártóit székhelyük szerint! Nagyíts rá az ipari központokra a márkák szétválasztásához.';
+        newBlock.title = 'Interaktív térkép';
+        newBlock.description = '';
+        newBlock.mapMode = 'custom';
+        newBlock.mapTileStyle = 'osm';
+        newBlock.mapZoom = 2;
+        newBlock.mapMarkers = [];
         newBlock.mapRegion = 'all';
         newBlock.mapCategory = 'all';
         newBlock.mapHeight = 540;
@@ -3388,7 +3927,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                               {block.type === 'heading' && `📌 Címsor (${block.level || 'h2'})`}
                               {block.type === 'image' && '🖼️ Kép'}
                               {block.type === 'image_hotspot' && '📍 Interaktív képmagyarázat'}
-                              {block.type === 'tool_brands_map' && '🌍 Szerszámgyártók Világtérképe'}
+                              {block.type === 'tool_brands_map' && '🌍 Interaktív Térkép'}
                               {block.type === 'gallery' && '🖼️🖼️ Képgaléria'}
                               {block.type === 'video' && '🎬 Beágyazott Videó'}
                               {block.type === 'list' && '• Pontozott Lista'}
@@ -3527,131 +4066,20 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                         )}
 
                         {block.type === 'tool_brands_map' && (
-                          <div className="space-y-3 text-xs">
-                            <div className="p-3 rounded-xl border border-[#14b8a6]/30 bg-[#081e36] text-[#cbd5e1]">
-                              <div className="font-bold text-[#2dd4bf] mb-1">
-                                Interaktív Szerszámgyártó Világtérkép (Leaflet + OpenStreetMap + Clustering)
-                              </div>
-                              <p className="text-[11px] opacity-85">
-                                A cikkben automatikusan megjeleníti a világ több mint 60 szerszámgyártóját székhely szerint, csoportosítással (clustering), keresővel, régió/kategória szűrővel és domborzati/utcai térképváltóval.
-                              </p>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                                  Térkép címe
-                                </label>
-                                <input
-                                  type="text"
-                                  value={block.title || ''}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateBlocks((list) => {
-                                      const next = [...list];
-                                      next[idx] = { ...next[idx], title: value };
-                                      return next;
-                                    });
-                                  }}
-                                  placeholder="A világ szerszámgyártóinak interaktív térképe"
-                                  style={fieldStyle}
-                                  className="w-full px-3 py-2 border rounded-lg text-xs"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                                  Térkép magassága (px)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={380}
-                                  max={900}
-                                  step={20}
-                                  value={block.mapHeight ?? 540}
-                                  onChange={(e) => {
-                                    const value = Number(e.target.value) || 540;
-                                    updateBlocks((list) => {
-                                      const next = [...list];
-                                      next[idx] = { ...next[idx], mapHeight: value };
-                                      return next;
-                                    });
-                                  }}
-                                  style={fieldStyle}
-                                  className="w-full px-3 py-2 border rounded-lg text-xs"
-                                />
-                              </div>
-                            </div>
-                            <div>
-                              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                                Rövid leírás / útmutató a térkép felett
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={block.description || ''}
-                                onChange={(e) => {
-                                  const value = e.target.value;
-                                  updateBlocks((list) => {
-                                    const next = [...list];
-                                    next[idx] = { ...next[idx], description: value };
-                                    return next;
-                                  });
-                                }}
-                                style={fieldStyle}
-                                className="w-full px-3 py-2 border rounded-lg text-xs"
-                              />
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <div>
-                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                                  Alapértelmezett régió szűrő
-                                </label>
-                                <select
-                                  value={block.mapRegion || 'all'}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateBlocks((list) => {
-                                      const next = [...list];
-                                      next[idx] = { ...next[idx], mapRegion: value };
-                                      return next;
-                                    });
-                                  }}
-                                  style={fieldStyle}
-                                  className="w-full px-3 py-2 border rounded-lg text-xs"
-                                >
-                                  <option value="all">Összes régió (Világtérkép)</option>
-                                  <option value="europe">Európa</option>
-                                  <option value="north_america">Észak-Amerika</option>
-                                  <option value="asia">Ázsia</option>
-                                  <option value="other">Egyéb régiók</option>
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                                  Alapértelmezett kategória szűrő
-                                </label>
-                                <select
-                                  value={block.mapCategory || 'all'}
-                                  onChange={(e) => {
-                                    const value = e.target.value;
-                                    updateBlocks((list) => {
-                                      const next = [...list];
-                                      next[idx] = { ...next[idx], mapCategory: value };
-                                      return next;
-                                    });
-                                  }}
-                                  style={fieldStyle}
-                                  className="w-full px-3 py-2 border rounded-lg text-xs"
-                                >
-                                  <option value="all">Mindegyik kategória</option>
-                                  <option value="power_tools">Elektromos & akkus gépek</option>
-                                  <option value="hand_tools">Kéziszerszámok</option>
-                                  <option value="measuring_laser">Méréstechnika & lézer</option>
-                                  <option value="garden_forestry">Kerti & erdészeti gépek</option>
-                                  <option value="construction_heavy">Építőipari & nehézgépek</option>
-                                  <option value="accessories_fasteners">Tartozékok & rögzítéstechnika</option>
-                                </select>
-                              </div>
-                            </div>
-                          </div>
+                          <UniversalMapBlockEditor
+                            block={block}
+                            fieldStyle={fieldStyle}
+                            textColor={textColor}
+                            mutedTextColor={mutedTextColor}
+                            cardBorder={cardBorder}
+                            onPatch={(patch) => {
+                              updateBlocks((list) => {
+                                const next = [...list];
+                                next[idx] = { ...next[idx], ...patch };
+                                return next;
+                              });
+                            }}
+                          />
                         )}
 
                         {block.type === 'image' && (
@@ -4638,7 +5066,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       { type: 'heading', label: 'Címsor', icon: <Heading size={14} /> },
                       { type: 'image', label: 'Kép', icon: <ImageIcon size={14} /> },
                       { type: 'image_hotspot', label: 'Interaktív képmagyarázat', icon: <MapPin size={14} /> },
-                      { type: 'tool_brands_map', label: 'Szerszámtérkép', icon: <Globe size={14} /> },
+                      { type: 'tool_brands_map', label: 'Térkép', icon: <Globe size={14} /> },
                       { type: 'gallery', label: 'Galéria', icon: <ImageIcon size={14} /> },
                       { type: 'video', label: 'Videó', icon: <Video size={14} /> },
                       { type: 'list', label: 'Lista', icon: <List size={14} /> },

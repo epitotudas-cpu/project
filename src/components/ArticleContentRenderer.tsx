@@ -806,18 +806,22 @@ export function ArticleContentRenderer({
             return (
               <Model3DErrorBoundary
                 key={block.id || index}
-                message="Az interaktív szerszámgyártó világtérkép betöltése közben hiba történt."
+                message="Az interaktív térkép betöltése közben hiba történt."
               >
                 <Suspense
                   fallback={
                     <div className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] p-8 text-center text-xs text-[#cbd5e1]">
-                      Interaktív szerszámgyártó világtérkép betöltése...
+                      Interaktív térkép betöltése...
                     </div>
                   }
                 >
                   <ToolBrandsWorldMap
                     title={block.title || undefined}
-                    description={block.description || undefined}
+                    description={block.description}
+                    mapMode={block.mapMode}
+                    markers={block.mapMarkers}
+                    defaultTileStyle={block.mapTileStyle}
+                    defaultZoom={block.mapZoom}
                     defaultRegion={(block.mapRegion as 'all' | 'europe' | 'north_america' | 'asia' | 'other') || 'all'}
                     defaultCategory={
                       (block.mapCategory as
@@ -830,6 +834,7 @@ export function ArticleContentRenderer({
                         | 'accessories_fasteners') || 'all'
                     }
                     heightPx={typeof block.mapHeight === 'number' && block.mapHeight >= 360 ? block.mapHeight : 540}
+                    editable={false}
                   />
                 </Suspense>
               </Model3DErrorBoundary>
