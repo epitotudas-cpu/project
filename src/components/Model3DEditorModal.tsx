@@ -6188,7 +6188,7 @@ export default function Model3DEditorModal({
                 Kattints egy objektumra a 3D vásznon vagy a bal oldali listában a pozíció, forgatás és méretezés szerkesztéséhez.
               </p>
               <p className="text-[11px] text-[#AEB2BA]">
-                Kamera: bal gomb / 1 ujj = forgatás, görgő / 2 ujj = zoom, jobb gomb = mozgatás.
+                Kamera: bal gomb / 1 ujj = forgatás, görgő / 2 ujj = zoom, középső gomb vagy Shift + bal gomb = mozgatás. A jobb gombos húzást ne használd: a böngésző egérgesztusai (vissza, frissítés, új lap) elfoghatják.
               </p>
             </div>
           )}
