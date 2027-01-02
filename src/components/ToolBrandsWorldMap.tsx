@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import 'leaflet.markercluster';
+import { MarkerClusterGroup } from 'leaflet.markercluster';
 import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import {
   Building2,
@@ -138,7 +138,7 @@ export default function ToolBrandsWorldMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
-  const clusterGroupRef = useRef<L.MarkerClusterGroup | null>(null);
+  const clusterGroupRef = useRef<MarkerClusterGroup | null>(null);
   const markersByIdRef = useRef<Map<string, L.Marker>>(new Map());
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -180,7 +180,7 @@ export default function ToolBrandsWorldMap({
       maxZoom: initialCfg.maxZoom,
     }).addTo(map);
 
-    const clusterGroup = L.markerClusterGroup({
+    const clusterGroup = new MarkerClusterGroup({
       showCoverageOnHover: true,
       zoomToBoundsOnClick: true,
       spiderfyOnMaxZoom: true,
@@ -209,13 +209,14 @@ export default function ToolBrandsWorldMap({
     mapRef.current = map;
     tileLayerRef.current = tileLayer;
     clusterGroupRef.current = clusterGroup;
+    const markersMap = markersByIdRef.current;
 
     return () => {
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
       clusterGroupRef.current = null;
-      markersByIdRef.current.clear();
+      markersMap.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
