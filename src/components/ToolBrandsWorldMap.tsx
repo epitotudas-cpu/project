@@ -15,6 +15,7 @@ import {
   Minimize2,
   RotateCcw,
   Search,
+  Trash2,
   X,
 } from 'lucide-react';
 import {
@@ -28,15 +29,60 @@ import {
 } from '../data/toolBrandsData';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 
+export type MapTileStyle = 'osm' | 'topo' | 'voyager';
+
+export interface CustomMapMarker {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  description?: string;
+  imageUrl?: string;
+  website?: string;
+  category?: ToolBrandCategory;
+  categories?: ToolBrandCategory[];
+  region?: ToolBrandRegion;
+  countryCode?: string;
+  city?: string;
+  country?: string;
+  founded?: number;
+  parentGroup?: string;
+}
+
+export function toolBrandsToCustomMarkers(brands: readonly ToolBrand[] = TOOL_BRANDS): CustomMapMarker[] {
+  return brands.map((b) => ({
+    id: b.id,
+    name: b.name,
+    lat: b.lat,
+    lng: b.lng,
+    description: b.description,
+    website: b.website,
+    category: b.categories[0],
+    categories: [...b.categories],
+    region: b.region,
+    countryCode: b.countryCode,
+    city: b.city,
+    country: b.country,
+    founded: b.founded,
+    ...(b.parentGroup ? { parentGroup: b.parentGroup } : {}),
+  }));
+}
+
 export interface ToolBrandsWorldMapProps {
   title?: string;
   description?: string;
+  mapMode?: 'custom' | 'tool_brands';
+  markers?: CustomMapMarker[];
+  defaultTileStyle?: MapTileStyle;
+  defaultZoom?: number;
   defaultRegion?: ToolBrandRegion | 'all';
   defaultCategory?: ToolBrandCategory | 'all';
   heightPx?: number;
+  editable?: boolean;
+  onChangeMarkers?: (markers: CustomMapMarker[]) => void;
+  selectedMarkerId?: string | null;
+  onSelectMarker?: (markerId: string | null) => void;
 }
-
-type MapTileStyle = 'osm' | 'topo' | 'voyager';
 
 const TILE_CONFIGS: Record<
   MapTileStyle,
@@ -63,7 +109,12 @@ const TILE_CONFIGS: Record<
 };
 
 const WORLD_CENTER: [number, number] = [30, 12];
-const WORLD_ZOOM = 2;
+const DEFAULT_WORLD_ZOOM = 2;
+
+function clampZoom(zoom: number | undefined): number {
+  if (typeof zoom !== 'number' || !Number.isFinite(zoom)) return DEFAULT_WORLD_ZOOM;
+  return Math.max(2, Math.min(18, Math.round(zoom)));
+}
 
 function escapeHtml(input: string): string {
   return input
@@ -74,54 +125,84 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function createBrandPinIcon(brand: ToolBrand, isSelected: boolean): L.DivIcon {
-  const primaryCat = brand.categories[0] ?? 'power_tools';
-  const color = TOOL_BRAND_CATEGORY_COLORS[primaryCat] || '#2563eb';
+function getMarkerCategories(marker: CustomMapMarker): ToolBrandCategory[] {
+  if (Array.isArray(marker.categories) && marker.categories.length > 0) {
+    return marker.categories;
+  }
+  if (marker.category) {
+    return [marker.category];
+  }
+  return [];
+}
+
+function createMarkerPinIcon(marker: CustomMapMarker, isSelected: boolean): L.DivIcon {
+  const primaryCat = getMarkerCategories(marker)[0];
+  const color = (primaryCat && TOOL_BRAND_CATEGORY_COLORS[primaryCat]) || '#0d9488';
   const size = isSelected ? 34 : 26;
-  const ring = isSelected ? 'box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.55), 0 4px 12px rgba(0,0,0,0.45);' : 'box-shadow: 0 2px 8px rgba(0,0,0,0.4);';
-  const initials = brand.name
-    .replace(/[^A-Za-z0-9]/g, '')
+  const initials = (marker.name || '?')
+    .trim()
+    .split(/\s+/)
     .slice(0, 2)
-    .toUpperCase() || 'T';
+    .map((p) => p[0] || '')
+    .join('')
+    .toUpperCase();
 
   return L.divIcon({
-    className: 'et-tool-brand-pin-wrapper',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:2.5px solid #ffffff;color:#ffffff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:${isSelected ? 11 : 9}px;letter-spacing:0.02em;${ring}transition:transform 0.15s ease;">${escapeHtml(initials)}</div>`,
+    className: 'et-tool-marker-wrapper',
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:${isSelected ? '3px solid #ffffff' : '2px solid rgba(255,255,255,0.9)'};box-shadow:0 3px 10px rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:${isSelected ? 11 : 9}px;letter-spacing:-0.02em;transition:transform 0.15s ease;">${escapeHtml(initials || '•')}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
-    popupAnchor: [0, -size / 2 - 4],
+    popupAnchor: [0, -(size / 2) - 4],
   });
 }
 
-function buildPopupHtml(brand: ToolBrand): string {
-  const safeUrl = sanitizeExternalUrl(brand.website, { allowAutoHttps: true });
-  const catBadges = brand.categories
-    .map((cat) => {
-      const color = TOOL_BRAND_CATEGORY_COLORS[cat];
-      const label = TOOL_BRAND_CATEGORY_LABELS[cat];
-      return `<span style="display:inline-block;padding:2px 7px;border-radius:9999px;font-size:10px;font-weight:700;background:${color}1f;color:${color};border:1px solid ${color}40;margin:2px 4px 2px 0;">${escapeHtml(label)}</span>`;
+function buildPopupHtml(marker: CustomMapMarker): string {
+  const safeWebsite = marker.website
+    ? sanitizeExternalUrl(marker.website, { allowAutoHttps: true })
+    : null;
+  const safeImage = marker.imageUrl
+    ? sanitizeExternalUrl(marker.imageUrl, { allowAutoHttps: true, allowRelative: true })
+    : null;
+  const cats = getMarkerCategories(marker);
+  const catBadges = cats
+    .map((c) => {
+      const col = TOOL_BRAND_CATEGORY_COLORS[c] || '#0d9488';
+      const label = TOOL_BRAND_CATEGORY_LABELS[c] || c;
+      return `<span style="display:inline-block;padding:2px 6px;border-radius:9999px;background:${col}1f;color:${col};font-size:10px;font-weight:700;margin:0 3px 3px 0;">${escapeHtml(label)}</span>`;
     })
     .join('');
 
+  const locationParts = [marker.city, marker.country].filter(Boolean).join(', ');
+  const metaBits: string[] = [];
+  if (locationParts) metaBits.push(`<span>📍 ${escapeHtml(locationParts)}</span>`);
+  if (marker.founded) metaBits.push(`<span>• Alapítva: ${escapeHtml(String(marker.founded))}</span>`);
+  if (marker.parentGroup) metaBits.push(`<div style="margin-top:2px;">🏢 ${escapeHtml(marker.parentGroup)}</div>`);
+
   return `
-    <div style="min-width:230px;max-width:290px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
-        <strong style="font-size:14px;font-weight:800;color:#0b2a4a;">${escapeHtml(brand.name)}</strong>
-        <span style="font-size:10px;font-weight:800;padding:2px 6px;border-radius:6px;background:#e2e8f0;color:#334155;">${escapeHtml(brand.countryCode)}</span>
-      </div>
-      <div style="font-size:11px;color:#475569;margin-bottom:6px;">
-        📍 ${escapeHtml(brand.city)}, ${escapeHtml(brand.country)} &bull; Alapítva: <strong>${brand.founded}</strong>
-      </div>
+    <div style="min-width:220px;max-width:280px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;">
       ${
-        brand.parentGroup
-          ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;">🏢 Csoport: <strong>${escapeHtml(brand.parentGroup)}</strong></div>`
+        safeImage
+          ? `<img src="${escapeHtml(safeImage)}" alt="${escapeHtml(marker.name)}" style="width:100%;max-height:130px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block;" />`
           : ''
       }
-      <div style="margin-bottom:6px;">${catBadges}</div>
-      <p style="font-size:12px;line-height:1.45;color:#334155;margin:0 0 8px 0;">${escapeHtml(brand.description)}</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+        <strong style="font-size:14px;color:#081e36;">${escapeHtml(marker.name)}</strong>
+        ${
+          marker.countryCode
+            ? `<span style="font-size:10px;font-weight:700;padding:1px 5px;border-radius:4px;background:#e2e8f0;color:#334155;">${escapeHtml(marker.countryCode)}</span>`
+            : ''
+        }
+      </div>
+      ${metaBits.length > 0 ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;">${metaBits.join(' ')}</div>` : ''}
+      ${catBadges ? `<div style="margin-bottom:6px;">${catBadges}</div>` : ''}
       ${
-        safeUrl
-          ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#0d9488;text-decoration:none;">Hivatalos weboldal &rarr;</a>`
+        marker.description
+          ? `<p style="font-size:12px;line-height:1.45;color:#334155;margin:0 0 8px 0;">${escapeHtml(marker.description)}</p>`
+          : ''
+      }
+      ${
+        safeWebsite
+          ? `<a href="${escapeHtml(safeWebsite)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#0d9488;text-decoration:none;">Weboldal megnyitása &rarr;</a>`
           : ''
       }
     </div>
@@ -129,12 +210,49 @@ function buildPopupHtml(brand: ToolBrand): string {
 }
 
 export default function ToolBrandsWorldMap({
-  title = 'A világ szerszámgyártóinak interaktív térképe',
-  description = 'Fedezd fel a legfontosabb kézi- és elektromos szerszámgyártó márkákat székhelyük szerint! Nagyíts rá az ipari központokra (pl. Wuppertal/Remscheid, USA, Japán) a márkák szétválasztásához.',
+  title,
+  description,
+  mapMode,
+  markers,
+  defaultTileStyle = 'osm',
+  defaultZoom = DEFAULT_WORLD_ZOOM,
   defaultRegion = 'all',
   defaultCategory = 'all',
   heightPx = 540,
+  editable = false,
+  onChangeMarkers,
+  selectedMarkerId,
+  onSelectMarker,
 }: ToolBrandsWorldMapProps) {
+  const effectiveMode: 'custom' | 'tool_brands' =
+    mapMode ?? (Array.isArray(markers) ? 'custom' : 'tool_brands');
+
+  const resolvedTitle =
+    title?.trim() ||
+    (effectiveMode === 'tool_brands'
+      ? 'A világ szerszámgyártóinak interaktív térképe'
+      : 'Interaktív térkép');
+
+  const resolvedDescription =
+    description !== undefined
+      ? description
+      : effectiveMode === 'tool_brands'
+        ? 'Fedezd fel a legfontosabb kézi- és elektromos szerszámgyártó márkákat székhelyük szerint! Nagyíts rá az ipari központokra (pl. Wuppertal/Remscheid, USA, Japán) a márkák szétválasztásához.'
+        : '';
+
+  const allMarkers: CustomMapMarker[] = useMemo(() => {
+    if (effectiveMode === 'tool_brands') {
+      return toolBrandsToCustomMarkers(TOOL_BRANDS);
+    }
+    return Array.isArray(markers) ? markers : [];
+  }, [effectiveMode, markers]);
+
+  const hasRegions = useMemo(() => allMarkers.some((m) => Boolean(m.region)), [allMarkers]);
+  const hasCategories = useMemo(
+    () => allMarkers.some((m) => getMarkerCategories(m).length > 0),
+    [allMarkers],
+  );
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -144,22 +262,66 @@ export default function ToolBrandsWorldMap({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRegion, setSelectedRegion] = useState<ToolBrandRegion | 'all'>(defaultRegion);
   const [selectedCategory, setSelectedCategory] = useState<ToolBrandCategory | 'all'>(defaultCategory);
-  const [tileStyle, setTileStyle] = useState<MapTileStyle>('osm');
-  const [selectedBrand, setSelectedBrand] = useState<ToolBrand | null>(null);
+  const [tileStyle, setTileStyle] = useState<MapTileStyle>(defaultTileStyle);
+  const [internalSelectedId, setInternalSelectedId] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  const filteredBrands = useMemo(() => {
+  const effectiveSelectedId = selectedMarkerId !== undefined ? selectedMarkerId : internalSelectedId;
+  const setSelectedId = (nextId: string | null) => {
+    if (onSelectMarker) {
+      onSelectMarker(nextId);
+    }
+    setInternalSelectedId(nextId);
+  };
+
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+  const allMarkersRef = useRef(allMarkers);
+  allMarkersRef.current = allMarkers;
+  const onChangeMarkersRef = useRef(onChangeMarkers);
+  onChangeMarkersRef.current = onChangeMarkers;
+  const onSelectMarkerRef = useRef(onSelectMarker);
+  onSelectMarkerRef.current = onSelectMarker;
+
+  useEffect(() => {
+    setTileStyle(defaultTileStyle);
+  }, [defaultTileStyle]);
+
+  useEffect(() => {
+    setSelectedRegion(defaultRegion);
+  }, [defaultRegion]);
+
+  useEffect(() => {
+    setSelectedCategory(defaultCategory);
+  }, [defaultCategory]);
+
+  const initialZoom = clampZoom(defaultZoom);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.setZoom(initialZoom, { animate: true });
+  }, [initialZoom]);
+
+  const filteredMarkers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return TOOL_BRANDS.filter((b) => {
-      if (selectedRegion !== 'all' && b.region !== selectedRegion) return false;
-      if (selectedCategory !== 'all' && !b.categories.includes(selectedCategory)) return false;
+    return allMarkers.filter((m) => {
+      if (hasRegions && selectedRegion !== 'all' && m.region !== selectedRegion) return false;
+      if (hasCategories && selectedCategory !== 'all' && !getMarkerCategories(m).includes(selectedCategory)) {
+        return false;
+      }
       if (q) {
-        const haystack = `${b.name} ${b.city} ${b.country} ${b.parentGroup || ''} ${b.description}`.toLowerCase();
+        const haystack = `${m.name} ${m.city || ''} ${m.country || ''} ${m.parentGroup || ''} ${m.description || ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [searchQuery, selectedRegion, selectedCategory]);
+  }, [allMarkers, hasRegions, hasCategories, searchQuery, selectedRegion, selectedCategory]);
+
+  const selectedMarker = useMemo(
+    () => allMarkers.find((m) => m.id === effectiveSelectedId) ?? null,
+    [allMarkers, effectiveSelectedId],
+  );
 
   // Initialize Leaflet map once
   useEffect(() => {
@@ -167,14 +329,14 @@ export default function ToolBrandsWorldMap({
 
     const map = L.map(containerRef.current, {
       center: WORLD_CENTER,
-      zoom: WORLD_ZOOM,
+      zoom: initialZoom,
       minZoom: 2,
       maxZoom: 18,
       worldCopyJump: true,
       scrollWheelZoom: true,
     });
 
-    const initialCfg = TILE_CONFIGS[tileStyle];
+    const initialCfg = TILE_CONFIGS[tileStyle] || TILE_CONFIGS.osm;
     const tileLayer = L.tileLayer(initialCfg.url, {
       attribution: initialCfg.attribution,
       maxZoom: initialCfg.maxZoom,
@@ -206,12 +368,31 @@ export default function ToolBrandsWorldMap({
 
     map.addLayer(clusterGroup);
 
+    const handleMapClick = (e: L.LeafletMouseEvent) => {
+      if (!editableRef.current || !onChangeMarkersRef.current) return;
+      const lat = Math.round(e.latlng.lat * 1_000_000) / 1_000_000;
+      const lng = Math.round(e.latlng.lng * 1_000_000) / 1_000_000;
+      const current = allMarkersRef.current;
+      const nextMarker: CustomMapMarker = {
+        id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: `Jelölő #${current.length + 1}`,
+        lat,
+        lng,
+        description: '',
+      };
+      onChangeMarkersRef.current([...current, nextMarker]);
+      setInternalSelectedId(nextMarker.id);
+      onSelectMarkerRef.current?.(nextMarker.id);
+    };
+    map.on('click', handleMapClick);
+
     mapRef.current = map;
     tileLayerRef.current = tileLayer;
     clusterGroupRef.current = clusterGroup;
     const markersMap = markersByIdRef.current;
 
     return () => {
+      map.off('click', handleMapClick);
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -229,7 +410,7 @@ export default function ToolBrandsWorldMap({
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
     }
-    const cfg = TILE_CONFIGS[tileStyle];
+    const cfg = TILE_CONFIGS[tileStyle] || TILE_CONFIGS.osm;
     const nextLayer = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: cfg.maxZoom,
@@ -237,7 +418,7 @@ export default function ToolBrandsWorldMap({
     tileLayerRef.current = nextLayer;
   }, [tileStyle]);
 
-  // Update markers whenever filteredBrands or selectedBrand changes
+  // Update markers whenever filteredMarkers, selectedMarker, or editable changes
   useEffect(() => {
     const clusterGroup = clusterGroupRef.current;
     if (!clusterGroup) return;
@@ -245,22 +426,40 @@ export default function ToolBrandsWorldMap({
     clusterGroup.clearLayers();
     markersByIdRef.current.clear();
 
-    const markers: L.Marker[] = filteredBrands.map((brand) => {
-      const isSelected = selectedBrand?.id === brand.id;
-      const marker = L.marker([brand.lat, brand.lng], {
-        icon: createBrandPinIcon(brand, isSelected),
-        title: `${brand.name} (${brand.city}, ${brand.country})`,
+    const leafletMarkers: L.Marker[] = filteredMarkers.map((item) => {
+      const isSelected = effectiveSelectedId === item.id;
+      const leafletMarker = L.marker([item.lat, item.lng], {
+        icon: createMarkerPinIcon(item, isSelected),
+        title: item.city && item.country ? `${item.name} (${item.city}, ${item.country})` : item.name,
+        draggable: Boolean(editable && onChangeMarkers),
       });
-      marker.bindPopup(buildPopupHtml(brand), { maxWidth: 310 });
-      marker.on('click', () => {
-        setSelectedBrand(brand);
+      leafletMarker.bindPopup(buildPopupHtml(item), { maxWidth: 310 });
+      leafletMarker.on('click', (e) => {
+        L.DomEvent.stopPropagation(e);
+        setInternalSelectedId(item.id);
+        onSelectMarkerRef.current?.(item.id);
       });
-      markersByIdRef.current.set(brand.id, marker);
-      return marker;
+      if (editable && onChangeMarkers) {
+        leafletMarker.on('dragend', () => {
+          const pos = leafletMarker.getLatLng();
+          const lat = Math.round(pos.lat * 1_000_000) / 1_000_000;
+          const lng = Math.round(pos.lng * 1_000_000) / 1_000_000;
+          const updated = allMarkersRef.current.map((m) =>
+            m.id === item.id ? { ...m, lat, lng } : m,
+          );
+          onChangeMarkersRef.current?.(updated);
+          setInternalSelectedId(item.id);
+          onSelectMarkerRef.current?.(item.id);
+        });
+      }
+      markersByIdRef.current.set(item.id, leafletMarker);
+      return leafletMarker;
     });
 
-    clusterGroup.addLayers(markers);
-  }, [filteredBrands, selectedBrand]);
+    if (leafletMarkers.length > 0) {
+      clusterGroup.addLayers(leafletMarkers);
+    }
+  }, [filteredMarkers, effectiveSelectedId, editable, onChangeMarkers]);
 
   // Invalidate map size when fullscreen changes
   useEffect(() => {
@@ -273,16 +472,16 @@ export default function ToolBrandsWorldMap({
   }, [isFullscreen]);
 
   const handleResetView = () => {
-    setSelectedBrand(null);
-    mapRef.current?.setView(WORLD_CENTER, WORLD_ZOOM, { animate: true });
+    setSelectedId(null);
+    mapRef.current?.setView(WORLD_CENTER, initialZoom, { animate: true });
   };
 
-  const handleFocusBrand = (brand: ToolBrand) => {
-    setSelectedBrand(brand);
+  const handleFocusMarker = (item: CustomMapMarker) => {
+    setSelectedId(item.id);
     const map = mapRef.current;
     if (!map) return;
-    map.setView([brand.lat, brand.lng], 11, { animate: true });
-    const marker = markersByIdRef.current.get(brand.id);
+    map.setView([item.lat, item.lng], Math.max(map.getZoom(), 11), { animate: true });
+    const marker = markersByIdRef.current.get(item.id);
     if (marker) {
       window.setTimeout(() => {
         marker.openPopup();
@@ -290,15 +489,18 @@ export default function ToolBrandsWorldMap({
     }
   };
 
-  const safeSelectedWebsite = selectedBrand
-    ? sanitizeExternalUrl(selectedBrand.website, { allowAutoHttps: true })
+  const safeSelectedWebsite = selectedMarker?.website
+    ? sanitizeExternalUrl(selectedMarker.website, { allowAutoHttps: true })
+    : null;
+  const safeSelectedImage = selectedMarker?.imageUrl
+    ? sanitizeExternalUrl(selectedMarker.imageUrl, { allowAutoHttps: true, allowRelative: true })
     : null;
 
   return (
     <section
       className={
         isFullscreen
-          ? 'fixed inset-0 z-50 flex flex-col bg-[#06182c] text-[#f8fafc] p-3 sm:p-5 overflow-y-auto'
+          ? 'fixed inset-0 z-[1200] flex flex-col bg-[#06182c] text-[#f8fafc] p-3 sm:p-5 overflow-y-auto'
           : 'my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] text-[#f8fafc] overflow-hidden shadow-xl'
       }
     >
@@ -308,25 +510,27 @@ export default function ToolBrandsWorldMap({
           <div className="flex items-center gap-2">
             <Globe className="w-5 h-5 text-[#2dd4bf] shrink-0" />
             <h3 className="text-sm sm:text-base font-extrabold tracking-tight text-white">
-              {title}
+              {resolvedTitle}
             </h3>
           </div>
-          {description && (
+          {resolvedDescription && (
             <p className="text-xs text-[#cbd5e1] mt-1 leading-relaxed max-w-3xl">
-              {description}
+              {resolvedDescription}
             </p>
           )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-[#14b8a6]/20 text-[#5eead4] border border-[#14b8a6]/35">
-            {filteredBrands.length} / {TOOL_BRANDS.length} márka
+            {effectiveMode === 'tool_brands'
+              ? `${filteredMarkers.length} / ${allMarkers.length} márka`
+              : `${filteredMarkers.length} jelölő`}
           </span>
           <button
             type="button"
             onClick={handleResetView}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0f345b] hover:bg-[#164475] text-xs font-semibold text-slate-200 border border-white/10 transition-colors"
-            title="Teljes világtérkép nézet"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0f345b] hover:bg-[#164475] text-xs font-semibold text-slate-200 border border-white/10 transition-colors cursor-pointer"
+            title="Alapértelmezett térképnézet"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Alaphelyzet</span>
@@ -334,7 +538,7 @@ export default function ToolBrandsWorldMap({
           <button
             type="button"
             onClick={() => setIsFullscreen((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0f345b] hover:bg-[#164475] text-xs font-semibold text-slate-200 border border-white/10 transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0f345b] hover:bg-[#164475] text-xs font-semibold text-slate-200 border border-white/10 transition-colors cursor-pointer"
             title={isFullscreen ? 'Kilépés a teljes képernyőből' : 'Teljes képernyő'}
           >
             {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
@@ -352,14 +556,18 @@ export default function ToolBrandsWorldMap({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Keresés márka, város, ország vagy konszern szerint..."
+              placeholder={
+                effectiveMode === 'tool_brands'
+                  ? 'Keresés márka, város, ország vagy konszern szerint...'
+                  : 'Keresés jelölő, város, ország vagy leírás szerint...'
+              }
               className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0c2642] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2dd4bf]"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
                 aria-label="Keresés törlése"
               >
                 <X className="w-4 h-4" />
@@ -378,7 +586,7 @@ export default function ToolBrandsWorldMap({
                 key={styleKey}
                 type="button"
                 onClick={() => setTileStyle(styleKey)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors border ${
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors border cursor-pointer ${
                   tileStyle === styleKey
                     ? 'bg-[#14b8a6] text-[#042f2e] border-[#2dd4bf]'
                     : 'bg-[#0c2642] text-slate-300 border-white/10 hover:bg-[#133459]'
@@ -390,111 +598,143 @@ export default function ToolBrandsWorldMap({
           </div>
         </div>
 
-        {/* Region + Category Filters */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 mr-1">
-            <Filter className="w-3.5 h-3.5 text-[#2dd4bf]" />
-            Régió:
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedRegion('all')}
-            className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-              selectedRegion === 'all'
-                ? 'bg-[#2dd4bf] text-[#042f2e]'
-                : 'bg-[#0c2642] text-slate-300 hover:bg-[#133459]'
-            }`}
-          >
-            Összes
-          </button>
-          {(Object.keys(TOOL_BRAND_REGION_LABELS) as ToolBrandRegion[]).map((reg) => (
+        {/* Region Filters */}
+        {hasRegions && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 mr-1">
+              <Filter className="w-3.5 h-3.5 text-[#2dd4bf]" />
+              Régió:
+            </span>
             <button
-              key={reg}
               type="button"
-              onClick={() => setSelectedRegion(reg)}
-              className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-                selectedRegion === reg
+              onClick={() => setSelectedRegion('all')}
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                selectedRegion === 'all'
                   ? 'bg-[#2dd4bf] text-[#042f2e]'
                   : 'bg-[#0c2642] text-slate-300 hover:bg-[#133459]'
               }`}
             >
-              {TOOL_BRAND_REGION_LABELS[reg]}
+              Összes
             </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-slate-400 mr-1">Kategória:</span>
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors ${
-              selectedCategory === 'all'
-                ? 'bg-white text-[#081e36]'
-                : 'bg-[#0c2642] text-slate-300 hover:bg-[#133459]'
-            }`}
-          >
-            Mindegyik
-          </button>
-          {(Object.keys(TOOL_BRAND_CATEGORY_LABELS) as ToolBrandCategory[]).map((cat) => {
-            const active = selectedCategory === cat;
-            const color = TOOL_BRAND_CATEGORY_COLORS[cat];
-            return (
+            {(Object.keys(TOOL_BRAND_REGION_LABELS) as ToolBrandRegion[]).map((reg) => (
               <button
-                key={cat}
+                key={reg}
                 type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors border"
-                style={{
-                  backgroundColor: active ? color : '#0c2642',
-                  color: active ? '#ffffff' : '#cbd5e1',
-                  borderColor: active ? color : 'rgba(255,255,255,0.1)',
-                }}
+                onClick={() => setSelectedRegion(reg)}
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                  selectedRegion === reg
+                    ? 'bg-[#2dd4bf] text-[#042f2e]'
+                    : 'bg-[#0c2642] text-slate-300 hover:bg-[#133459]'
+                }`}
               >
-                <span
-                  className="w-2 h-2 rounded-full shrink-0"
-                  style={{ backgroundColor: active ? '#ffffff' : color }}
-                />
-                {TOOL_BRAND_CATEGORY_LABELS[cat]}
+                {TOOL_BRAND_REGION_LABELS[reg]}
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        )}
+
+        {/* Category Filters */}
+        {hasCategories && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">Kategória:</span>
+            <button
+              type="button"
+              onClick={() => setSelectedCategory('all')}
+              className={`px-2.5 py-1 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
+                selectedCategory === 'all'
+                  ? 'bg-white text-[#081e36]'
+                  : 'bg-[#0c2642] text-slate-300 hover:bg-[#133459]'
+              }`}
+            >
+              Mindegyik
+            </button>
+            {(Object.keys(TOOL_BRAND_CATEGORY_LABELS) as ToolBrandCategory[]).map((cat) => {
+              const active = selectedCategory === cat;
+              const color = TOOL_BRAND_CATEGORY_COLORS[cat];
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors border cursor-pointer"
+                  style={{
+                    backgroundColor: active ? color : '#0c2642',
+                    color: active ? '#ffffff' : '#cbd5e1',
+                    borderColor: active ? color : 'rgba(255,255,255,0.1)',
+                  }}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: active ? '#ffffff' : color }}
+                  />
+                  {TOOL_BRAND_CATEGORY_LABELS[cat]}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Map Container */}
       <div
         className="relative w-full"
-        style={{ height: isFullscreen ? 'calc(100vh - 290px)' : `${heightPx}px`, minHeight: '380px' }}
+        style={{ height: isFullscreen ? 'calc(100vh - 290px)' : `${heightPx}px`, minHeight: '360px' }}
       >
-        <div ref={containerRef} className="w-full h-full z-0" />
+        <div
+          ref={containerRef}
+          className={`w-full h-full z-0 ${editable ? 'cursor-crosshair' : ''}`}
+        />
+        {allMarkers.length === 0 && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[400] px-3 py-1.5 rounded-full bg-[#081e36]/90 border border-[#14b8a6]/40 text-[11px] font-semibold text-[#e2e8f0] shadow-lg text-center max-w-[90%]">
+            {editable
+              ? 'Üres térkép – kattints a térképre új jelölő hozzáadásához, vagy tölts be egy mintatérképet.'
+              : 'A térképen jelenleg még nincs megadott helyszín.'}
+          </div>
+        )}
       </div>
 
-      {/* Selected Brand Detail Bar */}
-      {selectedBrand && (
+      {/* Selected Marker Detail Bar */}
+      {selectedMarker && (
         <div className="p-4 bg-[#0b2a4a] border-t border-[#14b8a6]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-extrabold text-white">{selectedBrand.name}</span>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white/10 text-[#5eead4]">
-                {selectedBrand.countryCode}
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs text-slate-300">
-                <MapPin className="w-3.5 h-3.5 text-[#2dd4bf]" />
-                {selectedBrand.city}, {selectedBrand.country}
-              </span>
-              <span className="inline-flex items-center gap-1 text-xs text-slate-300">
-                <Calendar className="w-3.5 h-3.5 text-[#2dd4bf]" />
-                Alapítva: {selectedBrand.founded}
-              </span>
-              {selectedBrand.parentGroup && (
-                <span className="inline-flex items-center gap-1 text-xs text-slate-300">
-                  <Building2 className="w-3.5 h-3.5 text-[#2dd4bf]" />
-                  {selectedBrand.parentGroup}
-                </span>
+          <div className="flex items-start gap-3 min-w-0">
+            {safeSelectedImage && (
+              <img
+                src={safeSelectedImage}
+                alt={selectedMarker.name}
+                className="w-20 h-16 rounded-lg object-cover border border-white/15 shrink-0"
+              />
+            )}
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-base font-extrabold text-white">{selectedMarker.name}</span>
+                {selectedMarker.countryCode && (
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white/10 text-[#5eead4]">
+                    {selectedMarker.countryCode}
+                  </span>
+                )}
+                {(selectedMarker.city || selectedMarker.country) && (
+                  <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                    <MapPin className="w-3.5 h-3.5 text-[#2dd4bf]" />
+                    {[selectedMarker.city, selectedMarker.country].filter(Boolean).join(', ')}
+                  </span>
+                )}
+                {selectedMarker.founded && (
+                  <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                    <Calendar className="w-3.5 h-3.5 text-[#2dd4bf]" />
+                    Alapítva: {selectedMarker.founded}
+                  </span>
+                )}
+                {selectedMarker.parentGroup && (
+                  <span className="inline-flex items-center gap-1 text-xs text-slate-300">
+                    <Building2 className="w-3.5 h-3.5 text-[#2dd4bf]" />
+                    {selectedMarker.parentGroup}
+                  </span>
+                )}
+              </div>
+              {selectedMarker.description && (
+                <p className="text-xs text-slate-200 leading-relaxed">{selectedMarker.description}</p>
               )}
             </div>
-            <p className="text-xs text-slate-200 leading-relaxed">{selectedBrand.description}</p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -508,10 +748,24 @@ export default function ToolBrandsWorldMap({
                 Weboldal <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}
+            {editable && onChangeMarkers && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeMarkers(allMarkers.filter((m) => m.id !== selectedMarker.id));
+                  setSelectedId(null);
+                }}
+                className="p-2 rounded-xl bg-red-500/20 hover:bg-red-500/35 text-red-300 transition-colors cursor-pointer"
+                aria-label="Jelölő törlése"
+                title="Jelölő törlése"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setSelectedBrand(null)}
-              className="p-2 rounded-xl bg-[#0c2642] hover:bg-[#133459] text-slate-300 hover:text-white transition-colors"
+              onClick={() => setSelectedId(null)}
+              className="p-2 rounded-xl bg-[#0c2642] hover:bg-[#133459] text-slate-300 hover:text-white transition-colors cursor-pointer"
               aria-label="Részletek bezárása"
             >
               <X className="w-4 h-4" />
@@ -520,28 +774,33 @@ export default function ToolBrandsWorldMap({
         </div>
       )}
 
-      {/* Quick Brand Chips */}
-      <div className="px-4 py-3 bg-[#061526] border-t border-white/10">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-          Gyors ugrás márkára ({filteredBrands.length} találat):
+      {/* Quick Jump Chips */}
+      {filteredMarkers.length > 0 && (
+        <div className="px-4 py-3 bg-[#061526] border-t border-white/10">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+            {effectiveMode === 'tool_brands'
+              ? `Gyors ugrás márkára (${filteredMarkers.length} találat):`
+              : `Gyors ugrás helyszínre (${filteredMarkers.length} jelölő):`}
+          </div>
+          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
+            {filteredMarkers.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleFocusMarker(item)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors border cursor-pointer ${
+                  effectiveSelectedId === item.id
+                    ? 'bg-[#14b8a6] text-[#042f2e] border-[#2dd4bf]'
+                    : 'bg-[#0b233d] text-slate-300 border-white/10 hover:bg-[#133459] hover:text-white'
+                }`}
+              >
+                {item.name}
+                {item.countryCode && <span className="opacity-65"> ({item.countryCode})</span>}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto pr-1">
-          {filteredBrands.map((brand) => (
-            <button
-              key={brand.id}
-              type="button"
-              onClick={() => handleFocusBrand(brand)}
-              className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors border ${
-                selectedBrand?.id === brand.id
-                  ? 'bg-[#14b8a6] text-[#042f2e] border-[#2dd4bf]'
-                  : 'bg-[#0b233d] text-slate-300 border-white/10 hover:bg-[#133459] hover:text-white'
-              }`}
-            >
-              {brand.name} <span className="opacity-65">({brand.countryCode})</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
     </section>
   );
 }
