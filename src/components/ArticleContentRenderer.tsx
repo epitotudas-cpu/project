@@ -18,10 +18,10 @@ const Model3DViewer = lazy(() => import('./Model3DViewer'));
 const ToolBrandsWorldMap = lazy(() => import('./ToolBrandsWorldMap'));
 
 class Model3DErrorBoundary extends Component<
-  { children: React.ReactNode },
+  { children: React.ReactNode; message?: string },
   { hasError: boolean }
 > {
-  constructor(props: { children: React.ReactNode }) {
+  constructor(props: { children: React.ReactNode; message?: string }) {
     super(props);
     this.state = { hasError: false };
   }
@@ -34,7 +34,7 @@ class Model3DErrorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <div className="my-6 rounded-2xl border border-amber-500/30 bg-[#081e36] p-5 text-center text-xs text-amber-200">
-          A 3D modell megjelenítő betöltése közben hiba történt.
+          {this.props.message || 'A 3D modell megjelenítő betöltése közben hiba történt.'}
         </div>
       );
     }
@@ -51,6 +51,8 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(
     () => hotspots[0]?.id ?? null
   );
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const imageLoadFailed = failedImageUrl === safeImageUrl;
 
   if (!safeImageUrl) return null;
 
@@ -81,10 +83,20 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
       </div>
 
       <div className="flex justify-center w-full bg-[#051424]">
+        {imageLoadFailed ? (
+          <div className="flex flex-col items-center justify-center gap-2 py-10 px-6 text-center text-xs text-amber-200">
+            <AlertTriangle className="w-6 h-6 text-amber-400" />
+            <p className="font-semibold">A képmagyarázó ábra nem tölthető be.</p>
+            <p className="text-[11px] text-[#94a3b8] break-all max-w-md">
+              Ellenőrizd a kép URL-jét a szerkesztőben ({safeImageUrl}).
+            </p>
+          </div>
+        ) : (
         <div className="relative inline-block max-w-full">
           <img
             src={safeImageUrl}
             alt={block.imageAlt || block.imageCaption || 'Interaktív szakmai ábra'}
+            onError={() => setFailedImageUrl(safeImageUrl)}
             className="block max-w-full h-auto max-h-[520px]"
           />
 
@@ -202,6 +214,7 @@ function InteractiveHotspotBlock({ block }: { block: ContentBlock }) {
             );
           })}
         </div>
+        )}
       </div>
 
       {interactiveHotspots.length > 0 && (
@@ -791,7 +804,10 @@ export function ArticleContentRenderer({
 
           case 'tool_brands_map':
             return (
-              <Model3DErrorBoundary key={block.id || index}>
+              <Model3DErrorBoundary
+                key={block.id || index}
+                message="Az interaktív szerszámgyártó világtérkép betöltése közben hiba történt."
+              >
                 <Suspense
                   fallback={
                     <div className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] p-8 text-center text-xs text-[#cbd5e1]">
