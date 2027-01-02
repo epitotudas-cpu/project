@@ -553,10 +553,14 @@ export default function Model3DEditorCanvas({
       orbit.maxAzimuthAngle = Infinity;
       orbit.minPolarAngle = 0.05;
       orbit.maxPolarAngle = Math.PI - 0.05;
+      // A jobb gombos húzást a böngészők egérgesztusai (pl. Edge: vissza, frissítés,
+      // új lap, lap bezárása) elfoghatják, ezt weboldalról nem lehet letiltani.
+      // Ezért a mozgatás (pan) a középső gombra és a Shift/Ctrl + bal gombos húzásra
+      // kerül, a jobb gomb nem vezérli a kamerát.
       orbit.mouseButtons = {
         LEFT: THREEModule.MOUSE.ROTATE,
-        MIDDLE: THREEModule.MOUSE.DOLLY,
-        RIGHT: THREEModule.MOUSE.PAN,
+        MIDDLE: THREEModule.MOUSE.PAN,
+        RIGHT: null,
       };
       orbit.touches = {
         ONE: THREEModule.TOUCH.ROTATE,
