@@ -12,7 +12,7 @@ import {
   Tag, ListOrdered, BookMarked, CheckCircle2, Copy, Heading, Type, Minus,
   List, Video, Lock, ArrowLeft, Bold, Italic, Underline, Strikethrough, Link2, Quote,
   Heading2, Heading3, Indent, Outdent, RemoveFormatting, Undo2, Redo2,
-  AlignLeft, AlignCenter, AlignRight, AlignJustify, MapPin, Upload, FolderOpen, MoveRight, Hash
+  AlignLeft, AlignCenter, AlignRight, AlignJustify, MapPin, Upload, FolderOpen, MoveRight, Hash, Globe
 } from 'lucide-react';
 import { slugify } from '../lib/slugify';
 import { sanitizeExternalUrl } from '../lib/urlUtils';
@@ -55,6 +55,7 @@ export type BlockType =
   | 'heading'
   | 'image'
   | 'image_hotspot'
+  | 'tool_brands_map'
   | 'model_3d'
   | 'gallery'
   | 'video'
@@ -799,6 +800,11 @@ export interface ContentBlock {
   cameraControls?: boolean;
   autoRotate?: boolean;
   sceneData?: Model3DSceneProject;
+
+  // Interactive Tool Brands World Map properties
+  mapRegion?: string;
+  mapCategory?: string;
+  mapHeight?: number;
 }
 
 function normalizeModel3DBlock(blk: ContentBlock): ContentBlock {
@@ -1089,6 +1095,14 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
           });
           md += `\n`;
         }
+        break;
+
+      case 'tool_brands_map':
+        md += `### ${block.title?.trim() || 'A világ szerszámgyártóinak interaktív térképe'}\n`;
+        if (block.description?.trim()) {
+          md += `${block.description.trim()}\n`;
+        }
+        md += `\n`;
         break;
 
       case 'gallery':
@@ -2208,6 +2222,13 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
         newBlock.imageAlt = '';
         newBlock.imageCaption = '';
         newBlock.hotspots = [];
+        break;
+      case 'tool_brands_map':
+        newBlock.title = 'A világ szerszámgyártóinak interaktív térképe';
+        newBlock.description = 'Fedezd fel a világ vezető kézi- és elektromos szerszámgyártóit székhelyük szerint! Nagyíts rá az ipari központokra a márkák szétválasztásához.';
+        newBlock.mapRegion = 'all';
+        newBlock.mapCategory = 'all';
+        newBlock.mapHeight = 540;
         break;
       case 'gallery':
         newBlock.galleryImages = [];
@@ -3367,6 +3388,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                               {block.type === 'heading' && `📌 Címsor (${block.level || 'h2'})`}
                               {block.type === 'image' && '🖼️ Kép'}
                               {block.type === 'image_hotspot' && '📍 Interaktív képmagyarázat'}
+                              {block.type === 'tool_brands_map' && '🌍 Szerszámgyártók Világtérképe'}
                               {block.type === 'gallery' && '🖼️🖼️ Képgaléria'}
                               {block.type === 'video' && '🎬 Beágyazott Videó'}
                               {block.type === 'list' && '• Pontozott Lista'}
@@ -3502,6 +3524,134 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                             cardBorder={cardBorder}
                             textColor={textColor}
                           />
+                        )}
+
+                        {block.type === 'tool_brands_map' && (
+                          <div className="space-y-3 text-xs">
+                            <div className="p-3 rounded-xl border border-[#14b8a6]/30 bg-[#081e36] text-[#cbd5e1]">
+                              <div className="font-bold text-[#2dd4bf] mb-1">
+                                Interaktív Szerszámgyártó Világtérkép (Leaflet + OpenStreetMap + Clustering)
+                              </div>
+                              <p className="text-[11px] opacity-85">
+                                A cikkben automatikusan megjeleníti a világ több mint 60 szerszámgyártóját székhely szerint, csoportosítással (clustering), keresővel, régió/kategória szűrővel és domborzati/utcai térképváltóval.
+                              </p>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                                  Térkép címe
+                                </label>
+                                <input
+                                  type="text"
+                                  value={block.title || ''}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx] = { ...next[idx], title: value };
+                                      return next;
+                                    });
+                                  }}
+                                  placeholder="A világ szerszámgyártóinak interaktív térképe"
+                                  style={fieldStyle}
+                                  className="w-full px-3 py-2 border rounded-lg text-xs"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                                  Térkép magassága (px)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={380}
+                                  max={900}
+                                  step={20}
+                                  value={block.mapHeight ?? 540}
+                                  onChange={(e) => {
+                                    const value = Number(e.target.value) || 540;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx] = { ...next[idx], mapHeight: value };
+                                      return next;
+                                    });
+                                  }}
+                                  style={fieldStyle}
+                                  className="w-full px-3 py-2 border rounded-lg text-xs"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                                Rövid leírás / útmutató a térkép felett
+                              </label>
+                              <textarea
+                                rows={2}
+                                value={block.description || ''}
+                                onChange={(e) => {
+                                  const value = e.target.value;
+                                  updateBlocks((list) => {
+                                    const next = [...list];
+                                    next[idx] = { ...next[idx], description: value };
+                                    return next;
+                                  });
+                                }}
+                                style={fieldStyle}
+                                className="w-full px-3 py-2 border rounded-lg text-xs"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                                  Alapértelmezett régió szűrő
+                                </label>
+                                <select
+                                  value={block.mapRegion || 'all'}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx] = { ...next[idx], mapRegion: value };
+                                      return next;
+                                    });
+                                  }}
+                                  style={fieldStyle}
+                                  className="w-full px-3 py-2 border rounded-lg text-xs"
+                                >
+                                  <option value="all">Összes régió (Világtérkép)</option>
+                                  <option value="europe">Európa</option>
+                                  <option value="north_america">Észak-Amerika</option>
+                                  <option value="asia">Ázsia</option>
+                                  <option value="other">Egyéb régiók</option>
+                                </select>
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                                  Alapértelmezett kategória szűrő
+                                </label>
+                                <select
+                                  value={block.mapCategory || 'all'}
+                                  onChange={(e) => {
+                                    const value = e.target.value;
+                                    updateBlocks((list) => {
+                                      const next = [...list];
+                                      next[idx] = { ...next[idx], mapCategory: value };
+                                      return next;
+                                    });
+                                  }}
+                                  style={fieldStyle}
+                                  className="w-full px-3 py-2 border rounded-lg text-xs"
+                                >
+                                  <option value="all">Mindegyik kategória</option>
+                                  <option value="power_tools">Elektromos & akkus gépek</option>
+                                  <option value="hand_tools">Kéziszerszámok</option>
+                                  <option value="measuring_laser">Méréstechnika & lézer</option>
+                                  <option value="garden_forestry">Kerti & erdészeti gépek</option>
+                                  <option value="construction_heavy">Építőipari & nehézgépek</option>
+                                  <option value="accessories_fasteners">Tartozékok & rögzítéstechnika</option>
+                                </select>
+                              </div>
+                            </div>
+                          </div>
                         )}
 
                         {block.type === 'image' && (
@@ -4488,6 +4638,7 @@ export function EditArticleModal({ article, categories, lockedArticleType, onClo
                       { type: 'heading', label: 'Címsor', icon: <Heading size={14} /> },
                       { type: 'image', label: 'Kép', icon: <ImageIcon size={14} /> },
                       { type: 'image_hotspot', label: 'Interaktív képmagyarázat', icon: <MapPin size={14} /> },
+                      { type: 'tool_brands_map', label: 'Szerszámtérkép', icon: <Globe size={14} /> },
                       { type: 'gallery', label: 'Galéria', icon: <ImageIcon size={14} /> },
                       { type: 'video', label: 'Videó', icon: <Video size={14} /> },
                       { type: 'list', label: 'Lista', icon: <List size={14} /> },

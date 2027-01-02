@@ -15,6 +15,7 @@ import {
 } from './EditArticleModal';
 
 const Model3DViewer = lazy(() => import('./Model3DViewer'));
+const ToolBrandsWorldMap = lazy(() => import('./ToolBrandsWorldMap'));
 
 class Model3DErrorBoundary extends Component<
   { children: React.ReactNode },
@@ -787,6 +788,36 @@ export function ArticleContentRenderer({
 
           case 'image_hotspot':
             return <InteractiveHotspotBlock key={block.id || index} block={block} />;
+
+          case 'tool_brands_map':
+            return (
+              <Model3DErrorBoundary key={block.id || index}>
+                <Suspense
+                  fallback={
+                    <div className="my-6 rounded-2xl border border-[#14b8a6]/30 bg-[#081e36] p-8 text-center text-xs text-[#cbd5e1]">
+                      Interaktív szerszámgyártó világtérkép betöltése...
+                    </div>
+                  }
+                >
+                  <ToolBrandsWorldMap
+                    title={block.title || undefined}
+                    description={block.description || undefined}
+                    defaultRegion={(block.mapRegion as 'all' | 'europe' | 'north_america' | 'asia' | 'other') || 'all'}
+                    defaultCategory={
+                      (block.mapCategory as
+                        | 'all'
+                        | 'power_tools'
+                        | 'hand_tools'
+                        | 'measuring_laser'
+                        | 'garden_forestry'
+                        | 'construction_heavy'
+                        | 'accessories_fasteners') || 'all'
+                    }
+                    heightPx={typeof block.mapHeight === 'number' && block.mapHeight >= 360 ? block.mapHeight : 540}
+                  />
+                </Suspense>
+              </Model3DErrorBoundary>
+            );
 
           case 'image': {
             const safeImageUrl = sanitizeExternalUrl(block.imageUrl, {
