@@ -1134,7 +1134,12 @@ function serializeBlocksToContent(blocks: ContentBlock[], seo: GuideSEOData, sou
         }
         if (Array.isArray(block.mapMarkers) && block.mapMarkers.length > 0) {
           block.mapMarkers.forEach((m, mIdx) => {
-            md += `- **${mIdx + 1}. ${m.name || 'Helyszín'}** (${m.lat}, ${m.lng})${m.description ? `: ${m.description}` : ''}\n`;
+            const isEvent = m.markerType === 'event';
+            const loc = m.locationName?.trim() ? ` – ${m.locationName.trim()}` : '';
+            const dt = isEvent && m.eventDate ? ` – ${m.eventDate}` : '';
+            const tm = isEvent && m.startTime ? ` ${m.startTime}${m.endTime ? `–${m.endTime}` : ''}` : '';
+            const desc = m.shortDescription?.trim() || m.description?.trim() || '';
+            md += `- **${mIdx + 1}. ${isEvent ? '[Esemény] ' : ''}${m.name || 'Helyszín'}${loc}${dt}${tm}** (${m.lat}, ${m.lng})${desc ? `: ${desc}` : ''}\n`;
           });
         }
         md += `\n`;
@@ -2095,6 +2100,12 @@ function UniversalMapBlockEditor({
     selectedMarker?.website?.trim() &&
       !sanitizeExternalUrl(selectedMarker.website, { allowAutoHttps: true }),
   );
+  const hasInvalidRegistration = Boolean(
+    selectedMarker?.markerType === 'event' &&
+      selectedMarker.registrationUrl?.trim() &&
+      !sanitizeExternalUrl(selectedMarker.registrationUrl, { allowAutoHttps: true }),
+  );
+  const isSelectedEvent = selectedMarker?.markerType === 'event';
 
   return (
     <div className="space-y-3 text-xs">
@@ -2335,7 +2346,8 @@ function UniversalMapBlockEditor({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="font-bold text-xs" style={{ color: textColor }}>
-              Kijelölt jelölő szerkesztése: {selectedMarker.name || 'Névtelen jelölő'}
+              {isSelectedEvent ? 'Esemény adatlapja' : 'Kijelölt helyszín adatlapja'}:{' '}
+              {selectedMarker.name || 'Névtelen jelölő'}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -2358,23 +2370,110 @@ function UniversalMapBlockEditor({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="sm:col-span-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold" style={{ color: textColor }}>
+              Jelölő típusa:
+            </span>
+            <button
+              type="button"
+              onClick={() => updateMarker(selectedMarker.id, { markerType: 'location' })}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                !isSelectedEvent
+                  ? 'bg-[#14b8a6] text-[#042f2e] border-[#2dd4bf]'
+                  : 'bg-white/5 border-white/15 hover:bg-white/10'
+              }`}
+              style={isSelectedEvent ? { color: textColor } : undefined}
+            >
+              Egyszerű helyszín
+            </button>
+            <button
+              type="button"
+              onClick={() => updateMarker(selectedMarker.id, { markerType: 'event' })}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                isSelectedEvent
+                  ? 'bg-[#7c3aed] text-white border-[#a78bfa]'
+                  : 'bg-white/5 border-white/15 hover:bg-white/10'
+              }`}
+              style={!isSelectedEvent ? { color: textColor } : undefined}
+            >
+              Esemény
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
               <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                Jelölő neve
+                {isSelectedEvent ? 'Esemény címe' : 'Megnevezés'}
               </label>
               <input
                 type="text"
                 value={selectedMarker.name}
                 onChange={(e) => updateMarker(selectedMarker.id, { name: e.target.value })}
-                placeholder="Helyszín neve"
+                placeholder={isSelectedEvent ? 'pl. Építőipari szakmai nap' : 'pl. Fő telephely'}
                 style={fieldStyle}
                 className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
               />
             </div>
             <div>
               <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                Szélesség (lat)
+                Helyszín neve (opcionális)
+              </label>
+              <input
+                type="text"
+                value={selectedMarker.locationName || ''}
+                onChange={(e) => updateMarker(selectedMarker.id, { locationName: e.target.value })}
+                placeholder="pl. Pécs, Kodály Központ"
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+              />
+            </div>
+          </div>
+
+          {isSelectedEvent && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-2.5 rounded-lg border border-[#7c3aed]/35 bg-[#7c3aed]/10">
+              <div>
+                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                  Esemény dátuma
+                </label>
+                <input
+                  type="date"
+                  value={selectedMarker.eventDate || ''}
+                  onChange={(e) => updateMarker(selectedMarker.id, { eventDate: e.target.value })}
+                  style={fieldStyle}
+                  className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                  Kezdési időpont
+                </label>
+                <input
+                  type="time"
+                  value={selectedMarker.startTime || ''}
+                  onChange={(e) => updateMarker(selectedMarker.id, { startTime: e.target.value })}
+                  style={fieldStyle}
+                  className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                  Befejezési időpont (opcionális)
+                </label>
+                <input
+                  type="time"
+                  value={selectedMarker.endTime || ''}
+                  onChange={(e) => updateMarker(selectedMarker.id, { endTime: e.target.value })}
+                  style={fieldStyle}
+                  className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Földrajzi szélesség (lat)
               </label>
               <input
                 type="number"
@@ -2394,7 +2493,7 @@ function UniversalMapBlockEditor({
             </div>
             <div>
               <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                Hosszúság (lng)
+                Földrajzi hosszúság (lng)
               </label>
               <input
                 type="number"
@@ -2416,13 +2515,27 @@ function UniversalMapBlockEditor({
 
           <div>
             <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-              Helyszín leírása
+              Rövid leírás (opcionális)
+            </label>
+            <input
+              type="text"
+              value={selectedMarker.shortDescription || ''}
+              onChange={(e) => updateMarker(selectedMarker.id, { shortDescription: e.target.value })}
+              placeholder="Egy mondatos összefoglaló..."
+              style={fieldStyle}
+              className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+              Részletes leírás (opcionális)
             </label>
             <textarea
               rows={2}
               value={selectedMarker.description || ''}
               onChange={(e) => updateMarker(selectedMarker.id, { description: e.target.value })}
-              placeholder="Rövid szakmai leírás a helyszínről..."
+              placeholder="Részletes szakmai leírás..."
               style={fieldStyle}
               className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
             />
@@ -2431,7 +2544,7 @@ function UniversalMapBlockEditor({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
-                Kép URL (opcionális)
+                {isSelectedEvent ? 'Kép vagy plakát URL (opcionális)' : 'Kép URL (opcionális)'}
               </label>
               <input
                 type="text"
@@ -2468,6 +2581,27 @@ function UniversalMapBlockEditor({
               )}
             </div>
           </div>
+
+          {isSelectedEvent && (
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: textColor }}>
+                Regisztrációs hivatkozás URL (opcionális)
+              </label>
+              <input
+                type="text"
+                value={selectedMarker.registrationUrl || ''}
+                onChange={(e) => updateMarker(selectedMarker.id, { registrationUrl: e.target.value })}
+                placeholder="https://pelda.hu/regisztracio"
+                style={fieldStyle}
+                className="w-full px-2.5 py-1.5 border rounded-lg text-xs"
+              />
+              {hasInvalidRegistration && (
+                <p className="mt-1 text-[10px] text-amber-400">
+                  Csak érvényes http:// vagy https:// hivatkozás adható meg.
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -2492,11 +2626,26 @@ function UniversalMapBlockEditor({
                 <button
                   type="button"
                   onClick={() => setSelectedMarkerId(m.id)}
-                  className="flex-1 text-left truncate cursor-pointer font-semibold"
+                  className="flex-1 flex items-center gap-1.5 text-left truncate cursor-pointer font-semibold"
                   style={{ color: textColor }}
                 >
-                  {mIdx + 1}. {m.name || 'Névtelen'}{' '}
-                  <span className="font-mono opacity-65">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase shrink-0 ${
+                      m.markerType === 'event'
+                        ? 'bg-[#7c3aed]/25 text-[#c4b5fd]'
+                        : 'bg-[#14b8a6]/20 text-[#5eead4]'
+                    }`}
+                  >
+                    {m.markerType === 'event' ? 'Esemény' : 'Helyszín'}
+                  </span>
+                  <span className="truncate">{mIdx + 1}. {m.name || 'Névtelen'}</span>
+                  {m.locationName && <span className="opacity-70 shrink-0">· {m.locationName}</span>}
+                  {m.markerType === 'event' && m.eventDate && (
+                    <span className="text-[10px] text-[#c4b5fd] shrink-0">
+                      {m.eventDate}{m.startTime ? ` ${m.startTime}` : ''}
+                    </span>
+                  )}
+                  <span className="font-mono opacity-55 shrink-0">
                     ({m.lat.toFixed(4)}, {m.lng.toFixed(4)})
                   </span>
                 </button>

@@ -30,15 +30,23 @@ import {
 import { sanitizeExternalUrl } from '../lib/urlUtils';
 
 export type MapTileStyle = 'osm' | 'topo' | 'voyager';
+export type CustomMapMarkerType = 'location' | 'event';
 
 export interface CustomMapMarker {
   id: string;
+  markerType?: CustomMapMarkerType;
   name: string;
+  locationName?: string;
   lat: number;
   lng: number;
+  shortDescription?: string;
   description?: string;
   imageUrl?: string;
   website?: string;
+  registrationUrl?: string;
+  eventDate?: string;
+  startTime?: string;
+  endTime?: string;
   category?: ToolBrandCategory;
   categories?: ToolBrandCategory[];
   region?: ToolBrandRegion;
@@ -47,6 +55,32 @@ export interface CustomMapMarker {
   country?: string;
   founded?: number;
   parentGroup?: string;
+}
+
+export function formatHungarianEventDate(isoDate?: string): string {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const m = isoDate.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate.trim();
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+  if (Number.isNaN(dt.getTime())) return isoDate.trim();
+  return new Intl.DateTimeFormat('hu-HU', {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Europe/Budapest',
+  }).format(dt);
+}
+
+function formatEventTimeRange(startTime?: string, endTime?: string): string {
+  const s = (startTime || '').trim();
+  const e = (endTime || '').trim();
+  if (s && e) return `${s} – ${e}`;
+  if (s) return s;
+  if (e) return e;
+  return '';
 }
 
 export function toolBrandsToCustomMarkers(brands: readonly ToolBrand[] = TOOL_BRANDS): CustomMapMarker[] {
@@ -136,20 +170,25 @@ function getMarkerCategories(marker: CustomMapMarker): ToolBrandCategory[] {
 }
 
 function createMarkerPinIcon(marker: CustomMapMarker, isSelected: boolean): L.DivIcon {
+  const isEvent = marker.markerType === 'event';
   const primaryCat = getMarkerCategories(marker)[0];
-  const color = (primaryCat && TOOL_BRAND_CATEGORY_COLORS[primaryCat]) || '#0d9488';
+  const color =
+    (primaryCat && TOOL_BRAND_CATEGORY_COLORS[primaryCat]) ||
+    (isEvent ? '#7c3aed' : '#0d9488');
   const size = isSelected ? 34 : 26;
-  const initials = (marker.name || '?')
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((p) => p[0] || '')
-    .join('')
-    .toUpperCase();
+  const initials = isEvent
+    ? '📅'
+    : (marker.name || '?')
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((p) => p[0] || '')
+        .join('')
+        .toUpperCase();
 
   return L.divIcon({
     className: 'et-tool-marker-wrapper',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${color};border:${isSelected ? '3px solid #ffffff' : '2px solid rgba(255,255,255,0.9)'};box-shadow:0 3px 10px rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:${isSelected ? 11 : 9}px;letter-spacing:-0.02em;transition:transform 0.15s ease;">${escapeHtml(initials || '•')}</div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:${isEvent ? '8px' : '9999px'};background:${color};border:${isSelected ? '3px solid #ffffff' : '2px solid rgba(255,255,255,0.9)'};box-shadow:0 3px 10px rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center;color:#ffffff;font-weight:800;font-size:${isEvent ? (isSelected ? 14 : 12) : (isSelected ? 11 : 9)}px;letter-spacing:-0.02em;transition:transform 0.15s ease;">${escapeHtml(initials || '•')}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
     popupAnchor: [0, -(size / 2) - 4],
@@ -157,9 +196,14 @@ function createMarkerPinIcon(marker: CustomMapMarker, isSelected: boolean): L.Di
 }
 
 function buildPopupHtml(marker: CustomMapMarker): string {
+  const isEvent = marker.markerType === 'event';
   const safeWebsite = marker.website
     ? sanitizeExternalUrl(marker.website, { allowAutoHttps: true })
     : null;
+  const safeRegistration =
+    isEvent && marker.registrationUrl
+      ? sanitizeExternalUrl(marker.registrationUrl, { allowAutoHttps: true })
+      : null;
   const safeImage = marker.imageUrl
     ? sanitizeExternalUrl(marker.imageUrl, { allowAutoHttps: true, allowRelative: true })
     : null;
@@ -172,17 +216,41 @@ function buildPopupHtml(marker: CustomMapMarker): string {
     })
     .join('');
 
-  const locationParts = [marker.city, marker.country].filter(Boolean).join(', ');
+  const legacyLocation = [marker.city, marker.country].filter(Boolean).join(', ');
+  const locationText = marker.locationName?.trim() || legacyLocation;
+  const huDate = isEvent ? formatHungarianEventDate(marker.eventDate) : '';
+  const timeRange = isEvent ? formatEventTimeRange(marker.startTime, marker.endTime) : '';
   const metaBits: string[] = [];
-  if (locationParts) metaBits.push(`<span>📍 ${escapeHtml(locationParts)}</span>`);
-  if (marker.founded) metaBits.push(`<span>• Alapítva: ${escapeHtml(String(marker.founded))}</span>`);
-  if (marker.parentGroup) metaBits.push(`<div style="margin-top:2px;">🏢 ${escapeHtml(marker.parentGroup)}</div>`);
+  if (locationText) metaBits.push(`<div>📍 ${escapeHtml(locationText)}</div>`);
+  if (huDate || timeRange) {
+    const dtParts = [huDate, timeRange].filter(Boolean).join(' · ');
+    metaBits.push(`<div style="color:#6d28d9;font-weight:700;">🗓 ${escapeHtml(dtParts)}</div>`);
+  }
+  if (marker.founded) metaBits.push(`<div>Alapítva: ${escapeHtml(String(marker.founded))}</div>`);
+  if (marker.parentGroup) metaBits.push(`<div>🏢 ${escapeHtml(marker.parentGroup)}</div>`);
+
+  const linkButtons: string[] = [];
+  if (safeRegistration) {
+    linkButtons.push(
+      `<a href="${escapeHtml(safeRegistration)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;padding:4px 8px;border-radius:6px;background:#7c3aed;color:#ffffff;font-size:11px;font-weight:700;text-decoration:none;">Regisztráció &rarr;</a>`,
+    );
+  }
+  if (safeWebsite) {
+    linkButtons.push(
+      `<a href="${escapeHtml(safeWebsite)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#0d9488;text-decoration:none;">Weboldal megnyitása &rarr;</a>`,
+    );
+  }
 
   return `
-    <div style="min-width:220px;max-width:280px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;">
+    <div style="min-width:220px;max-width:290px;font-family:system-ui,-apple-system,sans-serif;color:#0f172a;">
       ${
         safeImage
-          ? `<img src="${escapeHtml(safeImage)}" alt="${escapeHtml(marker.name)}" style="width:100%;max-height:130px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block;" />`
+          ? `<img src="${escapeHtml(safeImage)}" alt="${escapeHtml(marker.name)}" style="width:100%;max-height:135px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block;" />`
+          : ''
+      }
+      ${
+        isEvent
+          ? `<div style="display:inline-block;padding:2px 7px;border-radius:9999px;background:#ede9fe;color:#6d28d9;font-size:10px;font-weight:800;margin-bottom:4px;">ESEMÉNY</div>`
           : ''
       }
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
@@ -193,16 +261,21 @@ function buildPopupHtml(marker: CustomMapMarker): string {
             : ''
         }
       </div>
-      ${metaBits.length > 0 ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;">${metaBits.join(' ')}</div>` : ''}
+      ${metaBits.length > 0 ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;line-height:1.45;">${metaBits.join('')}</div>` : ''}
       ${catBadges ? `<div style="margin-bottom:6px;">${catBadges}</div>` : ''}
       ${
-        marker.description
-          ? `<p style="font-size:12px;line-height:1.45;color:#334155;margin:0 0 8px 0;">${escapeHtml(marker.description)}</p>`
+        marker.shortDescription?.trim()
+          ? `<p style="font-size:12px;font-weight:600;line-height:1.4;color:#1e293b;margin:0 0 6px 0;">${escapeHtml(marker.shortDescription.trim())}</p>`
           : ''
       }
       ${
-        safeWebsite
-          ? `<a href="${escapeHtml(safeWebsite)}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;color:#0d9488;text-decoration:none;">Weboldal megnyitása &rarr;</a>`
+        marker.description?.trim()
+          ? `<p style="font-size:12px;line-height:1.45;color:#334155;margin:0 0 8px 0;">${escapeHtml(marker.description.trim())}</p>`
+          : ''
+      }
+      ${
+        linkButtons.length > 0
+          ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">${linkButtons.join('')}</div>`
           : ''
       }
     </div>
@@ -252,6 +325,7 @@ export default function ToolBrandsWorldMap({
     () => allMarkers.some((m) => getMarkerCategories(m).length > 0),
     [allMarkers],
   );
+  const showSearchAndFilters = effectiveMode === 'tool_brands' || hasRegions || hasCategories;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -303,6 +377,26 @@ export default function ToolBrandsWorldMap({
     map.setZoom(initialZoom, { animate: true });
   }, [initialZoom]);
 
+  const lastDraggedIdRef = useRef<string | null>(null);
+  const prevSelectedPropRef = useRef<string | null | undefined>(selectedMarkerId);
+  useEffect(() => {
+    if (!editable || !selectedMarkerId) {
+      prevSelectedPropRef.current = selectedMarkerId;
+      return;
+    }
+    if (prevSelectedPropRef.current === selectedMarkerId) return;
+    prevSelectedPropRef.current = selectedMarkerId;
+    if (lastDraggedIdRef.current === selectedMarkerId) {
+      lastDraggedIdRef.current = null;
+      return;
+    }
+    const target = allMarkersRef.current.find((m) => m.id === selectedMarkerId);
+    const map = mapRef.current;
+    if (target && map) {
+      map.setView([target.lat, target.lng], Math.max(map.getZoom(), 9), { animate: true });
+    }
+  }, [editable, selectedMarkerId]);
+
   const filteredMarkers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return allMarkers.filter((m) => {
@@ -310,13 +404,13 @@ export default function ToolBrandsWorldMap({
       if (hasCategories && selectedCategory !== 'all' && !getMarkerCategories(m).includes(selectedCategory)) {
         return false;
       }
-      if (q) {
-        const haystack = `${m.name} ${m.city || ''} ${m.country || ''} ${m.parentGroup || ''} ${m.description || ''}`.toLowerCase();
+      if (q && showSearchAndFilters) {
+        const haystack = `${m.name} ${m.locationName || ''} ${m.city || ''} ${m.country || ''} ${m.parentGroup || ''} ${m.shortDescription || ''} ${m.description || ''}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [allMarkers, hasRegions, hasCategories, searchQuery, selectedRegion, selectedCategory]);
+  }, [allMarkers, hasRegions, hasCategories, showSearchAndFilters, searchQuery, selectedRegion, selectedCategory]);
 
   const selectedMarker = useMemo(
     () => allMarkers.find((m) => m.id === effectiveSelectedId) ?? null,
@@ -375,6 +469,7 @@ export default function ToolBrandsWorldMap({
       const current = allMarkersRef.current;
       const nextMarker: CustomMapMarker = {
         id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        markerType: 'location',
         name: `Jelölő #${current.length + 1}`,
         lat,
         lng,
@@ -444,6 +539,7 @@ export default function ToolBrandsWorldMap({
           const pos = leafletMarker.getLatLng();
           const lat = Math.round(pos.lat * 1_000_000) / 1_000_000;
           const lng = Math.round(pos.lng * 1_000_000) / 1_000_000;
+          lastDraggedIdRef.current = item.id;
           const updated = allMarkersRef.current.map((m) =>
             m.id === item.id ? { ...m, lat, lng } : m,
           );
@@ -492,9 +588,24 @@ export default function ToolBrandsWorldMap({
   const safeSelectedWebsite = selectedMarker?.website
     ? sanitizeExternalUrl(selectedMarker.website, { allowAutoHttps: true })
     : null;
+  const safeSelectedRegistration =
+    selectedMarker?.markerType === 'event' && selectedMarker.registrationUrl
+      ? sanitizeExternalUrl(selectedMarker.registrationUrl, { allowAutoHttps: true })
+      : null;
   const safeSelectedImage = selectedMarker?.imageUrl
     ? sanitizeExternalUrl(selectedMarker.imageUrl, { allowAutoHttps: true, allowRelative: true })
     : null;
+  const selectedLocationLabel =
+    selectedMarker?.locationName?.trim() ||
+    [selectedMarker?.city, selectedMarker?.country].filter(Boolean).join(', ');
+  const selectedEventDateLabel =
+    selectedMarker?.markerType === 'event'
+      ? formatHungarianEventDate(selectedMarker.eventDate)
+      : '';
+  const selectedEventTimeLabel =
+    selectedMarker?.markerType === 'event'
+      ? formatEventTimeRange(selectedMarker.startTime, selectedMarker.endTime)
+      : '';
 
   return (
     <section
@@ -549,31 +660,39 @@ export default function ToolBrandsWorldMap({
       {/* Filters & Controls */}
       <div className="p-3 sm:p-4 bg-[#07192e] border-b border-white/10 space-y-3">
         <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center justify-between">
-          {/* Search */}
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                effectiveMode === 'tool_brands'
-                  ? 'Keresés márka, város, ország vagy konszern szerint...'
-                  : 'Keresés jelölő, város, ország vagy leírás szerint...'
-              }
-              className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0c2642] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2dd4bf]"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
-                aria-label="Keresés törlése"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
-          </div>
+          {/* Search (only shown on brand/filterable maps) */}
+          {showSearchAndFilters ? (
+            <div className="relative flex-1 max-w-md">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  effectiveMode === 'tool_brands'
+                    ? 'Keresés márka, város, ország vagy konszern szerint...'
+                    : 'Keresés jelölő, város, ország vagy leírás szerint...'
+                }
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#0c2642] border border-white/15 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-[#2dd4bf]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white cursor-pointer"
+                  aria-label="Keresés törlése"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-400">
+              {editable
+                ? 'Kattints a térképre új helyszín vagy esemény felvételéhez.'
+                : 'A jelölőkre kattintva jelennek meg a részletek.'}
+            </div>
+          )}
 
           {/* Tile Layer Switcher */}
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -706,16 +825,27 @@ export default function ToolBrandsWorldMap({
             )}
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
+                {selectedMarker.markerType === 'event' && (
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#7c3aed]/25 text-[#ddd6fe] border border-[#7c3aed]/40">
+                    Esemény
+                  </span>
+                )}
                 <span className="text-base font-extrabold text-white">{selectedMarker.name}</span>
                 {selectedMarker.countryCode && (
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-white/10 text-[#5eead4]">
                     {selectedMarker.countryCode}
                   </span>
                 )}
-                {(selectedMarker.city || selectedMarker.country) && (
+                {selectedLocationLabel && (
                   <span className="inline-flex items-center gap-1 text-xs text-slate-300">
                     <MapPin className="w-3.5 h-3.5 text-[#2dd4bf]" />
-                    {[selectedMarker.city, selectedMarker.country].filter(Boolean).join(', ')}
+                    {selectedLocationLabel}
+                  </span>
+                )}
+                {(selectedEventDateLabel || selectedEventTimeLabel) && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#ddd6fe]">
+                    <Calendar className="w-3.5 h-3.5 text-[#a78bfa]" />
+                    {[selectedEventDateLabel, selectedEventTimeLabel].filter(Boolean).join(' · ')}
                   </span>
                 )}
                 {selectedMarker.founded && (
@@ -731,13 +861,28 @@ export default function ToolBrandsWorldMap({
                   </span>
                 )}
               </div>
+              {selectedMarker.shortDescription && (
+                <p className="text-xs font-semibold text-[#e2e8f0] leading-relaxed">
+                  {selectedMarker.shortDescription}
+                </p>
+              )}
               {selectedMarker.description && (
                 <p className="text-xs text-slate-200 leading-relaxed">{selectedMarker.description}</p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {safeSelectedRegistration && (
+              <a
+                href={safeSelectedRegistration}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#7c3aed] hover:bg-[#6d28d9] text-white text-xs font-extrabold transition-colors"
+              >
+                Regisztráció <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
             {safeSelectedWebsite && (
               <a
                 href={safeSelectedWebsite}
